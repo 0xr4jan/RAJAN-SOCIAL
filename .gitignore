@@ -1,0 +1,30 @@
+.env
+.env.*
+!.env.example
+*service-account*.json
+*firebase-adminsdk*.json
+*.keystore
+*.jks
+*.p12
+*.apk
+*.ap_
+node_modules/
+.firebase/
+android-build/classes/
+android-build/dex/
+
+# Android SDK and generated build files
+android-build/sdk-platform/
+android-build/build-tools/
+android-build/platform-tools/
+android-build/classes/
+android-build/dex/
+android-build/*.apk
+android-build/*.ap_
+android-build/*.keystore
+android-build/*.jks
+
+# Local backups
+*.backup
+*.bak
+*.before-*

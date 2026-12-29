@@ -1,0 +1,54 @@
+[debug] [2026-12-28T13:44:38.764Z] ----------------------------------------------------------------------
+[debug] [2026-12-28T13:44:38.778Z] Command:       /data/data/com.termux/files/usr/bin/node /data/data/com.termux/files/usr/bin/firebase deploy --only hosting
+[debug] [2026-12-28T13:44:38.780Z] CLI Version:   16.0.1
+[debug] [2026-12-28T13:44:38.781Z] Platform:      android
+[debug] [2026-12-28T13:44:38.782Z] Node Version:  v24.24.0
+[debug] [2026-12-28T13:44:38.783Z] Detected Agent: unknown
+[debug] [2026-12-28T13:44:38.783Z] Time:          Mon Dec 28 2026 19:14:38 GMT+0530 (India Standard Time)
+[debug] [2026-12-28T13:44:38.784Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-12-28T13:44:44.152Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-12-28T13:44:44.154Z] > authorizing via signed-in user (rajanraj8512gh@gmail.com)
+[debug] [2026-12-28T13:44:44.155Z] [iam] checking project rajan-social-73292 for permissions ["firebase.projects.get","firebasehosting.sites.update"]
+[debug] [2026-12-28T13:44:44.276Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:44:44.277Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:44:44.282Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions [none]
+[debug] [2026-12-28T13:44:44.283Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions  x-goog-user-project=rajan-social-73292
+[debug] [2026-12-28T13:44:44.283Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.update"]}
+[debug] [2026-12-28T13:44:52.267Z] <<< [apiv2][status] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions 200
+[debug] [2026-12-28T13:44:52.271Z] <<< [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.update"]}
+[debug] [2026-12-28T13:44:52.290Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:44:52.291Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:44:52.295Z] >>> [apiv2][query] GET https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292 [none]
+[debug] [2026-12-28T13:44:52.298Z] >>> [apiv2][(partial)header] GET https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292  x-goog-user-project=rajan-social-73292
+[debug] [2026-12-28T13:45:02.650Z] *** [apiv2] error from fetch(https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292, {"headers":{},"method":"GET","signal":{}}): ConnectTimeoutError: Connect Timeout Error (attempted addresses: 2001:4860:4847:400:::443, timeout: 10000ms)
+[debug] [2026-12-28T13:45:02.654Z] Failed to make request to https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292 (original: Connect Timeout Error (attempted addresses: 2001:4860:4847:400:::443, timeout: 10000ms))
+[error] 
+[error] Error: Assertion failed: resolving hosting target of a site with no site name or target name. This should have caused an error earlier
+[debug] [2026-12-28T13:46:50.385Z] ----------------------------------------------------------------------
+[debug] [2026-12-28T13:46:50.395Z] Command:       /data/data/com.termux/files/usr/bin/node /data/data/com.termux/files/usr/bin/firebase deploy --only hosting
+[debug] [2026-12-28T13:46:50.396Z] CLI Version:   16.0.1
+[debug] [2026-12-28T13:46:50.396Z] Platform:      android
+[debug] [2026-12-28T13:46:50.397Z] Node Version:  v24.24.0
+[debug] [2026-12-28T13:46:50.398Z] Detected Agent: unknown
+[debug] [2026-12-28T13:46:50.398Z] Time:          Mon Dec 28 2026 19:16:50 GMT+0530 (India Standard Time)
+[debug] [2026-12-28T13:46:50.398Z] ----------------------------------------------------------------------
+[debug] 
+[debug] [2026-12-28T13:46:56.117Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[debug] [2026-12-28T13:46:56.119Z] > authorizing via signed-in user (rajanraj8512gh@gmail.com)
+[debug] [2026-12-28T13:46:56.120Z] [iam] checking project rajan-social-73292 for permissions ["firebase.projects.get","firebasehosting.sites.update"]
+[debug] [2026-12-28T13:46:56.213Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:46:56.213Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:46:56.218Z] >>> [apiv2][query] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions [none]
+[debug] [2026-12-28T13:46:56.218Z] >>> [apiv2][(partial)header] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions  x-goog-user-project=rajan-social-73292
+[debug] [2026-12-28T13:46:56.219Z] >>> [apiv2][body] POST https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions {"permissions":["firebase.projects.get","firebasehosting.sites.update"]}
+[debug] [2026-12-28T13:47:06.810Z] *** [apiv2] error from fetch(https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions, {"headers":{},"method":"POST","body":"{\"permissions\":[\"firebase.projects.get\",\"firebasehosting.sites.update\"]}"}): ConnectTimeoutError: Connect Timeout Error (attempted address: cloudresourcemanager.googleapis.com:443, timeout: 10000ms)
+[debug] [2026-12-28T13:47:06.814Z] [iam] error while checking permissions, command may fail: Failed to make request to https://cloudresourcemanager.googleapis.com/v1/projects/rajan-social-73292:testIamPermissions
+[debug] [2026-12-28T13:47:06.821Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:47:06.821Z] Checked if tokens are valid: true, expires at: 1798468895718
+[debug] [2026-12-28T13:47:06.823Z] >>> [apiv2][query] GET https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292 [none]
+[debug] [2026-12-28T13:47:06.824Z] >>> [apiv2][(partial)header] GET https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292  x-goog-user-project=rajan-social-73292
+[debug] [2026-12-28T13:47:17.341Z] *** [apiv2] error from fetch(https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292, {"headers":{},"method":"GET","signal":{}}): ConnectTimeoutError: Connect Timeout Error (attempted addresses: 2001:4860:4847:400:::443, 172.217.118.4:443, 2001:4860:4846:400:::443, timeout: 10000ms)
+[debug] [2026-12-28T13:47:17.343Z] Failed to make request to https://firebase.googleapis.com/v1beta1/projects/rajan-social-73292 (original: Connect Timeout Error (attempted addresses: 2001:4860:4847:400:::443, 172.217.118.4:443, 2001:4860:4846:400:::443, timeout: 10000ms))
+[error] 
+[error] Error: Assertion failed: resolving hosting target of a site with no site name or target name. This should have caused an error earlier
