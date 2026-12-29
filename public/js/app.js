@@ -363,27 +363,52 @@ function showReels() {
 }
 
 
-function showProfile() {
+
+function rajanEscapeProfileText(value) {
+    return String(value || "").replace(/[&<>"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;",
+        '"': "&quot;", "'": "&#39;"
+    })[ch]);
+}
+
+async function showProfile() {
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
 
-    const user = localStorage.getItem("rajan_user") || "User";
-    const bio = localStorage.getItem("rajan_bio") || "Welcome to RAJAN SOCIAL";
-    const photo = localStorage.getItem("rajan_profile_photo") || "";
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+        alert("Pehle Login karein.");
+        return;
+    }
+
+    let data = {};
+    try {
+        const doc = await db.collection("users").doc(currentUser.uid).get();
+        if (doc.exists) data = doc.data() || {};
+    } catch (error) {
+        console.error("Profile load error:", error);
+        alert("Profile load nahi ho payi. Internet check karein.");
+    }
+
+    const user = data.displayName || localStorage.getItem("rajan_user") || "User";
+    const username = data.username || localStorage.getItem("rajan_username") || "";
+    const bio = data.bio || "Welcome to RAJAN SOCIAL";
+    const photo = data.photoData || "";
+
+    localStorage.setItem("rajan_user", user);
 
     document.body.className = "home-page";
-
     document.body.innerHTML = `
       <div class="home-header profile-topbar">
-        <span onclick="showHome()">＋</span>
-        <h1>${user}</h1>
-        <span>☰</span>
+        <span onclick="showHome()">⌂</span>
+        <h1>PROFILE</h1>
+        <span onclick="logoutRajan()">Logout</span>
       </div>
 
       <div class="instagram-profile">
         <div class="profile-main">
           <div class="profile-avatar-wrap">
             <img id="profileAvatar"
-              src="${photo || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 fill=%22%23333%22/%3E%3Ctext x=%2250%22 y=%2265%22 font-size=%2255%22 text-anchor=%22middle%22 fill=%22white%22%3E👤%3C/text%3E%3C/svg%3E'}">
+              src="${rajanEscapeProfileText(photo || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 fill=%22%23333%22/%3E%3Ctext x=%2250%22 y=%2265%22 font-size=%2255%22 text-anchor=%22middle%22 fill=%22white%22%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E')}">
             <label class="avatar-add" for="profilePhotoInput">＋</label>
             <input id="profilePhotoInput" type="file" accept="image/*"
               onchange="changeRajanProfilePhoto(this)" hidden>
@@ -397,9 +422,9 @@ function showProfile() {
         </div>
 
         <div class="profile-bio">
-          <strong>${user}</strong>
-          <p id="bioText">${bio}</p>
-          <button class="banner-button" onclick="alert('Banners feature coming soon!')">＋ Add banners</button>
+          <strong id="profileDisplayName">${rajanEscapeProfileText(user)}</strong>
+          <p id="profileUsername">@${rajanEscapeProfileText(username)}</p>
+          <p id="bioText">${rajanEscapeProfileText(bio)}</p>
         </div>
 
         <div class="profile-dashboard">
@@ -408,8 +433,21 @@ function showProfile() {
         </div>
 
         <div class="profile-action-row">
-          <button onclick="saveBio()">Edit profile</button>
+          <button onclick="openRajanProfileEditor()">Edit profile</button>
           <button onclick="shareRajanProfile()">Share profile</button>
+        </div>
+
+        <div id="rajanProfileEditor" class="rajan-profile-editor" hidden>
+          <label>Display Name</label>
+          <input id="rajanEditDisplayName" maxlength="30"
+            value="${rajanEscapeProfileText(user)}">
+          <label>Username (cannot be changed here)</label>
+          <input value="@${rajanEscapeProfileText(username)}" disabled>
+          <label>Bio</label>
+          <textarea id="rajanEditBio" maxlength="150"
+            placeholder="Apne baare mein likhein">${rajanEscapeProfileText(data.bio || "")}</textarea>
+          <button onclick="saveRajanProfile()">Save Profile</button>
+          <button onclick="document.getElementById('rajanProfileEditor').hidden=true">Cancel</button>
         </div>
 
         <div class="profile-tabs">
@@ -435,28 +473,99 @@ function showProfile() {
     renderRajanProfileGrid();
 }
 
-function changeRajanProfilePhoto(input) {
-    const file = input.files && input.files[0];
-    if (!file || !file.type.startsWith("image/")) return;
+function openRajanProfileEditor() {
+    const editor = document.getElementById("rajanProfileEditor");
+    if (editor) editor.hidden = !editor.hidden;
+}
 
-    if (file.size > 3 * 1024 * 1024) {
-        alert("Profile photo 3 MB se chhoti rakhein.");
+async function saveRajanProfile() {
+    const user = auth.currentUser;
+    if (!user) {
+        alert("Pehle Login karein.");
+        return;
+    }
+
+    const nameInput = document.getElementById("rajanEditDisplayName");
+    const bioInput = document.getElementById("rajanEditBio");
+    if (!nameInput || !bioInput) return;
+
+    const displayName = nameInput.value.trim();
+    const bio = bioInput.value.trim();
+
+    if (!displayName || displayName.length > 30 || bio.length > 150) {
+        alert("Display Name 1-30 aur Bio maximum 150 characters rakhein.");
+        return;
+    }
+
+    try {
+        await db.collection("users").doc(user.uid).set({
+            displayName,
+            bio,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        localStorage.setItem("rajan_user", displayName);
+        alert("Profile Firebase mein save ho gayi!");
+        await showProfile();
+    } catch (error) {
+        console.error("Profile save error:", error);
+        alert("Profile save nahi hui: " + rajanAuthError(error));
+    }
+}
+
+async function changeRajanProfilePhoto(input) {
+    const file = input.files && input.files[0];
+    const user = auth.currentUser;
+
+    if (!file || !file.type.startsWith("image/")) return;
+    if (!user) {
+        alert("Pehle Login karein.");
         input.value = "";
         return;
     }
 
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        try {
-            localStorage.setItem("rajan_profile_photo", e.target.result);
-            const avatar = document.getElementById("profileAvatar");
-            if (avatar) avatar.src = e.target.result;
-            alert("Profile photo updated!");
-        } catch (error) {
-            alert("Photo save nahi ho payi. Storage full ho sakta hai.");
+    try {
+        const imageUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
+
+        const image = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = reject;
+            img.src = imageUrl;
+        });
+
+        const scale = Math.min(1, 480 / Math.max(image.width, image.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+        const photoData = canvas.toDataURL("image/jpeg", 0.68);
+        if (photoData.length > 650000) {
+            throw new Error("Photo abhi bhi badi hai. Chhoti photo select karein.");
         }
-    };
-    reader.readAsDataURL(file);
+
+        await db.collection("users").doc(user.uid).set({
+            photoData,
+            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        const avatar = document.getElementById("profileAvatar");
+        if (avatar) avatar.src = photoData;
+        alert("Profile Photo Firebase mein save ho gayi!");
+    } catch (error) {
+        console.error("Profile photo save error:", error);
+        alert("Photo save nahi hui: " + (error.message || rajanAuthError(error)));
+    } finally {
+        input.value = "";
+    }
 }
 
 function shareRajanProfile() {
@@ -526,18 +635,6 @@ function renderRajanProfileGrid() {
     });
 }
 
-function saveBio() {
-    let bio = document.getElementById("newBio").value.trim();
-
-    if (!bio) {
-        alert("Bio likhiye!");
-        return;
-    }
-
-    localStorage.setItem("rajan_bio", bio);
-    showProfile();
-    alert("Profile updated!");
-}
 const firebaseConfig = {
   apiKey: "AIzaSyBCYIKsbAKAI43rCkw-wS_zTJJ_KtOVq4o",
   authDomain: "rajan-social-73292.firebaseapp.com",
