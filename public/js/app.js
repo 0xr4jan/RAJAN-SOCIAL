@@ -470,12 +470,62 @@ async function deleteRajanPost(postId, button) {
 
 
 let rajanReelsUnsub = null;
+let rajanLocalReelObjectUrl = null;
+
+function clearRajanLocalReelPreview() {
+    if (rajanLocalReelObjectUrl) {
+        URL.revokeObjectURL(rajanLocalReelObjectUrl);
+        rajanLocalReelObjectUrl = null;
+    }
+    const preview = document.getElementById("rajanLocalReelPreview");
+    if (preview) {
+        preview.pause();
+        preview.removeAttribute("src");
+        preview.load();
+    }
+    const wrap = document.getElementById("rajanLocalReelPreviewWrap");
+    if (wrap) wrap.hidden = true;
+}
+
+function previewRajanLocalReel(input) {
+    clearRajanLocalReelPreview();
+
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+
+    if (!["video/mp4", "video/webm"].includes(file.type)) {
+        alert("Sirf MP4 ya WebM video select karein.");
+        input.value = "";
+        return;
+    }
+
+    const maxBytes = 100 * 1024 * 1024;
+    if (file.size > maxBytes) {
+        alert("Video 100 MB se chhota hona chahiye.");
+        input.value = "";
+        return;
+    }
+
+    rajanLocalReelObjectUrl = URL.createObjectURL(file);
+
+    const preview = document.getElementById("rajanLocalReelPreview");
+    const wrap = document.getElementById("rajanLocalReelPreviewWrap");
+    const name = document.getElementById("rajanLocalReelFileName");
+
+    if (preview && wrap) {
+        preview.src = rajanLocalReelObjectUrl;
+        wrap.hidden = false;
+        if (name) name.textContent = file.name;
+        preview.load();
+    }
+}
 
 function stopRajanReelsListener() {
     if (typeof rajanReelsUnsub === "function") {
         rajanReelsUnsub();
         rajanReelsUnsub = null;
     }
+    clearRajanLocalReelPreview();
 }
 
 function saveRajanReelDraft() {
@@ -494,7 +544,7 @@ function saveRajanReelDraft() {
 
     try {
         localStorage.setItem("rajan_reel_draft", JSON.stringify(draft));
-        alert("Draft is phone mein save ho gaya.");
+        alert("Draft text save ho gaya. Gallery video file save nahi hoti; dobara select karni hogi.");
     } catch (error) {
         alert("Draft save nahi hua: " + error.message);
     }
@@ -521,6 +571,12 @@ async function uploadRajanReel() {
     const user = auth.currentUser;
     if (!user) {
         alert("Pehle Login karein.");
+        return;
+    }
+
+    const localFile = document.getElementById("rajanReelFile")?.files?.[0];
+    if (localFile) {
+        alert("Yeh video abhi sirf Local Preview hai. Online share karne ke liye direct HTTPS video URL use karein.");
         return;
     }
 
@@ -706,9 +762,25 @@ function showReels() {
       <section class="reel-upload-box">
         <h2>＋ New Reel</h2>
 
-        <label>Video URL (direct HTTPS MP4/WebM)</label>
+        <label>Choose video from Gallery (MP4/WebM, max 100 MB)</label>
+        <input id="rajanReelFile" type="file"
+          accept="video/mp4,video/webm"
+          onchange="previewRajanLocalReel(this)">
+
+        <div id="rajanLocalReelPreviewWrap" class="reel-local-preview" hidden>
+          <p id="rajanLocalReelFileName"></p>
+          <video id="rajanLocalReelPreview"
+            controls playsinline preload="metadata"></video>
+          <button type="button" onclick="clearRajanLocalReelPreview(); document.getElementById('rajanReelFile').value='';">
+            REMOVE VIDEO
+          </button>
+        </div>
+
+        <p class="reel-note">Gallery video ka preview sirf isi phone par chalega.</p>
+
+        <label>Online sharing ke liye direct HTTPS Video URL (optional)</label>
         <input id="rajanReelUrl" type="url" maxlength="2000"
-          placeholder="https://example.com/video.mp4" required>
+          placeholder="https://example.com/video.mp4">
 
         <label>Caption</label>
         <textarea id="rajanReelCaption" maxlength="1500"

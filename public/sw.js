@@ -1,4 +1,4 @@
-const CACHE_NAME = "rajan-social-newreel-v7";
+const CACHE_NAME = "rajan-social-galleryreel-v8";
 const APP_FILES = [
   "./",
   "./index.html",
