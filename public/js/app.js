@@ -200,35 +200,54 @@ async function logoutRajan() {
   }
 }
 
+
+let rajanPostsUnsub = null;
+
+function stopRajanPostsListener() {
+    if (typeof rajanPostsUnsub === "function") {
+        rajanPostsUnsub();
+        rajanPostsUnsub = null;
+    }
+}
+
 function showHome() {
-    if (typeof stopRajanChatListeners === 'function') stopRajanChatListeners();
+    if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
+    stopRajanPostsListener();
+
     let user = localStorage.getItem("rajan_user") || "User";
+    user = String(user).replace(/[&<>"']/g, ch => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[ch]);
 
     document.body.className = "home-page";
-
     document.body.innerHTML = `
     <div class="home-header">
       <h1>RAJAN SOCIAL</h1>
-      <span onclick="showMessages()">Messages</span><span onclick="logoutRajan()" style="cursor:pointer;margin-left:12px">Logout</span>
+      <span onclick="showMessages()">Messages</span>
+      <span onclick="logoutRajan()" style="cursor:pointer;margin-left:12px">Logout</span>
     </div>
 
     <h3>Stories</h3>
-<div class="stories" id="storiesList">
-  <button id="addStoryButton" class="story" type="button" onclick="document.getElementById('storyFile').click()">ADD +</button>
-</div>
-<input id="storyFile" type="file" accept="image/*"
-  hidden onchange="uploadRajanStory(this)">
+    <div class="stories" id="storiesList">
+      <button id="addStoryButton" class="story" type="button"
+        onclick="document.getElementById('storyFile').click()">ADD +</button>
+    </div>
+    <input id="storyFile" type="file" accept="image/*"
+      hidden onchange="uploadRajanStory(this)">
 
     <h2>Welcome ${user}</h2>
 
     <div class="upload-box">
-      <h3>Create Post</h3>
-      <input type="file" id="media" accept="image/*,video/*">
-      <textarea id="caption" placeholder="Write a caption..."></textarea>
-      <button onclick="uploadPost()">SHARE POST</button>
+      <h3>Create Photo Post</h3>
+      <input type="file" id="media" accept="image/jpeg,image/png,image/webp,image/gif">
+      <textarea id="caption" maxlength="2000" placeholder="Write a caption..."></textarea>
+      <button id="sharePostButton" onclick="uploadPost()">SHARE POST</button>
+      <p id="postUploadStatus" aria-live="polite"></p>
+      <small>Photo posts only. Images are compressed before saving.</small>
     </div>
 
-    <div id="feed"></div>
+    <h3>Latest Posts</h3>
+    <div id="feed"><p>Loading posts...</p></div>
 
     <div class="bottom-nav">
       <span>HOME</span>
@@ -238,73 +257,214 @@ function showHome() {
       <span onclick="showProfile()">PROFILE</span>
     </div>
     `;
+
+    loadRajanPosts();
 }
 
-function uploadPost() {
-    let file = document.getElementById("media").files[0];
-    let caption = document.getElementById("caption").value;
+function rajanCompressImage(file) {
+    return new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+
+        img.onload = () => {
+            try {
+                let maxSide = 1280;
+                let quality = 0.68;
+                let result = "";
+
+                for (let attempt = 0; attempt < 7; attempt++) {
+                    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+                    const canvas = document.createElement("canvas");
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+
+                    const ctx = canvas.getContext("2d");
+                    if (!ctx) throw new Error("Image compression is not supported.");
+
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+                    result = canvas.toDataURL("image/jpeg", quality);
+
+                    if (result.length <= 700 * 1024) {
+                        URL.revokeObjectURL(objectUrl);
+                        resolve(result);
+                        return;
+                    }
+
+                    maxSide *= 0.82;
+                    quality = Math.max(0.45, quality - 0.04);
+                }
+
+                URL.revokeObjectURL(objectUrl);
+                reject(new Error("Image is too large after compression. Please choose a smaller photo."));
+            } catch (err) {
+                URL.revokeObjectURL(objectUrl);
+                reject(err);
+            }
+        };
+
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error("This image format could not be opened. Try JPG or PNG."));
+        };
+
+        img.src = objectUrl;
+    });
+}
+
+async function uploadPost() {
+    const fileInput = document.getElementById("media");
+    const captionInput = document.getElementById("caption");
+    const button = document.getElementById("sharePostButton");
+    const status = document.getElementById("postUploadStatus");
+
+    if (!fileInput || !captionInput || !button) return;
+
+    const file = fileInput.files && fileInput.files[0];
+    const caption = captionInput.value.trim();
+    const currentUser = auth.currentUser;
+
+    if (!currentUser) {
+        alert("Post karne ke liye pehle login karein.");
+        return;
+    }
 
     if (!file) {
-        alert("Pehle photo ya video select karein");
+        alert("Pehle photo select karein.");
         return;
     }
 
-    if (file.size > 15 * 1024 * 1024) {
-        alert("File 15 MB se chhoti honi chahiye");
+    if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
+        alert("Abhi sirf JPG, PNG, WEBP ya GIF photo upload karein. Video supported nahi hai.");
         return;
     }
 
-    if (!file.type.startsWith("image/") &&
-        !file.type.startsWith("video/")) {
-        alert("Sirf photo ya video upload karein");
+    if (file.size > 12 * 1024 * 1024) {
+        alert("Original photo 12 MB se chhoti honi chahiye.");
         return;
     }
 
-    let reader = new FileReader();
+    if (caption.length > 2000) {
+        alert("Caption 2000 characters se chhota rakhein.");
+        return;
+    }
 
-    reader.onload = function(e) {
-        let media = file.type.startsWith("video/")
-        ? `<video src="${e.target.result}" controls></video>`
-        : `<img src="${e.target.result}">`;
+    button.disabled = true;
+    if (status) status.textContent = "Photo compress aur save ho rahi hai...";
 
-        let post = document.createElement("div");
-        post.className = "post";
+    try {
+        const mediaData = await rajanCompressImage(file);
+        const userDoc = await db.collection("users").doc(currentUser.uid).get();
+        const profile = userDoc.exists ? userDoc.data() : {};
 
-        let title = document.createElement("h3");
-        title.textContent = localStorage.getItem("rajan_user");
+        await db.collection("posts").add({
+            userId: currentUser.uid,
+            displayName: String(profile.displayName || currentUser.displayName || localStorage.getItem("rajan_user") || "User").slice(0, 80),
+            username: String(profile.username || localStorage.getItem("rajan_username") || "").slice(0, 40),
+            caption: caption,
+            mediaData: mediaData,
+            mediaType: "image/jpeg",
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
 
-        let description = document.createElement("p");
-        description.textContent = caption;
-
-        let actions = document.createElement("div");
-        actions.innerHTML = `
-        <button onclick="likePost(this)">LIKE</button>
-        <button onclick="commentPost()">COMMENT</button>
-        `;
-
-        let content = document.createElement("div");
-        content.innerHTML = media;
-
-        post.append(title, content, description, actions);
-
-        document.getElementById("feed").prepend(post);
-
-        document.getElementById("media").value = "";
-        document.getElementById("caption").value = "";
-
-        alert("Post uploaded successfully!");
-    };
-
-    reader.readAsDataURL(file);
+        fileInput.value = "";
+        captionInput.value = "";
+        if (status) status.textContent = "Post successfully saved!";
+        alert("Post Firestore mein save ho gayi!");
+    } catch (error) {
+        console.error("RAJAN SOCIAL post upload:", error);
+        const message = error && error.message ? error.message : String(error);
+        if (status) status.textContent = "Upload failed: " + message;
+        alert("Post save nahi hui: " + message);
+    } finally {
+        button.disabled = false;
+    }
 }
 
-function likePost(btn) {
-    btn.innerText = btn.innerText === "LIKE" ? "LIKED" : "LIKE";
+function loadRajanPosts() {
+    const feed = document.getElementById("feed");
+    if (!feed) return;
+
+    stopRajanPostsListener();
+    feed.textContent = "Loading posts...";
+
+    if (!auth.currentUser) {
+        feed.textContent = "Please login to view posts.";
+        return;
+    }
+
+    rajanPostsUnsub = db.collection("posts")
+        .orderBy("createdAt", "desc")
+        .limit(30)
+        .onSnapshot(snapshot => {
+            const currentFeed = document.getElementById("feed");
+            if (!currentFeed) return;
+
+            currentFeed.replaceChildren();
+
+            if (snapshot.empty) {
+                const empty = document.createElement("p");
+                empty.textContent = "Abhi koi post nahi hai. Pehli photo share karein!";
+                currentFeed.appendChild(empty);
+                return;
+            }
+
+            snapshot.forEach(doc => {
+                const data = doc.data() || {};
+                if (typeof data.mediaData !== "string" ||
+                    !data.mediaData.startsWith("data:image/jpeg;base64,") ||
+                    data.mediaData.length > 710 * 1024) return;
+
+                const post = document.createElement("article");
+                post.className = "post";
+
+                const title = document.createElement("h3");
+                title.textContent = data.displayName || data.username || "User";
+
+                const img = document.createElement("img");
+                img.src = data.mediaData;
+                img.alt = "Shared photo";
+                img.loading = "lazy";
+
+                const description = document.createElement("p");
+                description.className = "post-caption";
+                description.textContent = data.caption || "";
+
+                post.append(title, img, description);
+
+                if (auth.currentUser && data.userId === auth.currentUser.uid) {
+                    const deleteButton = document.createElement("button");
+                    deleteButton.type = "button";
+                    deleteButton.textContent = "DELETE POST";
+                    deleteButton.onclick = () => deleteRajanPost(doc.id, deleteButton);
+                    post.appendChild(deleteButton);
+                }
+
+                currentFeed.appendChild(post);
+            });
+        }, error => {
+            console.error("RAJAN SOCIAL feed:", error);
+            const currentFeed = document.getElementById("feed");
+            if (currentFeed) {
+                currentFeed.textContent = "Feed load nahi hua: " + (error.message || "Unknown error");
+            }
+        });
 }
 
-function commentPost() {
-    let comment = prompt("Write your comment:");
-    if (comment) alert("Comment: " + comment);
+async function deleteRajanPost(postId, button) {
+    if (!auth.currentUser) return;
+    if (!confirm("Kya aap apni post delete karna chahte hain?")) return;
+
+    if (button) button.disabled = true;
+
+    try {
+        await db.collection("posts").doc(postId).delete();
+    } catch (error) {
+        alert("Post delete nahi hui: " + (error.message || error));
+        if (button) button.disabled = false;
+    }
 }
 
 function showReels() {

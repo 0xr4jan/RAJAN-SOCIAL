@@ -413,3 +413,25 @@ body.home-page {
     padding: 10px 14px;
     border-radius: 8px;
 }
+
+/* Firestore photo posts */
+.post {
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.post-caption {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+    margin: 12px 0;
+}
+
+.post button {
+    margin-top: 8px;
+}
+
+#postUploadStatus {
+    min-height: 1.2em;
+    overflow-wrap: anywhere;
+}

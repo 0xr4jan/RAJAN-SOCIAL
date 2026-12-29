@@ -1,4 +1,4 @@
-const CACHE_NAME = "rajan-social-profile-v4";
+const CACHE_NAME = "rajan-social-posts-v5";
 const APP_FILES = [
   "./",
   "./index.html",
