@@ -211,6 +211,7 @@ function stopRajanPostsListener() {
 }
 
 function showHome() {
+    if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
     stopRajanPostsListener();
 
@@ -467,62 +468,316 @@ async function deleteRajanPost(postId, button) {
     }
 }
 
-function showReels() {
-    if (typeof stopRajanChatListeners === 'function') stopRajanChatListeners();
-    let videos = document.querySelectorAll("#feed video");
-    document.body.className = "home-page";
 
-    document.body.innerHTML = `
-    <div class="home-header">
-      <h1>RAJAN REELS</h1>
-      <span onclick="showHome()">HOME</span>
-    </div>
+let rajanReelsUnsub = null;
 
-    <h3>Watch Videos</h3>
-    <div id="reelsList" class="reels-container"></div>
-
-    <div class="bottom-nav">
-      <span onclick="showHome()">HOME</span>
-      <span>REELS</span>
-      <span onclick="showHome()">UPLOAD</span>
-      <span onclick="showSearch()">SEARCH</span>
-      <span>PROFILE</span>
-    </div>
-    `;
-
-
-    if (!videos.length) {
-        document.getElementById("reelsList").innerHTML =
-        "<p>No Reels Yet! Upload a video first.</p>";
-        return;
+function stopRajanReelsListener() {
+    if (typeof rajanReelsUnsub === "function") {
+        rajanReelsUnsub();
+        rajanReelsUnsub = null;
     }
+}
 
-    videos.forEach(video => {
-        let card = document.createElement("div");
-        card.className = "reel-card";
+function saveRajanReelDraft() {
+    const fields = [
+        "rajanReelUrl", "rajanReelCaption", "rajanReelTags",
+        "rajanReelPeople", "rajanReelLocation", "rajanReelAudio",
+        "rajanReelPollQuestion", "rajanReelPollA", "rajanReelPollB"
+    ];
+    const draft = {};
+    fields.forEach(id => {
+        const el = document.getElementById(id);
+        draft[id] = el ? el.value : "";
+    });
+    draft.aiLabel = !!document.getElementById("rajanReelAI")?.checked;
+    draft.story = !!document.getElementById("rajanReelStory")?.checked;
 
-        let copy = document.createElement("video");
-        copy.src = video.src;
-        copy.controls = true;
-        copy.loop = true;
-        copy.playsInline = true;
+    try {
+        localStorage.setItem("rajan_reel_draft", JSON.stringify(draft));
+        alert("Draft is phone mein save ho gaya.");
+    } catch (error) {
+        alert("Draft save nahi hua: " + error.message);
+    }
+}
 
-        let caption = document.createElement("p");
-        caption.textContent = "RAJAN SOCIAL";
+function restoreRajanReelDraft() {
+    let draft;
+    try {
+        draft = JSON.parse(localStorage.getItem("rajan_reel_draft") || "null");
+    } catch (_) {
+        draft = null;
+    }
+    if (!draft) return;
 
-        let like = document.createElement("button");
-        like.textContent = "LIKE";
-        like.onclick = function() {
-            this.textContent =
-            this.textContent === "LIKE" ? "LIKED" : "LIKE";
-        };
-
-        card.append(copy, caption, like);
-        document.getElementById("reelsList").appendChild(card);
+    Object.keys(draft).forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (el.type === "checkbox") el.checked = !!draft[id];
+        else if (typeof draft[id] === "string") el.value = draft[id];
     });
 }
 
+async function uploadRajanReel() {
+    const user = auth.currentUser;
+    if (!user) {
+        alert("Pehle Login karein.");
+        return;
+    }
 
+    const url = document.getElementById("rajanReelUrl").value.trim();
+    const caption = document.getElementById("rajanReelCaption").value.trim();
+    const tags = document.getElementById("rajanReelTags").value.trim();
+    const people = document.getElementById("rajanReelPeople").value.trim();
+    const location = document.getElementById("rajanReelLocation").value.trim();
+    const audio = document.getElementById("rajanReelAudio").value.trim();
+    const pollQuestion = document.getElementById("rajanReelPollQuestion").value.trim();
+    const pollA = document.getElementById("rajanReelPollA").value.trim();
+    const pollB = document.getElementById("rajanReelPollB").value.trim();
+    const aiLabel = document.getElementById("rajanReelAI").checked;
+    const story = document.getElementById("rajanReelStory").checked;
+    const button = document.getElementById("rajanReelShareBtn");
+
+    let parsed;
+    try {
+        parsed = new URL(url);
+    } catch (_) {
+        alert("Valid direct video URL dalein.");
+        return;
+    }
+
+    if (parsed.protocol !== "https:" || url.length > 2000) {
+        alert("Sirf HTTPS video URL allowed hai.");
+        return;
+    }
+    if (caption.length > 1500 || tags.length > 300 ||
+        people.length > 300 || location.length > 120 ||
+        audio.length > 80 || pollQuestion.length > 180 ||
+        pollA.length > 60 || pollB.length > 60) {
+        alert("Kisi field mein text limit se zyada hai.");
+        return;
+    }
+    if ((pollQuestion || pollA || pollB) && !(pollQuestion && pollA && pollB)) {
+        alert("Poll ke liye question aur dono options bharna zaroori hai.");
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Sharing...";
+
+    try {
+        const profileDoc = await db.collection("users").doc(user.uid).get();
+        const profile = profileDoc.exists ? profileDoc.data() || {} : {};
+
+        await db.collection("reels").add({
+            userId: user.uid,
+            displayName: String(profile.displayName || user.displayName || "User").slice(0, 80),
+            username: String(profile.username || "").slice(0, 30),
+            videoUrl: url,
+            caption,
+            hashtags: tags,
+            taggedPeople: people,
+            location,
+            audioName: audio || "Original Audio",
+            aiLabel,
+            audience: "everyone",
+            storyRequested: story,
+            poll: pollQuestion ? {
+                question: pollQuestion,
+                optionA: pollA,
+                optionB: pollB
+            } : null,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        localStorage.removeItem("rajan_reel_draft");
+        alert(story
+            ? "Reel post ho gayi. Story sharing abhi Stories feature aane par enable hogi."
+            : "Reel successfully post ho gayi!");
+    } catch (error) {
+        console.error("Reel upload error:", error);
+        alert("Reel post nahi hui: " + (error.message || error));
+    } finally {
+        button.disabled = false;
+        button.textContent = "SHARE REEL";
+    }
+}
+
+async function deleteRajanReel(reelId, button) {
+    if (!auth.currentUser) return;
+    if (!confirm("Kya aap apni Reel delete karna chahte hain?")) return;
+    button.disabled = true;
+    try {
+        await db.collection("reels").doc(reelId).delete();
+    } catch (error) {
+        alert("Delete nahi hua: " + (error.message || error));
+        button.disabled = false;
+    }
+}
+
+function loadRajanReels() {
+    stopRajanReelsListener();
+    const list = document.getElementById("reelsList");
+    if (!list) return;
+    list.textContent = "Loading Reels...";
+
+    rajanReelsUnsub = db.collection("reels")
+        .orderBy("createdAt", "desc")
+        .limit(30)
+        .onSnapshot(snapshot => {
+            const target = document.getElementById("reelsList");
+            if (!target) return;
+            target.replaceChildren();
+
+            if (snapshot.empty) {
+                target.textContent = "No Reels Yet! Apni pehli Reel post karein.";
+                return;
+            }
+
+            snapshot.forEach(doc => {
+                const d = doc.data() || {};
+                if (typeof d.videoUrl !== "string" ||
+                    !d.videoUrl.startsWith("https://")) return;
+
+                const card = document.createElement("article");
+                card.className = "reel-card";
+
+                const video = document.createElement("video");
+                video.src = d.videoUrl;
+                video.controls = true;
+                video.loop = true;
+                video.playsInline = true;
+                video.preload = "metadata";
+
+                const author = document.createElement("p");
+                author.className = "reel-author";
+                author.textContent = (d.displayName || "User") +
+                    (d.username ? " @" + d.username : "");
+
+                const caption = document.createElement("p");
+                caption.className = "reel-caption";
+                caption.textContent = d.caption || "";
+
+                const details = document.createElement("p");
+                details.className = "reel-details";
+                details.textContent = [
+                    d.hashtags,
+                    d.location,
+                    d.audioName || "Original Audio",
+                    d.aiLabel ? "AI-generated label" : ""
+                ].filter(Boolean).join(" · ");
+
+                card.append(video, author, caption, details);
+
+                if (d.poll && d.poll.question) {
+                    const poll = document.createElement("p");
+                    poll.className = "reel-poll";
+                    poll.textContent = "Poll: " + d.poll.question +
+                        " | " + d.poll.optionA + " / " + d.poll.optionB;
+                    card.appendChild(poll);
+                }
+
+                if (auth.currentUser && d.userId === auth.currentUser.uid) {
+                    const del = document.createElement("button");
+                    del.textContent = "DELETE REEL";
+                    del.onclick = () => deleteRajanReel(doc.id, del);
+                    card.appendChild(del);
+                }
+                target.appendChild(card);
+            });
+
+            if (!target.children.length) target.textContent = "Koi valid Reel nahi mili.";
+        }, error => {
+            const target = document.getElementById("reelsList");
+            if (target) target.textContent = "Feed error: " + error.message;
+        });
+}
+
+function showReels() {
+    if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
+    stopRajanReelsListener();
+
+    document.body.className = "home-page";
+    document.body.innerHTML = `
+      <div class="home-header">
+        <h1>RAJAN REELS</h1>
+        <span onclick="showHome()">HOME</span>
+      </div>
+
+      <section class="reel-upload-box">
+        <h2>＋ New Reel</h2>
+
+        <label>Video URL (direct HTTPS MP4/WebM)</label>
+        <input id="rajanReelUrl" type="url" maxlength="2000"
+          placeholder="https://example.com/video.mp4" required>
+
+        <label>Caption</label>
+        <textarea id="rajanReelCaption" maxlength="1500"
+          placeholder="Write a caption..."></textarea>
+
+        <label>Hashtags</label>
+        <input id="rajanReelTags" maxlength="300"
+          placeholder="#RajanSocial #Reels">
+
+        <label>Tag people (usernames)</label>
+        <input id="rajanReelPeople" maxlength="300"
+          placeholder="@username">
+
+        <label>Add location</label>
+        <input id="rajanReelLocation" maxlength="120"
+          placeholder="City or place">
+
+        <label>Rename audio</label>
+        <input id="rajanReelAudio" maxlength="80"
+          placeholder="Original Audio">
+
+        <div class="reel-poll-editor">
+          <h3>▤ Add Poll</h3>
+          <input id="rajanReelPollQuestion" maxlength="180"
+            placeholder="Poll question">
+          <input id="rajanReelPollA" maxlength="60"
+            placeholder="Option 1">
+          <input id="rajanReelPollB" maxlength="60"
+            placeholder="Option 2">
+        </div>
+
+        <label class="reel-check">
+          <input id="rajanReelAI" type="checkbox">
+          Add AI label (if applicable)
+        </label>
+
+        <label>Audience</label>
+        <select disabled>
+          <option>Everyone</option>
+        </select>
+        <p class="reel-note">Everyone can see this Reel.</p>
+
+        <label class="reel-check">
+          <input id="rajanReelStory" type="checkbox">
+          Also share on Your Story (Stories feature coming soon)
+        </label>
+
+        <button type="button" onclick="saveRajanReelDraft()">
+          SAVE DRAFT
+        </button>
+        <button type="button" id="rajanReelShareBtn"
+          onclick="uploadRajanReel()">SHARE REEL</button>
+      </section>
+
+      <h3>Watch Reels</h3>
+      <div id="reelsList" class="reels-container"></div>
+
+      <div class="bottom-nav">
+        <span onclick="showHome()">HOME</span>
+        <span>REELS</span>
+        <span onclick="showHome()">UPLOAD</span>
+        <span onclick="showSearch()">SEARCH</span>
+        <span onclick="showProfile()">PROFILE</span>
+      </div>
+    `;
+
+    restoreRajanReelDraft();
+    loadRajanReels();
+}
 
 function rajanEscapeProfileText(value) {
     return String(value || "").replace(/[&<>"']/g, ch => ({
@@ -532,6 +787,7 @@ function rajanEscapeProfileText(value) {
 }
 
 async function showProfile() {
+    if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
 
     const currentUser = auth.currentUser;
@@ -881,6 +1137,7 @@ initializeRajanAuth();
 // ================= SEARCH USERS =================
 
 function showSearch() {
+    if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     if (typeof stopRajanChatListeners === 'function') stopRajanChatListeners();
     document.body.className = "home-page";
     document.body.innerHTML = `
@@ -1015,6 +1272,7 @@ async function openChatWithUser(otherUid, otherUsername) {
 }
 
 function showMessages() {
+    if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     const current = auth.currentUser;
 
     if (!current) {

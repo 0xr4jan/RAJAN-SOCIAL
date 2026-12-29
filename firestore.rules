@@ -23,6 +23,72 @@ service cloud.firestore {
         && resource.data.userId == request.auth.uid;
     }
 
+    match /reels/{reelId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly([
+          'userId', 'displayName', 'username', 'videoUrl',
+          'caption', 'hashtags', 'taggedPeople', 'location',
+          'audioName', 'aiLabel', 'audience', 'storyRequested',
+          'poll', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'userId', 'displayName', 'username', 'videoUrl',
+          'caption', 'hashtags', 'taggedPeople', 'location',
+          'audioName', 'aiLabel', 'audience', 'storyRequested',
+          'poll', 'createdAt'
+        ])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.username is string
+        && request.resource.data.username.size() <= 30
+        && request.resource.data.videoUrl is string
+        && request.resource.data.videoUrl.size() <= 2000
+        && request.resource.data.videoUrl.matches('https://.*')
+        && request.resource.data.caption is string
+        && request.resource.data.caption.size() <= 1500
+        && request.resource.data.hashtags is string
+        && request.resource.data.hashtags.size() <= 300
+        && request.resource.data.taggedPeople is string
+        && request.resource.data.taggedPeople.size() <= 300
+        && request.resource.data.location is string
+        && request.resource.data.location.size() <= 120
+        && request.resource.data.audioName is string
+        && request.resource.data.audioName.size() <= 80
+        && request.resource.data.aiLabel is bool
+        && request.resource.data.audience == 'everyone'
+        && request.resource.data.storyRequested is bool
+        && (
+          request.resource.data.poll == null
+          || (
+            request.resource.data.poll is map
+            && request.resource.data.poll.keys().hasOnly([
+              'question', 'optionA', 'optionB'
+            ])
+            && request.resource.data.poll.keys().hasAll([
+              'question', 'optionA', 'optionB'
+            ])
+            && request.resource.data.poll.question is string
+            && request.resource.data.poll.question.size() > 0
+            && request.resource.data.poll.question.size() <= 180
+            && request.resource.data.poll.optionA is string
+            && request.resource.data.poll.optionA.size() > 0
+            && request.resource.data.poll.optionA.size() <= 60
+            && request.resource.data.poll.optionB is string
+            && request.resource.data.poll.optionB.size() > 0
+            && request.resource.data.poll.optionB.size() <= 60
+          )
+        )
+        && request.resource.data.createdAt == request.time;
+
+      allow delete: if signedIn()
+        && resource.data.userId == request.auth.uid;
+
+      allow update: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
