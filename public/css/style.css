@@ -523,3 +523,54 @@ body.home-page {
   color: #fff;
   overflow-wrap: anywhere;
 }
+
+
+/* Community */
+:root{color-scheme:dark;--accent:#ffcf57;--edge:#30323b;--surface:#17191e}
+body,body.home-page{background:#0c0d11;color:#f6f6fa;font:16px/1.5 system-ui,sans-serif}
+body.home-page{max-width:720px;margin:auto;padding:0 16px 100px}
+.home-header{gap:12px;flex-wrap:wrap;padding:18px 0;margin-bottom:20px;border-color:var(--edge)}
+.home-header h1{font-size:clamp(15px,4vw,22px);letter-spacing:-.04em;margin:0 auto 0 0;color:var(--accent)}
+.home-header span,.bottom-nav span,summary,button{cursor:pointer}
+button,.upload-box button{background:var(--accent);color:#16140f;border-radius:12px;font-size:14px;line-height:1.4;transition:background .15s}
+button:disabled{opacity:.55}
+button:focus-visible,summary:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
+.home-header button,.rs-panel header button,.profile-stats button{width:auto;margin:0;background:transparent;padding:8px 0;color:inherit;font-weight:600}
+.home-header span,.home-header button{font-size:13px}
+.login,.post,.reel-card,.upload-box,.reel-upload-box,.rs-panel{background:var(--surface);border:1px solid var(--edge);box-shadow:none;border-radius:20px}
+.login h1{letter-spacing:-1px;color:var(--accent)}
+.login button:last-child{background:transparent;color:#ddd}
+.login input,input,textarea,select{font-size:16px;color:white;background:#101115;border-color:#383a43}
+.bottom-nav{z-index:20;padding:16px 0 calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--edge);font-size:clamp(11px,3vw,14px);font-weight:600;background:#121318f5;color:var(--accent)}
+.stories{align-items:start;padding:15px 0 25px;gap:14px}
+.stories .story{width:72px;min-width:72px;margin:0;height:auto;border:none;padding:0;background:none;color:white;display:grid;gap:6px}
+.stories .story img,.stories .story strong,#addStoryButton{width:68px;height:68px;border-radius:50%;border:2px solid var(--accent);object-fit:cover;padding:3px;display:grid;place-items:center}
+#addStoryButton{background:#28262a;color:var(--accent)}
+.story small{max-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.social-actions{padding:8px 0;display:flex;gap:6px;flex-wrap:wrap}
+.social-actions>div{width:100%}
+.social-actions textarea{width:100%;padding:12px;border-radius:10px}
+.social-actions button,.reel-card button,.post button,.rs-panel button{background:#292c34;border:1px solid #383c47;color:#f4f4f6;font-size:12px;margin:4px 0;padding:11px 12px;width:auto}
+.social-actions>button:first-child,.composer summary,.rs-panel button:hover{color:var(--accent)}
+.composer summary{padding:12px;background:var(--surface);border-radius:12px}
+.reel-card{margin:0;padding:12px;flex:none}
+.reel-card p{padding:2px 0;margin:6px 0;overflow-wrap:anywhere}
+.reel-details,.reel-card .reel-details{color:#b3b5c1;font-size:13px}
+.reel-card video{border-radius:12px;height:62dvh}
+.rs-cinema{position:fixed;inset:0;z-index:100;background:black;width:100%;height:100dvh;overflow-y:auto;scroll-snap-type:y proximity;padding:0;gap:0}
+.rs-cinema .reel-card{width:min(100%,720px);margin:auto;min-height:100dvh;scroll-snap-align:start;background:black;border:0;border-radius:0}
+.rs-cinema video{height:74dvh;max-height:none}
+.rs-exit{position:fixed;right:18px;top:10px;width:auto;z-index:101;background:#222c;color:white}
+.rs-panel{margin:auto;width:min(94vw,490px);max-height:88dvh;color:white;padding:18px;overflow:auto;overflow-wrap:anywhere}
+.rs-panel::backdrop{background:#000b}
+.rs-panel header,.rs-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--edge)}
+.rs-panel h2{font-size:20px}
+.rs-panel h3{margin:18px 0 10px}
+.rs-panel>button{margin-right:5px}
+.rs-panel>img,.rs-panel>video{width:100%;max-height:68dvh;object-fit:contain}
+.rs-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.rs-grid button{padding:0;margin:0;overflow:hidden}
+.rs-grid img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.rs-panel .rs-event{display:block;text-align:left;width:100%;margin-top:10px;font-size:15px}
+.rs-event small{display:block;color:#bbb;font-weight:400}
+@media(max-width:420px){.home-header{gap:8px}.home-header span{margin-left:0!important}.profile-stats button{font-size:12px}.social-actions button{font-size:11px;padding:10px 8px}}

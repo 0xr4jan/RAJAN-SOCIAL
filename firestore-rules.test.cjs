@@ -1,4 +1,4 @@
-// Run against a local emulator: firebase emulators:exec --only firestore --project demo-rajan-social "node --test firestore-rules.test.cjs"
+// Run only against a local emulator: firebase emulators:exec --only firestore --project demo-rajan-social 'node --test firestore-rules.test.cjs'
 const {test,before,after}=require('node:test');
 const {readFileSync}=require('node:fs');
 const {resolve}=require('node:path');
@@ -179,4 +179,21 @@ test('follow relationship is unique, verified, and controlled by follower',async
  await assertSucceeds(getDocs(query(collection(bob,'follows'),where('followingId','==','bob'),limit(101))));
  await assertFails(getDocs(collection(alice,'follows')));
  await assertSucceeds(deleteDoc(f(alice)));
+});
+test('stories: verified readers, correct author, server time, bounded active query and expiry',async()=>{
+ const story=doc(alice,'stories','alice'), data={username:'alice',createdAt:serverTimestamp(),photo:'data:image/jpeg;base64,abcd',reelId:null};
+ await assertSucceeds(setDoc(story,data));
+ await assertFails(setDoc(doc(bob,'stories','alice'),data));
+ await assertFails(setDoc(story,{...data,username:'bobby'}));
+ await assertFails(setDoc(story,{...data,createdAt:new Date(0)}));
+ await assertFails(setDoc(story,{...data,photo:null,reelId:'missing'}));
+ await assertFails(getDoc(doc(anon,'stories','alice')));
+ await assertSucceeds(getDoc(doc(bob,'stories','alice')));
+ await assertFails(getDocs(collection(bob,'stories')));
+ await assertFails(getDocs(query(collection(bob,"stories"),limit(20))));
+ await assertSucceeds(getDocs(query(collection(bob,'stories'),where('createdAt','>',new Date(Date.now()-86340000)),orderBy('createdAt','desc'),limit(20))));
+ const expired=(await getDoc(profile(alice,'alice'))).data().createdAt.toMillis()-86401000;
+ await env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),'stories','alice'),{...data,createdAt:new Date(expired)}));
+ await assertFails(require('firebase/firestore').getDocFromServer(doc(carol,'stories','alice')));
+ await assertSucceeds(deleteDoc(story));
 });
