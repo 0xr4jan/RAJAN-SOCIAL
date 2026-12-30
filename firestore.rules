@@ -28,7 +28,7 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
-          'userId', 'displayName', 'username', 'videoUrl',
+          'userId', 'displayName', 'username', 'videoUrl', 'storagePath',
           'caption', 'hashtags', 'taggedPeople', 'location',
           'audioName', 'aiLabel', 'audience', 'storyRequested',
           'poll', 'createdAt'
@@ -46,7 +46,15 @@ service cloud.firestore {
         && request.resource.data.username.size() <= 30
         && request.resource.data.videoUrl is string
         && request.resource.data.videoUrl.size() <= 2000
-        && request.resource.data.videoUrl.matches('https://.*')
+        && (
+          (!request.resource.data.keys().hasAny(['storagePath'])
+            && request.resource.data.videoUrl.matches('https://.*'))
+          ||
+          (request.resource.data.storagePath is string
+            && request.resource.data.videoUrl == ''
+            && request.auth.uid.matches('[A-Za-z0-9_-]{1,128}')
+            && request.resource.data.storagePath.matches(request.auth.uid + '/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}[.](mp4|webm)'))
+        )
         && request.resource.data.caption is string
         && request.resource.data.caption.size() <= 1500
         && request.resource.data.hashtags is string
