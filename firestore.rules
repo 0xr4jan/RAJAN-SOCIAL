@@ -265,6 +265,29 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // One current story per account. Expiry is enforced by the server.
+    match /stories/{uid} {
+      function active() {
+        return resource.data.createdAt > request.time - duration.value(24, 'h');
+      }
+      allow get: if verified() && active();
+      allow list: if verified() && request.query.limit <= 20 && active();
+      allow create, update: if verified() && ownUser(uid)
+        && request.resource.data.keys().hasOnly(['username','photo','reelId','createdAt'])
+        && request.resource.data.createdAt == request.time
+        && validUsername(request.resource.data.username)
+        && get(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
+        && ((request.resource.data.photo is string
+          && request.resource.data.photo.size() <= 716800
+          && request.resource.data.photo.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')
+          && request.resource.data.reelId == null)
+          || (request.resource.data.photo == null
+          && request.resource.data.reelId is string
+          && request.resource.data.reelId.matches('[A-Za-z0-9_-]{1,128}')
+          && get(/databases/$(database)/documents/reels/$(request.resource.data.reelId)).data.userId == uid));
+      allow delete: if verified() && ownUser(uid);
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
