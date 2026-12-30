@@ -1,9 +1,9 @@
-const CACHE_NAME = "rajan-social-cloudreel-v9";
+const CACHE_NAME = "rajan-social-social-v10";
 const APP_FILES = [
   "./",
   "./index.html",
   "./css/style.css",
-  "./js/app.js?v=cloudreel-v9",
+  "./js/app.js?v=social-v10",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png"
