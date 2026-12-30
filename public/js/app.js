@@ -499,9 +499,9 @@ function previewRajanLocalReel(input) {
         return;
     }
 
-    const maxBytes = 100 * 1024 * 1024;
-    if (file.size > maxBytes) {
-        alert("Video 100 MB se chhota hona chahiye.");
+    const maxBytes = 50 * 1024 * 1024;
+    if (!file.size || file.size > maxBytes) {
+        alert("Video 50 MiB se chhota hona chahiye.");
         input.value = "";
         return;
     }
@@ -539,11 +539,11 @@ function saveRajanReelDraft() {
         const el = document.getElementById(id);
         draft[id] = el ? el.value : "";
     });
-    draft.aiLabel = !!document.getElementById("rajanReelAI")?.checked;
-    draft.story = !!document.getElementById("rajanReelStory")?.checked;
+    draft.rajanReelAI = !!document.getElementById("rajanReelAI")?.checked;
+    draft.rajanReelStory = !!document.getElementById("rajanReelStory")?.checked;
 
     try {
-        localStorage.setItem("rajan_reel_draft", JSON.stringify(draft));
+        localStorage.setItem("rajan_reel_draft:" + auth.currentUser.uid, JSON.stringify(draft));
         alert("Draft text save ho gaya. Gallery video file save nahi hoti; dobara select karni hogi.");
     } catch (error) {
         alert("Draft save nahi hua: " + error.message);
@@ -553,7 +553,7 @@ function saveRajanReelDraft() {
 function restoreRajanReelDraft() {
     let draft;
     try {
-        draft = JSON.parse(localStorage.getItem("rajan_reel_draft") || "null");
+        draft = JSON.parse(localStorage.getItem("rajan_reel_draft:" + auth.currentUser.uid) || "null");
     } catch (_) {
         draft = null;
     }
@@ -567,6 +567,65 @@ function restoreRajanReelDraft() {
     });
 }
 
+const RAJAN_STORAGE_ORIGIN = "https://vuevrexekqglahqxhfky.supabase.co";
+const RAJAN_REEL_BUCKET = "rajan-reels";
+
+async function rajanReelRequest(user, payload) {
+    if (!user || auth.currentUser?.uid !== user.uid) throw new Error("Pehle Login karein.");
+    const token = await user.getIdToken();
+    const response = await fetch(RAJAN_STORAGE_ORIGIN + "/functions/v1/reel-upload", {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    });
+    if (!response.ok) throw new Error("Reel service error (" + response.status + ")");
+    return response.json();
+}
+
+function validRajanStoragePath(path, uid) {
+    if (typeof path !== "string" || typeof uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) return false;
+    return path.startsWith(uid + "/") &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|webm)$/i.test(path.slice(uid.length + 1));
+}
+
+async function uploadGalleryVideo(user, file, button) {
+    button.textContent = "Preparing upload...";
+    const { path, token, bucket } = await rajanReelRequest(user, {
+        action: "create-upload", contentType: file.type, size: file.size
+    });
+    if (bucket !== RAJAN_REEL_BUCKET || !validRajanStoragePath(path, user.uid) ||
+        typeof token !== "string" || !token.length) throw new Error("Invalid upload response.");
+    const signed = new URL(RAJAN_STORAGE_ORIGIN + "/storage/v1/object/upload/sign/" +
+        RAJAN_REEL_BUCKET + "/" + path.split("/").map(encodeURIComponent).join("/"));
+    signed.searchParams.set("token", token);
+    await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", signed.href);
+        xhr.timeout = 600000;
+        xhr.setRequestHeader("x-upsert", "false");
+        xhr.upload.onprogress = e => {
+            if (e.lengthComputable) button.textContent = "Uploading " + Math.round(100 * e.loaded / e.total) + "%";
+        };
+        xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(new Error("Video upload interrupted."));
+        xhr.onload = () => xhr.status >= 200 && xhr.status < 300
+            ? resolve() : reject(new Error("Storage upload failed (" + xhr.status + ")"));
+        const form = new FormData();
+        form.append("cacheControl", "3600");
+        form.append("", file);
+        xhr.send(form);
+    });
+    return path;
+}
+
+async function rajanReelViewUrl(user, reelId, path) {
+    const { signedUrl } = await rajanReelRequest(user, { action: "get-view-url", reelId });
+    const signed = new URL(signedUrl);
+    if (signed.origin !== RAJAN_STORAGE_ORIGIN || signed.username || signed.password ||
+        signed.pathname !== "/storage/v1/object/sign/" + RAJAN_REEL_BUCKET + "/" + path ||
+        !signed.searchParams.get("token")) throw new Error("Invalid video playback URL.");
+    return signed.href;
+}
+
 async function uploadRajanReel() {
     const user = auth.currentUser;
     if (!user) {
@@ -575,12 +634,11 @@ async function uploadRajanReel() {
     }
 
     const localFile = document.getElementById("rajanReelFile")?.files?.[0];
-    if (localFile) {
-        alert("Yeh video abhi sirf Local Preview hai. Online share karne ke liye direct HTTPS video URL use karein.");
-        return;
-    }
-
-    const url = document.getElementById("rajanReelUrl").value.trim();
+    let url = document.getElementById("rajanReelUrl").value.trim();
+    if (localFile && url) return alert("Gallery video ya URL mein se ek chunein.");
+    if (localFile && (!["video/mp4", "video/webm"].includes(localFile.type) ||
+        !localFile.size || localFile.size > 50 * 1024 * 1024))
+        return alert("Valid MP4/WebM video chunein (max 50 MiB).");
     const caption = document.getElementById("rajanReelCaption").value.trim();
     const tags = document.getElementById("rajanReelTags").value.trim();
     const people = document.getElementById("rajanReelPeople").value.trim();
@@ -593,17 +651,16 @@ async function uploadRajanReel() {
     const story = document.getElementById("rajanReelStory").checked;
     const button = document.getElementById("rajanReelShareBtn");
 
-    let parsed;
-    try {
-        parsed = new URL(url);
-    } catch (_) {
-        alert("Valid direct video URL dalein.");
-        return;
-    }
-
-    if (parsed.protocol !== "https:" || url.length > 2000) {
-        alert("Sirf HTTPS video URL allowed hai.");
-        return;
+    if (button.disabled) return;
+    if (!localFile) {
+        try {
+            const parsed = new URL(url);
+            if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
+                parsed.href.length > 2000) throw new Error();
+            url = parsed.href;
+        } catch {
+            return alert("Valid direct HTTPS video URL dalein.");
+        }
     }
     if (caption.length > 1500 || tags.length > 300 ||
         people.length > 300 || location.length > 120 ||
@@ -620,15 +677,21 @@ async function uploadRajanReel() {
     button.disabled = true;
     button.textContent = "Sharing...";
 
+    let storagePath = "";
+    let published = false;
     try {
         const profileDoc = await db.collection("users").doc(user.uid).get();
         const profile = profileDoc.exists ? profileDoc.data() || {} : {};
 
+        if (localFile) storagePath = await uploadGalleryVideo(user, localFile, button);
+        if (auth.currentUser?.uid !== user.uid) throw new Error("Login changed.");
+        button.textContent = "Publishing...";
         await db.collection("reels").add({
             userId: user.uid,
             displayName: String(profile.displayName || user.displayName || "User").slice(0, 80),
             username: String(profile.username || "").slice(0, 30),
-            videoUrl: url,
+            videoUrl: storagePath ? "" : url,
+            ...(storagePath ? { storagePath } : {}),
             caption,
             hashtags: tags,
             taggedPeople: people,
@@ -645,13 +708,15 @@ async function uploadRajanReel() {
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
         });
 
-        localStorage.removeItem("rajan_reel_draft");
+        published = true;
+        try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
+        if (button.isConnected) showReels();
         alert(story
             ? "Reel post ho gayi. Story sharing abhi Stories feature aane par enable hogi."
             : "Reel successfully post ho gayi!");
     } catch (error) {
         console.error("Reel upload error:", error);
-        alert("Reel post nahi hui: " + (error.message || error));
+        alert(published ? "Reel post ho gayi. Feed reload karein." : "Reel post status check karein: " + (error.message || error));
     } finally {
         button.disabled = false;
         button.textContent = "SHARE REEL";
@@ -663,7 +728,16 @@ async function deleteRajanReel(reelId, button) {
     if (!confirm("Kya aap apni Reel delete karna chahte hain?")) return;
     button.disabled = true;
     try {
-        await db.collection("reels").doc(reelId).delete();
+        const user = auth.currentUser;
+        const ref = db.collection("reels").doc(reelId);
+        const snapshot = await ref.get();
+        if (!snapshot.exists || snapshot.data().userId !== user.uid) throw new Error("Access denied.");
+        const path = snapshot.data().storagePath;
+        if (path) {
+            if (!validRajanStoragePath(path, user.uid)) throw new Error("Invalid storage path.");
+            await rajanReelRequest(user, { action: "delete", path });
+        }
+        await ref.delete();
     } catch (error) {
         alert("Delete nahi hua: " + (error.message || error));
         button.disabled = false;
@@ -691,14 +765,15 @@ function loadRajanReels() {
 
             snapshot.forEach(doc => {
                 const d = doc.data() || {};
-                if (typeof d.videoUrl !== "string" ||
-                    !d.videoUrl.startsWith("https://")) return;
+                const privateVideo = validRajanStoragePath(d.storagePath, d.userId);
+                if (!privateVideo && (typeof d.videoUrl !== "string" ||
+                    !d.videoUrl.startsWith("https://"))) return;
 
                 const card = document.createElement("article");
                 card.className = "reel-card";
 
                 const video = document.createElement("video");
-                video.src = d.videoUrl;
+                if (!privateVideo) video.src = d.videoUrl;
                 video.controls = true;
                 video.loop = true;
                 video.playsInline = true;
@@ -723,6 +798,28 @@ function loadRajanReels() {
                 ].filter(Boolean).join(" · ");
 
                 card.append(video, author, caption, details);
+                if (privateVideo) {
+                    const play = document.createElement("button");
+                    play.textContent = "LOAD VIDEO";
+                    play.onclick = async () => {
+                        play.disabled = true;
+                        play.textContent = "Loading...";
+                        try {
+                            const user = auth.currentUser;
+                            const src = await rajanReelViewUrl(user, doc.id, d.storagePath);
+                            if (!card.isConnected || auth.currentUser?.uid !== user.uid) return;
+                            video.src = src;
+                            play.textContent = "REFRESH VIDEO";
+                            await video.play().catch(() => {});
+                        } catch (error) {
+                            play.textContent = "RETRY VIDEO";
+                            alert(error.message);
+                        } finally {
+                            play.disabled = false;
+                        }
+                    };
+                    card.appendChild(play);
+                }
 
                 if (d.poll && d.poll.question) {
                     const poll = document.createElement("p");
@@ -762,7 +859,7 @@ function showReels() {
       <section class="reel-upload-box">
         <h2>＋ New Reel</h2>
 
-        <label>Choose video from Gallery (MP4/WebM, max 100 MB)</label>
+        <label>Choose video from Gallery (MP4/WebM, max 50 MiB)</label>
         <input id="rajanReelFile" type="file"
           accept="video/mp4,video/webm"
           onchange="previewRajanLocalReel(this)">
@@ -776,9 +873,9 @@ function showReels() {
           </button>
         </div>
 
-        <p class="reel-note">Gallery video ka preview sirf isi phone par chalega.</p>
+        <p class="reel-note">Gallery video private cloud storage mein upload hoga. Login users Reel dekh sakte hain.</p>
 
-        <label>Online sharing ke liye direct HTTPS Video URL (optional)</label>
+        <label>Ya direct HTTPS video URL</label>
         <input id="rajanReelUrl" type="url" maxlength="2000"
           placeholder="https://example.com/video.mp4">
 

@@ -7,9 +7,122 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function verified() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function ownUser(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function validUsername(name) {
+      return name is string && name.matches('[a-z0-9_]{3,20}');
+    }
+
+    function validUid(uid) {
+      return uid is string && uid.matches('[A-Za-z0-9-]{1,128}');
+    }
+
     match /users/{userId} {
-      allow create, read, update, delete: if signedIn()
-        && request.auth.uid == userId;
+      allow read, delete: if ownUser(userId);
+      // The signup transaction creates both the private profile and the public username.
+      allow create: if ownUser(userId)
+        && request.resource.data.uid == userId
+        && (!request.resource.data.keys().hasAny(['username'])
+          || (validUsername(request.resource.data.username)
+            && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == userId));
+      // Profile photo, display name and bio remain editable; identity is immutable.
+      allow update: if ownUser(userId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'username']);
+    }
+
+    match /usernames/{username} {
+      allow get: if signedIn();
+      allow list: if verified() && request.query.limit <= 20;
+      allow create: if signedIn()
+        && validUsername(username)
+        && request.resource.data.keys().hasOnly(['uid', 'username'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
+      allow update, delete: if false;
+    }
+
+    function chatMember(members) {
+      return verified() && request.auth.uid in members;
+    }
+
+    function validMembers(members, chatId) {
+      return members is list && members.size() == 2
+        && validUid(members[0]) && validUid(members[1])
+        && members[0] < members[1]
+        && chatId == members[0] + '_' + members[1]
+        && chatMember(members);
+    }
+
+    function validChatName(uid, name) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && name is string && name.size() <= 20
+        && (name == get(/databases/$(database)/documents/users/$(uid)).data.get('username', 'User')
+          || (!get(/databases/$(database)/documents/users/$(uid)).data.keys().hasAny(['username'])
+            && name == 'You' && uid == request.auth.uid));
+    }
+
+    function validChatNames(members, names) {
+      return names is map && names.keys().hasAll(members)
+        && names.keys().hasOnly(members)
+        && validChatName(members[0], names[members[0]])
+        && validChatName(members[1], names[members[1]]);
+    }
+
+    function validMessage(text) {
+      return text is string && text.size() > 0 && text.size() <= 2000;
+    }
+
+    function ownReadReceipt() {
+      let before = resource.data.get('lastReadAt', {});
+      let after = request.resource.data.lastReadAt;
+      return after is map && after.keys().hasOnly(resource.data.members)
+        && after.diff(before).affectedKeys().hasOnly([request.auth.uid])
+        && after[request.auth.uid] == request.time;
+    }
+
+    match /chats/{chatId} {
+      allow read: if chatMember(resource.data.members);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members', 'usernames', 'updatedAt'])
+        && validMembers(request.resource.data.members, chatId)
+        && validChatNames(request.resource.data.members, request.resource.data.usernames)
+        && request.resource.data.updatedAt == request.time;
+      allow update: if chatMember(resource.data.members)
+        && request.resource.data.members == resource.data.members
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usernames', 'updatedAt'])
+            && validChatNames(resource.data.members, request.resource.data.usernames)
+            && request.resource.data.updatedAt == request.time)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastReadAt'])
+            && ownReadReceipt())
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'lastMessageAt', 'updatedAt'])
+            && validMessage(request.resource.data.lastMessage)
+            && request.resource.data.lastSenderId == request.auth.uid
+            && request.resource.data.lastMessageAt == request.time
+            && request.resource.data.updatedAt == request.time)
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function memberOfParent() {
+          return verified()
+            && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.members;
+        }
+        allow read: if memberOfParent();
+        allow create: if memberOfParent()
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && validMessage(request.resource.data.text)
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
     }
 
     match /posts/{postId} {
@@ -28,7 +141,7 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly([
-          'userId', 'displayName', 'username', 'videoUrl',
+          'userId', 'displayName', 'username', 'videoUrl', 'storagePath',
           'caption', 'hashtags', 'taggedPeople', 'location',
           'audioName', 'aiLabel', 'audience', 'storyRequested',
           'poll', 'createdAt'
@@ -46,7 +159,16 @@ service cloud.firestore {
         && request.resource.data.username.size() <= 30
         && request.resource.data.videoUrl is string
         && request.resource.data.videoUrl.size() <= 2000
-        && request.resource.data.videoUrl.matches('https://.*')
+        && (
+          (!request.resource.data.keys().hasAny(['storagePath'])
+            && request.resource.data.videoUrl.matches('https://.+'))
+          ||
+          (request.resource.data.keys().hasAny(['storagePath'])
+            && request.resource.data.storagePath is string
+            && request.resource.data.videoUrl == ''
+            && request.auth.uid.matches('[A-Za-z0-9_-]{1,128}')
+            && request.resource.data.storagePath.matches(request.auth.uid + '/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}[.](mp4|webm)'))
+        )
         && request.resource.data.caption is string
         && request.resource.data.caption.size() <= 1500
         && request.resource.data.hashtags is string
