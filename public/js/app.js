@@ -384,6 +384,147 @@ async function uploadPost() {
     }
 }
 
+// Phase 2: activity uses separate documents and leaves existing feeds intact.
+function rajanSocialButton(label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.onclick = async () => {
+        button.disabled = true;
+        try { await action(button); }
+        catch (error) { alert('Action failed: ' + (error.message || error)); }
+        finally { button.disabled = false; }
+    };
+    return button;
+}
+
+function rajanSocialUser() {
+    const user = auth.currentUser;
+    if (!user || !user.emailVerified) throw new Error('Login with a verified email first.');
+    return user;
+}
+
+function rajanCountLabel(size) {
+    return size > 100 ? '100+' : String(size);
+}
+
+function addRajanActivity(card, kind, contentId, data) {
+    const ref = db.collection(kind).doc(contentId);
+    const section = document.createElement('div');
+    const comments = document.createElement('div');
+    comments.hidden = true;
+    const status = document.createElement('p');
+    status.setAttribute('aria-live', 'polite');
+    const refreshLikes = async (button) => {
+        const user = rajanSocialUser();
+        const [mine, list] = await Promise.all([
+            ref.collection('likes').doc(user.uid).get(),
+            ref.collection('likes').limit(101).get()
+        ]);
+        if (!section.isConnected || auth.currentUser?.uid !== user.uid) return;
+        button.textContent = (mine.exists ? 'UNLIKE' : 'LIKE') + ' · ' + rajanCountLabel(list.size);
+    };
+    const like = rajanSocialButton('LIKE / UNLIKE', async button => {
+        const user = rajanSocialUser();
+        const mine = ref.collection('likes').doc(user.uid);
+        const liked = await db.runTransaction(async tx => {
+            const before = await tx.get(mine);
+            if (before.exists) tx.delete(mine);
+            else tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            return !before.exists;
+        });
+        button.textContent = liked ? 'UNLIKE' : 'LIKE';
+        await refreshLikes(button);
+    });
+    const loadComments = async () => {
+        const user = rajanSocialUser();
+        const snapshot = await ref.collection('comments').orderBy('createdAt', 'desc').limit(30).get();
+        if (!section.isConnected || auth.currentUser?.uid !== user.uid) return;
+        comments.replaceChildren();
+        const heading = document.createElement('p');
+        heading.textContent = snapshot.empty ? 'No comments yet.' : 'Latest comments';
+        comments.appendChild(heading);
+        const input = document.createElement('textarea');
+        input.maxLength = 500;
+        input.placeholder = 'Write a comment';
+        input.setAttribute('aria-label', 'Write a comment');
+        const send = rajanSocialButton('SEND COMMENT', async () => {
+            const current = rajanSocialUser();
+            const text = input.value.trim();
+            if (!text || text.length > 500) throw new Error('Comment must be 1–500 characters.');
+            const profile = await db.collection('users').doc(current.uid).get();
+            if (!profile.exists || auth.currentUser?.uid !== current.uid) throw new Error('Profile not available.');
+            await ref.collection('comments').add({userId: current.uid, username: profile.data().username || 'User', text, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            input.value = '';
+            await loadComments();
+        });
+        comments.append(input, send);
+        snapshot.forEach(comment => {
+            const entry = comment.data();
+            const line = document.createElement('div');
+            const content = document.createElement('p');
+            content.textContent = '@' + entry.username + ': ' + entry.text;
+            line.appendChild(content);
+            if (entry.userId === user.uid || data.userId === user.uid) {
+                line.appendChild(rajanSocialButton('DELETE COMMENT', async () => {
+                    if (!confirm('Delete this comment?')) return;
+                    await comment.ref.delete();
+                    await loadComments();
+                }));
+            }
+            comments.appendChild(line);
+        });
+    };
+    const toggle = rajanSocialButton('COMMENTS', async button => {
+        if (!comments.hidden) { comments.hidden = true; button.textContent = 'COMMENTS'; return; }
+        await loadComments();
+        comments.hidden = false;
+        button.textContent = 'HIDE COMMENTS';
+    });
+    const counts = rajanSocialButton('REFRESH LIKES', async () => refreshLikes(like));
+    section.append(like, toggle, counts, comments, status);
+    card.appendChild(section);
+}
+
+function addRajanFollow(container, targetUid) {
+    const user = auth.currentUser;
+    if (!user || user.uid === targetUid || !/^[A-Za-z0-9-]{1,128}$/.test(targetUid || '')) return;
+    const ref = db.collection('follows').doc(user.uid + '_' + targetUid);
+    const button = rajanSocialButton('FOLLOW / UNFOLLOW', async (control) => {
+        const current = rajanSocialUser();
+        if (current.uid !== user.uid) return;
+        const following = await db.runTransaction(async tx => {
+            const before = await tx.get(ref);
+            if (before.exists) tx.delete(ref);
+            else tx.set(ref, {followerId: current.uid, followingId: targetUid, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            return !before.exists;
+        });
+        control.textContent = following ? 'UNFOLLOW' : 'FOLLOW';
+    });
+    container.appendChild(button);
+    ref.get().then(doc => {
+        if (button.isConnected && auth.currentUser?.uid === user.uid) button.textContent = doc.exists ? 'UNFOLLOW' : 'FOLLOW';
+    }).catch(() => {});
+}
+
+async function loadRajanFollowCounts() {
+    const user = auth.currentUser;
+    if (!user) return;
+    const followers = document.getElementById('profileFollowersCount');
+    const following = document.getElementById('profileFollowingCount');
+    if (!followers || !following) return;
+    try {
+        const [inbound, outbound] = await Promise.all([
+            db.collection('follows').where('followingId', '==', user.uid).limit(101).get(),
+            db.collection('follows').where('followerId', '==', user.uid).limit(101).get()
+        ]);
+        if (auth.currentUser?.uid === user.uid && followers.isConnected) {
+            followers.textContent = rajanCountLabel(inbound.size);
+            following.textContent = rajanCountLabel(outbound.size);
+        }
+    } catch (_) { followers.textContent = '—'; following.textContent = '—'; }
+}
+
 function loadRajanPosts() {
     const feed = document.getElementById("feed");
     if (!feed) return;
@@ -443,6 +584,7 @@ function loadRajanPosts() {
                     post.appendChild(deleteButton);
                 }
 
+                addRajanActivity(post, "posts", doc.id, data);
                 currentFeed.appendChild(post);
             });
         }, error => {
@@ -835,6 +977,7 @@ function loadRajanReels() {
                     del.onclick = () => deleteRajanReel(doc.id, del);
                     card.appendChild(del);
                 }
+                addRajanActivity(card, "reels", doc.id, d);
                 target.appendChild(card);
             });
 
@@ -1001,8 +1144,8 @@ async function showProfile() {
 
           <div class="profile-stats">
             <div><strong id="profilePostCount">0</strong>Posts</div>
-            <div><strong>0</strong>Followers</div>
-            <div><strong>0</strong>Following</div>
+            <div><strong id="profileFollowersCount">—</strong>Followers</div>
+            <div><strong id="profileFollowingCount">—</strong>Following</div>
           </div>
         </div>
 
@@ -1056,6 +1199,7 @@ async function showProfile() {
     `;
 
     renderRajanProfileGrid();
+    loadRajanFollowCounts();
 }
 
 function openRajanProfileEditor() {
@@ -1368,6 +1512,7 @@ async function searchUsers() {
             button.onclick = () => openChatWithUser(data.uid, data.username || doc.id);
 
             item.append(name, button);
+            addRajanFollow(item, data.uid);
             results.appendChild(item);
         });
     } catch (error) {
