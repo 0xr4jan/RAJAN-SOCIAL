@@ -211,6 +211,60 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Social activity is separate from post and reel metadata.
+    function visibleContent(kind, contentId) {
+      return (kind == 'posts' || kind == 'reels')
+        && exists(/databases/$(database)/documents/$(kind)/$(contentId));
+    }
+
+    match /{kind}/{contentId}/likes/{uid} {
+      allow get: if verified() && visibleContent(kind, contentId);
+      allow list: if verified() && visibleContent(kind, contentId)
+        && request.query.limit <= 101;
+      allow create: if verified() && visibleContent(kind, contentId)
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time;
+      allow delete: if verified() && (kind == 'posts' || kind == 'reels')
+        && request.auth.uid == uid;
+      allow update: if false;
+    }
+
+    match /{kind}/{contentId}/comments/{commentId} {
+      allow get: if verified() && visibleContent(kind, contentId);
+      allow list: if verified() && visibleContent(kind, contentId)
+        && request.query.limit <= 30;
+      allow create: if verified() && visibleContent(kind, contentId)
+        && request.resource.data.keys().hasOnly(['userId', 'username', 'text', 'createdAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', 'User')
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow delete: if verified() && (kind == 'posts' || kind == 'reels')
+        && (resource.data.userId == request.auth.uid
+          || (visibleContent(kind, contentId)
+            && get(/databases/$(database)/documents/$(kind)/$(contentId)).data.userId == request.auth.uid));
+      allow update: if false;
+    }
+
+    match /follows/{followId} {
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 101;
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['followerId', 'followingId', 'createdAt'])
+        && request.resource.data.followerId == request.auth.uid
+        && validUid(request.resource.data.followerId)
+        && validUid(request.resource.data.followingId)
+        && request.resource.data.followingId != request.auth.uid
+        && followId == request.auth.uid + '_' + request.resource.data.followingId
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
+        && request.resource.data.createdAt == request.time;
+      allow delete: if verified() && resource.data.followerId == request.auth.uid;
+      allow update: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

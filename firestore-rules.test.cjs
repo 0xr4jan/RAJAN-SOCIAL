@@ -1,376 +1,182 @@
-// Run only against a local emulator: firebase emulators:exec --only firestore --project demo-rajan-social 'node --test firestore-rules.test.cjs'
-const { test, before, after } = require("node:test");
-const { readFileSync } = require("node:fs");
-const { resolve } = require("node:path");
-const {
-  initializeTestEnvironment,
-  assertSucceeds,
-  assertFails,
-} = require("@firebase/rules-unit-testing");
-const {
-  doc,
-  collection,
-  query,
-  where,
-  orderBy,
-  startAt,
-  endAt,
-  limit,
-  getDoc,
-  getDocs,
-  setDoc,
-  updateDoc,
-  deleteDoc,
-  writeBatch,
-  runTransaction,
-  serverTimestamp,
-} = require("firebase/firestore");
-let env, alice, bob, carol, anon;
-const chatId = "alice_bob";
-const chat = (db) => doc(db, "chats", chatId);
-const messages = (db) => collection(chat(db), "messages");
-const msg = (db, id = "message1") => doc(messages(db), id);
-const username = (db, name) => doc(db, "usernames", name);
-const profile = (db, uid) => doc(db, "users", uid);
-function signup(db, uid, name) {
-  const batch = writeBatch(db);
-  batch.set(username(db, name), { uid, username: name });
-  batch.set(profile(db, uid), {
-    uid,
-    username: name,
-    email: `${uid}@example.test`,
-    displayName: uid,
-    createdAt: serverTimestamp(),
-  });
-  return batch.commit();
-}
-function chatData() {
-  return {
-    members: ["alice", "bob"],
-    usernames: { alice: "alice", bob: "bobby" },
-    updatedAt: serverTimestamp(),
-  };
-}
-function reel(uid, extra = {}) {
-  return {
-    userId: uid,
-    displayName: "Alice",
-    username: "alice",
-    videoUrl: "",
-    storagePath: `${uid}/12345678-1234-1234-1234-123456789abc.mp4`,
-    caption: "test",
-    hashtags: "",
-    taggedPeople: "",
-    location: "",
-    audioName: "",
-    aiLabel: false,
-    audience: "everyone",
-    storyRequested: false,
-    poll: null,
-    createdAt: serverTimestamp(),
-    ...extra,
-  };
-}
-before(async () => {
-  if (!process.env.FIRESTORE_EMULATOR_HOST)
-    throw Error("Emulator required; refusing production.");
-  env = await initializeTestEnvironment({
-    projectId: "demo-rajan-social",
-    firestore: {
-      rules: readFileSync(resolve(__dirname, "firestore.rules"), "utf8"),
-    },
-  });
-  await env.clearFirestore();
-  alice = env
-    .authenticatedContext("alice", { email_verified: true })
-    .firestore();
-  bob = env.authenticatedContext("bob", { email_verified: true }).firestore();
-  carol = env
-    .authenticatedContext("carol", { email_verified: true })
-    .firestore();
-  anon = env.unauthenticatedContext().firestore();
+// Run against a local emulator: firebase emulators:exec --only firestore --project demo-rajan-social "node --test firestore-rules.test.cjs"
+const {test,before,after}=require('node:test');
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {doc,collection,query,where,orderBy,startAt,endAt,limit,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,runTransaction,serverTimestamp}=require('firebase/firestore');
+let env, alice,bob,carol,anon;
+const chatId='alice_bob';
+const chat=(db)=>doc(db,'chats',chatId);
+const messages=(db)=>collection(chat(db),'messages');
+const msg=(db,id='message1')=>doc(messages(db),id);
+const username=(db,name)=>doc(db,'usernames',name);
+const profile=(db,uid)=>doc(db,'users',uid);
+function signup(db,uid,name){const batch=writeBatch(db);batch.set(username(db,name),{uid,username:name});batch.set(profile(db,uid),{uid,username:name,email:`${uid}@example.test`,displayName:uid,createdAt:serverTimestamp()});return batch.commit();}
+function chatData(){return {members:['alice','bob'],usernames:{alice:'alice',bob:'bobby'},updatedAt:serverTimestamp()};}
+function reel(uid, extra={}){return {userId:uid,displayName:'Alice',username:'alice',videoUrl:'',storagePath:`${uid}/12345678-1234-1234-1234-123456789abc.mp4`,caption:'test',hashtags:'',taggedPeople:'',location:'',audioName:'',aiLabel:false,audience:'everyone',storyRequested:false,poll:null,createdAt:serverTimestamp(),...extra};}
+before(async()=>{
+ if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Emulator required; refusing production.');
+ env=await initializeTestEnvironment({projectId:'demo-rajan-social',firestore:{rules:readFileSync(resolve(__dirname,'firestore.rules'),'utf8')}});
+ await env.clearFirestore();
+ alice=env.authenticatedContext('alice',{email_verified:true}).firestore();bob=env.authenticatedContext('bob',{email_verified:true}).firestore();carol=env.authenticatedContext('carol',{email_verified:true}).firestore();anon=env.unauthenticatedContext().firestore();
 });
-after(async () => {
-  if (env) await env.cleanup();
+after(async()=>{if(env)await env.cleanup();});
+test('username and private profile signup, search, immutable handles',async()=>{
+ await assertSucceeds(signup(alice,'alice','alice'));
+ await assertSucceeds(signup(bob,'bob','bobby'));
+ await assertSucceeds(signup(carol,'carol','carol'));
+ await assertFails(signup(carol,'carol','alice'));
+ await assertSucceeds(getDoc(username(alice,'bobby')));
+ await assertSucceeds(getDocs(query(collection(alice,'usernames'),orderBy('username'),startAt('bo'),endAt('bo\uf8ff'),limit(20))));
+ await assertFails(getDocs(collection(alice,'usernames')));
+ await assertFails(getDoc(username(anon,'alice')));
+ await assertFails(getDoc(profile(bob,'alice')));
+ await assertFails(updateDoc(username(carol,'alice'),{uid:'carol'}));
+ await assertFails(setDoc(username(alice,'forged'),{uid:'bob',username:'forged'}));
+ await assertFails(updateDoc(profile(alice,'alice'),{username:'forged'}));
+ await assertSucceeds(updateDoc(profile(alice,'alice'),{displayName:'New name',bio:'hello',updatedAt:serverTimestamp()}));
 });
-test("username and private profile signup, search, immutable handles", async () => {
-  await assertSucceeds(signup(alice, "alice", "alice"));
-  await assertSucceeds(signup(bob, "bob", "bobby"));
-  await assertSucceeds(signup(carol, "carol", "carol"));
-  await assertFails(signup(carol, "carol", "alice"));
-  await assertSucceeds(getDoc(username(alice, "bobby")));
-  await assertSucceeds(
-    getDocs(
-      query(
-        collection(alice, "usernames"),
-        orderBy("username"),
-        startAt("bo"),
-        endAt("bo\uf8ff"),
-        limit(20),
-      ),
-    ),
-  );
-  await assertFails(getDocs(collection(alice, "usernames")));
-  await assertFails(getDoc(username(anon, "alice")));
-  await assertFails(getDoc(profile(bob, "alice")));
-  await assertFails(updateDoc(username(carol, "alice"), { uid: "carol" }));
-  await assertFails(
-    setDoc(username(alice, "forged"), { uid: "bob", username: "forged" }),
-  );
-  await assertFails(updateDoc(profile(alice, "alice"), { username: "forged" }));
-  await assertSucceeds(
-    updateDoc(profile(alice, "alice"), {
-      displayName: "New name",
-      bio: "hello",
-      updatedAt: serverTimestamp(),
-    }),
-  );
+test('chat membership is private and immutable',async()=>{
+ await assertFails(setDoc(chat(carol),chatData()));
+ await assertFails(setDoc(doc(alice,'chats','bob_alice'),{members:['bob','alice'],usernames:{alice:'alice',bob:'bobby'},updatedAt:serverTimestamp()}));
+ await assertFails(setDoc(chat(alice),{...chatData(),usernames:{alice:'alice',bob:'imposter'}}));
+ await assertSucceeds(setDoc(chat(alice),chatData(),{merge:true}));
+ await assertSucceeds(setDoc(chat(bob),chatData(),{merge:true}));
+ await assertSucceeds(getDoc(chat(bob)));
+ await assertSucceeds(getDocs(query(collection(alice,'chats'),where('members','array-contains','alice'),limit(50))));
+ await assertFails(getDocs(collection(alice,'chats')));
+ await assertFails(getDoc(chat(carol)));
+ await assertFails(updateDoc(chat(alice),{members:['alice','carol']}));
+ await assertFails(updateDoc(chat(carol),{updatedAt:serverTimestamp()}));
+ await assertFails(deleteDoc(chat(alice)));
 });
-test("chat membership is private and immutable", async () => {
-  await assertFails(setDoc(chat(carol), chatData()));
-  await assertFails(
-    setDoc(doc(alice, "chats", "bob_alice"), {
-      members: ["bob", "alice"],
-      usernames: { alice: "alice", bob: "bobby" },
-      updatedAt: serverTimestamp(),
-    }),
-  );
-  await assertFails(
-    setDoc(chat(alice), {
-      ...chatData(),
-      usernames: { alice: "alice", bob: "imposter" },
-    }),
-  );
-  await assertSucceeds(setDoc(chat(alice), chatData(), { merge: true }));
-  await assertSucceeds(setDoc(chat(bob), chatData(), { merge: true }));
-  await assertSucceeds(getDoc(chat(bob)));
-  await assertSucceeds(
-    getDocs(
-      query(
-        collection(alice, "chats"),
-        where("members", "array-contains", "alice"),
-        limit(50),
-      ),
-    ),
-  );
-  await assertFails(getDocs(collection(alice, "chats")));
-  await assertFails(getDoc(chat(carol)));
-  await assertFails(updateDoc(chat(alice), { members: ["alice", "carol"] }));
-  await assertFails(updateDoc(chat(carol), { updatedAt: serverTimestamp() }));
-  await assertFails(deleteDoc(chat(alice)));
+test('messages, read receipts, and previews stay within chat',async()=>{
+ await assertSucceeds(setDoc(msg(alice),{senderId:'alice',text:'Hello',createdAt:serverTimestamp()}));
+ await assertSucceeds(getDocs(query(messages(bob),orderBy('createdAt'),limit(100))));
+ await assertFails(getDoc(msg(carol)));
+ await assertFails(getDoc(msg(anon)));
+ await assertFails(setDoc(msg(bob,'spoof'),{senderId:'alice',text:'fake',createdAt:serverTimestamp()}));
+ await assertFails(setDoc(msg(carol,'outsider'),{senderId:'carol',text:'fake',createdAt:serverTimestamp()}));
+ await assertFails(updateDoc(msg(alice),{text:'changed'}));
+ await assertFails(deleteDoc(msg(alice)));
+ await assertSucceeds(updateDoc(chat(bob),{'lastReadAt.bob':serverTimestamp()}));
+ await assertFails(updateDoc(chat(bob),{'lastReadAt.alice':serverTimestamp()}));
+ await assertSucceeds(updateDoc(chat(alice),{lastMessage:'Hello',lastSenderId:'alice',lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(chat(bob),{lastMessage:'Fake',lastSenderId:'alice',lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp()}));
 });
-test("messages, read receipts, and previews stay within chat", async () => {
-  await assertSucceeds(
-    setDoc(msg(alice), {
-      senderId: "alice",
-      text: "Hello",
-      createdAt: serverTimestamp(),
-    }),
-  );
-  await assertSucceeds(
-    getDocs(query(messages(bob), orderBy("createdAt"), limit(100))),
-  );
-  await assertFails(getDoc(msg(carol)));
-  await assertFails(getDoc(msg(anon)));
-  await assertFails(
-    setDoc(msg(bob, "spoof"), {
-      senderId: "alice",
-      text: "fake",
-      createdAt: serverTimestamp(),
-    }),
-  );
-  await assertFails(
-    setDoc(msg(carol, "outsider"), {
-      senderId: "carol",
-      text: "fake",
-      createdAt: serverTimestamp(),
-    }),
-  );
-  await assertFails(updateDoc(msg(alice), { text: "changed" }));
-  await assertFails(deleteDoc(msg(alice)));
-  await assertSucceeds(
-    updateDoc(chat(bob), { "lastReadAt.bob": serverTimestamp() }),
-  );
-  await assertFails(
-    updateDoc(chat(bob), { "lastReadAt.alice": serverTimestamp() }),
-  );
-  await assertSucceeds(
-    updateDoc(chat(alice), {
-      lastMessage: "Hello",
-      lastSenderId: "alice",
-      lastMessageAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    }),
-  );
-  await assertFails(
-    updateDoc(chat(bob), {
-      lastMessage: "Fake",
-      lastSenderId: "alice",
-      lastMessageAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    }),
-  );
+test('private reels accept own storage path, preserve HTTPS links, deny wrong owners',async()=>{
+ const ref=(db,id)=>doc(db,'reels',id);
+ await assertSucceeds(setDoc(ref(alice,'private'),reel('alice')));
+ const direct=reel('alice',{videoUrl:'https://example.test/video.mp4'});delete direct.storagePath;
+ await assertSucceeds(setDoc(ref(alice,'direct'),direct));
+ await assertFails(setDoc(ref(alice,'invalid-path'),reel('alice',{storagePath:'bob/12345678-1234-1234-1234-123456789abc.mp4'})));
+ await assertFails(setDoc(ref(alice,'both'),reel('alice',{videoUrl:'https://example.test/video.mp4'})));
+ await assertFails(setDoc(ref(alice,'spoof'),reel('bob')));
+ await assertFails(getDoc(ref(anon,'private')));
+ await assertSucceeds(getDoc(ref(bob,'private')));
+ await assertFails(deleteDoc(ref(bob,'private')));
+ await assertSucceeds(deleteDoc(ref(alice,'private')));
 });
-test("private reels accept own storage path, preserve HTTPS links, deny wrong owners", async () => {
-  const ref = (db, id) => doc(db, "reels", id);
-  await assertSucceeds(setDoc(ref(alice, "private"), reel("alice")));
-  const direct = reel("alice", { videoUrl: "https://example.test/video.mp4" });
-  delete direct.storagePath;
-  await assertSucceeds(setDoc(ref(alice, "direct"), direct));
-  await assertFails(
-    setDoc(
-      ref(alice, "invalid-path"),
-      reel("alice", {
-        storagePath: "bob/12345678-1234-1234-1234-123456789abc.mp4",
-      }),
-    ),
-  );
-  await assertFails(
-    setDoc(
-      ref(alice, "both"),
-      reel("alice", { videoUrl: "https://example.test/video.mp4" }),
-    ),
-  );
-  await assertFails(setDoc(ref(alice, "spoof"), reel("bob")));
-  await assertFails(getDoc(ref(anon, "private")));
-  await assertSucceeds(getDoc(ref(bob, "private")));
-  await assertFails(deleteDoc(ref(bob, "private")));
-  await assertSucceeds(deleteDoc(ref(alice, "private")));
-});
-test("legacy login, profile edits, photos and posts still work", async () => {
-  const legacy = env
-    .authenticatedContext("legacy", { email_verified: true })
-    .firestore();
-  await assertSucceeds(
-    setDoc(profile(legacy, "legacy"), {
-      uid: "legacy",
-      email: "legacy@example.test",
-      createdAt: serverTimestamp(),
-    }),
-  );
-  await assertSucceeds(
-    setDoc(
-      profile(legacy, "legacy"),
-      {
-        photoData: "data:image/jpeg;base64,test",
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    ),
-  );
-  await assertFails(getDoc(profile(alice, "legacy")));
-  const post = (db) => doc(db, "posts", "legacy-post");
-  await assertSucceeds(
-    setDoc(post(legacy), {
-      userId: "legacy",
-      caption: "photo",
-      createdAt: serverTimestamp(),
-    }),
-  );
-  await assertSucceeds(getDoc(post(alice)));
-  await assertFails(getDoc(post(anon)));
-  await assertFails(updateDoc(post(alice), { caption: "forged" }));
-  await assertSucceeds(updateDoc(post(legacy), { caption: "edited" }));
-  await assertFails(updateDoc(post(legacy), { userId: "alice" }));
-  await assertSucceeds(deleteDoc(post(legacy)));
-  await assertFails(getDocs(collection(legacy, "other")));
+test('legacy login, profile edits, photos and posts still work',async()=>{
+ const legacy=env.authenticatedContext('legacy',{email_verified:true}).firestore();
+ await assertSucceeds(setDoc(profile(legacy,'legacy'),{uid:'legacy',email:'legacy@example.test',createdAt:serverTimestamp()}));
+ await assertSucceeds(setDoc(profile(legacy,'legacy'),{photoData:'data:image/jpeg;base64,test',updatedAt:serverTimestamp()},{merge:true}));
+ await assertFails(getDoc(profile(alice,'legacy')));
+ const post=(db)=>doc(db,'posts','legacy-post');
+ await assertSucceeds(setDoc(post(legacy),{userId:'legacy',caption:'photo',createdAt:serverTimestamp()}));
+ await assertSucceeds(getDoc(post(alice)));
+ await assertFails(getDoc(post(anon)));
+ await assertFails(updateDoc(post(alice),{caption:'forged'}));
+ await assertSucceeds(updateDoc(post(legacy),{caption:'edited'}));
+ await assertFails(updateDoc(post(legacy),{userId:'alice'}));
+ await assertSucceeds(deleteDoc(post(legacy)));
+ await assertFails(getDocs(collection(legacy,'other')));
 });
 
-test("unverified signup uses the app transaction, then requires verification to search and chat", async () => {
-  const db = env
-    .authenticatedContext("newuser", { email_verified: false })
-    .firestore();
-  await assertSucceeds(
-    runTransaction(db, async (tx) => {
-      const nameRef = username(db, "newuser");
-      const snap = await tx.get(nameRef);
-      if (snap.exists()) throw Error("Username should be available");
-      tx.set(nameRef, { uid: "newuser", username: "newuser" });
-      tx.set(profile(db, "newuser"), {
-        uid: "newuser",
-        username: "newuser",
-        email: "newuser@example.test",
-        displayName: "Test",
-        createdAt: serverTimestamp(),
-      });
-    }),
-  );
-  await assertFails(getDocs(query(collection(db, "usernames"), limit(20))));
-  const data = {
-    members: ["alice", "newuser"],
-    usernames: { alice: "alice", newuser: "newuser" },
-    updatedAt: serverTimestamp(),
-  };
-  await assertFails(setDoc(doc(db, "chats", "alice_newuser"), data));
-  const verified = env
-    .authenticatedContext("newuser", { email_verified: true })
-    .firestore();
-  await assertSucceeds(setDoc(doc(verified, "chats", "alice_newuser"), data));
-  await assertFails(getDoc(doc(db, "chats", "alice_newuser")));
-  await assertFails(
-    setDoc(doc(db, "chats", "alice_newuser", "messages", "unverified"), {
-      senderId: "newuser",
-      text: "hello",
-      createdAt: serverTimestamp(),
-    }),
-  );
+test('unverified signup uses the app transaction, then requires verification to search and chat',async()=>{
+ const db=env.authenticatedContext('newuser',{email_verified:false}).firestore();
+ await assertSucceeds(runTransaction(db, async tx=>{
+   const nameRef=username(db,'newuser');
+   const snap=await tx.get(nameRef);
+   if(snap.exists()) throw Error('Username should be available');
+   tx.set(nameRef,{uid:'newuser',username:'newuser'});
+   tx.set(profile(db,'newuser'),{uid:'newuser',username:'newuser',email:'newuser@example.test',displayName:'Test',createdAt:serverTimestamp()});
+ }));
+ await assertFails(getDocs(query(collection(db,'usernames'),limit(20))));
+ const data={members:['alice','newuser'],usernames:{alice:'alice',newuser:'newuser'},updatedAt:serverTimestamp()};
+ await assertFails(setDoc(doc(db,'chats','alice_newuser'),data));
+ const verified=env.authenticatedContext('newuser',{email_verified:true}).firestore();
+ await assertSucceeds(setDoc(doc(verified,'chats','alice_newuser'),data));
+ await assertFails(getDoc(doc(db,'chats','alice_newuser')));
+ await assertFails(setDoc(doc(db,'chats','alice_newuser','messages','unverified'),{senderId:'newuser',text:'hello',createdAt:serverTimestamp()}));
 });
-test("reject invalid handles, unrelated usernames, and forged chat metadata", async () => {
-  const db = env
-    .authenticatedContext("dave", { email_verified: true })
-    .firestore();
-  await assertFails(signup(db, "dave", "Bad Name"));
-  await assertFails(
-    setDoc(username(db, "dave"), { uid: "dave", username: "dave" }),
-  );
-  await assertFails(
-    setDoc(profile(db, "dave"), { uid: "dave", username: "alice" }),
-  );
-  await assertFails(
-    updateDoc(chat(alice), {
-      "usernames.bob": "fake",
-      updatedAt: serverTimestamp(),
-    }),
-  );
-  await assertFails(
-    updateDoc(chat(alice), {
-      "lastReadAt.bob": serverTimestamp(),
-      "lastReadAt.alice": serverTimestamp(),
-    }),
-  );
-  await assertFails(
-    setDoc(msg(alice, "oversize"), {
-      senderId: "alice",
-      text: "x".repeat(2001),
-      createdAt: serverTimestamp(),
-    }),
-  );
+test('reject invalid handles, unrelated usernames, and forged chat metadata',async()=>{
+ const db=env.authenticatedContext('dave',{email_verified:true}).firestore();
+ await assertFails(signup(db,'dave','Bad Name'));
+ await assertFails(setDoc(username(db,'dave'),{uid:'dave',username:'dave'}));
+ await assertFails(setDoc(profile(db,'dave'),{uid:'dave',username:'alice'}));
+ await assertFails(updateDoc(chat(alice),{'usernames.bob':'fake',updatedAt:serverTimestamp()}));
+ await assertFails(updateDoc(chat(alice),{'lastReadAt.bob':serverTimestamp(),'lastReadAt.alice':serverTimestamp()}));
+ await assertFails(setDoc(msg(alice,'oversize'),{senderId:'alice',text:'x'.repeat(2001),createdAt:serverTimestamp()}));
 });
-test("path types, extensions and owner checks survive malformed input", async () => {
-  const ref = doc(alice, "reels", "storage-checks");
-  for (const bad of [
-    null,
-    42,
-    "alice/../video.mp4",
-    "alice/12345678-1234-1234-1234-123456789abc.html",
-    "alice/12345678-1234-1234-1234-123456789abc.mp4/other",
-  ]) {
-    await assertFails(setDoc(ref, reel("alice", { storagePath: bad })));
-  }
-  const invalid = reel("alice", { videoUrl: "" });
-  delete invalid.storagePath;
-  await assertFails(setDoc(ref, invalid));
-  await assertFails(
-    setDoc(ref, { ...invalid, videoUrl: "http://example.test/clip.mp4" }),
-  );
-  await assertSucceeds(
-    setDoc(
-      ref,
-      reel("alice", {
-        storagePath: "alice/12345678-1234-1234-1234-123456789abc.webm",
-      }),
-    ),
-  );
-  await assertFails(updateDoc(ref, { userId: "bob" }));
-  await assertFails(setDoc(doc(anon, "reels", "bad"), reel("alice")));
+test('path types, extensions and owner checks survive malformed input',async()=>{
+ const ref=doc(alice,'reels','storage-checks');
+ for(const bad of [null,42,'alice/../video.mp4','alice/12345678-1234-1234-1234-123456789abc.html','alice/12345678-1234-1234-1234-123456789abc.mp4/other']){
+  await assertFails(setDoc(ref,reel('alice',{storagePath:bad})));
+ }
+ const invalid=reel('alice',{videoUrl:''});delete invalid.storagePath;
+ await assertFails(setDoc(ref,invalid));
+ await assertFails(setDoc(ref,{...invalid,videoUrl:'http://example.test/clip.mp4'}));
+ await assertSucceeds(setDoc(ref,reel('alice',{storagePath:'alice/12345678-1234-1234-1234-123456789abc.webm'})));
+ await assertFails(updateDoc(ref,{userId:'bob'}));
+ await assertFails(setDoc(doc(anon,'reels','bad'),reel('alice')));
+});
+
+test('social activity is scoped to existing posts/reels and verified users', async()=>{
+ const postId='social-post';
+ const post=db=>doc(db,'posts',postId);
+ await assertSucceeds(setDoc(post(alice),{userId:'alice',caption:'test',createdAt:serverTimestamp()}));
+ const ref=(db,kind,id,sub,key)=>doc(db,kind,id,sub,key);
+ const like=(db,uid='bob')=>ref(db,'posts',postId,'likes',uid);
+ const stamp={createdAt:serverTimestamp()};
+ await assertSucceeds(setDoc(like(bob),stamp));
+ await assertFails(setDoc(like(alice),stamp));
+ await assertFails(deleteDoc(like(carol)));
+ await assertFails(getDoc(like(anon)));
+ await assertFails(setDoc(ref(bob,'posts','missing','likes','bob'),stamp));
+ await assertFails(setDoc(ref(bob,'users','alice','likes','bob'),stamp));
+ await assertSucceeds(getDocs(query(collection(post(alice),'likes'),limit(101))));
+ await assertFails(getDocs(collection(post(alice),'likes')));
+ await assertSucceeds(deleteDoc(like(bob)));
+ const comment=(db,id='comment1')=>ref(db,'posts',postId,'comments',id);
+ const data={userId:'bob',username:'bobby',text:'Hello',createdAt:serverTimestamp()};
+ await assertSucceeds(setDoc(comment(bob),data));
+ await assertFails(setDoc(comment(carol,'forged'),data));
+ await assertFails(setDoc(comment(bob,'forged-name'),{...data,username:'alice'}));
+ await assertFails(setDoc(comment(bob,'too-long'),{...data,text:'x'.repeat(501)}));
+ await assertFails(updateDoc(comment(bob),{text:'edited'}));
+ await assertFails(deleteDoc(comment(carol)));
+ await assertFails(getDoc(comment(anon)));
+ await assertSucceeds(getDocs(query(collection(post(alice),'comments'),orderBy('createdAt','desc'),limit(30))));
+ await assertSucceeds(deleteDoc(comment(alice)));
+ await assertSucceeds(setDoc(ref(bob,'reels','storage-checks','likes','bob'),stamp));
+ await assertSucceeds(setDoc(ref(bob,'reels','storage-checks','comments','comment1'),data));
+ await assertSucceeds(deleteDoc(post(alice)));
+ await assertFails(getDocs(query(collection(post(alice),'comments'),limit(30))));
+});
+
+test('follow relationship is unique, verified, and controlled by follower',async()=>{
+ const f=(db,id='alice_bob')=>doc(db,'follows',id);
+ const payload={followerId:'alice',followingId:'bob',createdAt:serverTimestamp()};
+ await assertSucceeds(setDoc(f(alice),payload));
+ await assertFails(setDoc(f(bob),payload));
+ await assertFails(setDoc(f(alice,'wrong-id'),payload));
+ await assertFails(setDoc(f(alice,'alice_alice'),{...payload,followingId:'alice'}));
+ await assertFails(setDoc(f(alice,'alice_missing'),{...payload,followingId:'missing'}));
+ await assertFails(updateDoc(f(alice),{followingId:'carol'}));
+ await assertFails(deleteDoc(f(bob)));
+ await assertFails(getDoc(f(anon)));
+ await assertSucceeds(getDocs(query(collection(bob,'follows'),where('followingId','==','bob'),limit(101))));
+ await assertFails(getDocs(collection(alice,'follows')));
+ await assertSucceeds(deleteDoc(f(alice)));
 });
