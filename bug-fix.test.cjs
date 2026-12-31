@@ -151,3 +151,32 @@ test('logging in to an orphan account presents completion form before entering a
  await form.onsubmit({preventDefault(){}});
  assert.equal(f.records.get('users/a').username,'member');assert.equal(f.home.length,1);
 });
+
+function otpFixture(answers,linkError){
+ const {window}=new JSDOM('<div class="login-form"><input id="username"><input id="password"><button>Log in</button></div>',{url:'https://example.test/'});
+ const alerts=[];let links=0,reloads=0,signOuts=0;
+ const user={uid:'a',email:'member@example.test',getIdToken:async()=>'t',sendEmailVerification:async()=>{links++;if(linkError)throw Object.assign(Error(linkError),{code:linkError})}};
+ const code=snippet('function rajanAuthError(','async function forgotPassword(');
+ const api=run(code,{auth:{currentUser:user,signOut:async()=>signOuts++},document:window.document,localStorage:window.localStorage,rajanAuthActionInProgress:false,RAJAN_STORAGE_ORIGIN:'https://mock.test',fetch:async()=>({json:async()=>answers.shift()}),console:quiet,alert:m=>alerts.push(m),element:(tag,title,cls)=>{const el=window.document.createElement(tag);if(title!=null)el.textContent=title;if(cls)el.className=cls;return el},location:{reload:()=>reloads++}},'{startRajanOtp,rajanAuthBusy}');
+ return {api,user,alerts,document:window.document,count:()=>({links,reloads,signOuts})};
+}
+test('a used up code limit falls back to the verification link instead of a dead code screen',async()=>{
+ for(const error of ['limit','mail']){
+  const f=otpFixture([{error}]);await f.api.startRajanOtp(f.user,'');
+  assert.equal(f.document.querySelector('.otp'),null);assert.equal(f.count().links,1);assert.match(f.alerts[0],/link bheja gaya/);
+ }
+});
+test('a link that was sent a moment ago is explained, not reported as a failure',async()=>{
+ const f=otpFixture([{error:'limit'}],'auth/too-many-requests');await f.api.startRajanOtp(f.user,'');
+ assert.match(f.alerts[0],/pehle hi bheja/);
+});
+test('the code screen offers the link when no code arrives',async()=>{
+ const f=otpFixture([{sent:true,wait:0}]);await f.api.startRajanOtp(f.user,'');
+ const link=[...f.document.querySelectorAll('.otp button')].find(b=>/Link se/.test(b.textContent));
+ await link.onclick();assert.deepEqual(f.count(),{links:1,reloads:1,signOuts:1});assert.match(f.alerts[0],/link bheja gaya/);
+});
+test('the login screen shows progress and becomes usable again',()=>{
+ const f=otpFixture([]),button=f.document.querySelector('button');
+ f.api.rajanAuthBusy('Login ho raha hai...');assert.equal(button.disabled,true);assert.match(f.document.querySelector('[role=status]').textContent,/Login/);
+ f.api.rajanAuthBusy('');assert.equal(button.disabled,false);assert.equal(f.document.querySelectorAll('[role=status]').length,1);
+});

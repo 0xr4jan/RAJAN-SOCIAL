@@ -6,7 +6,7 @@ function rajanAuthError(error) {
     "auth/invalid-email": "Email address sahi nahi hai.",
     "auth/user-not-found": "Is Email se account nahi mila.",
     "auth/wrong-password": "Password galat hai.",
-    "auth/invalid-credential": "Email ya Password galat hai.",
+    "auth/invalid-credential": "Email ya Password galat hai. Password yaad na ho to Forgot password dabayein. Naye hain to Create account karein.",
     "auth/email-already-in-use": "Is Email se account pehle se bana hai.",
     "auth/weak-password": "Password kam se kam 6 characters ka rakhein.",
     "auth/too-many-requests": "Bahut attempts hue. Thodi der baad try karein.",
@@ -16,6 +16,21 @@ function rajanAuthError(error) {
   };
 
   return messages[error.code] || error.message || "Kuch galat hua. Dobara try karein.";
+}
+
+// Shows that the login screen is working, so that a slow network does not look like a dead button.
+function rajanAuthBusy(text) {
+  const form = document.querySelector(".login-form");
+  if (!form) return;
+  for (const button of form.querySelectorAll("button")) button.disabled = !!text;
+  let status = form.querySelector(".otp-status");
+  if (!status) {
+    status = document.createElement("p");
+    status.className = "otp-status";
+    status.setAttribute("role", "status");
+    form.append(status);
+  }
+  status.textContent = text;
 }
 
 // Auth and Firestore are separate services. A failed signup must be resumable, not
@@ -53,6 +68,7 @@ async function signup() {
   let user = null;
   let saved = false;
   rajanAuthActionInProgress = true;
+  rajanAuthBusy("Account ban raha hai...");
   try {
     await rajanPersistenceReady;
     try {
@@ -88,7 +104,7 @@ async function signup() {
     if (user && auth.currentUser?.uid === user.uid) {
       try { await auth.signOut(); } catch (cleanupError) { console.warn("Signup sign-out:", cleanupError); }
     }
-  } finally { rajanAuthActionInProgress = false; }
+  } finally { rajanAuthActionInProgress = false; rajanAuthBusy(""); }
 }
 
 async function login() {
@@ -97,12 +113,13 @@ async function login() {
   const password = document.getElementById("password").value;
   if (!email || !password) return alert("Email aur Password bhariye.");
   rajanAuthActionInProgress = true;
+  rajanAuthBusy("Login ho raha hai...");
   try {
     await rajanPersistenceReady;
     const {user} = await auth.signInWithEmailAndPassword(email, password);
     await continueRajanAccount(user, "Email abhi verify nahi hua hai. ");
   } catch (error) { alert("Login Error: " + rajanAuthError(error)); }
-  finally { rajanAuthActionInProgress = false; }
+  finally { rajanAuthActionInProgress = false; rajanAuthBusy(""); }
 }
 
 async function continueRajanAccount(user, intro) {
@@ -186,23 +203,28 @@ async function rajanOtpRequest(user, payload) {
 async function startRajanOtp(user, intro) {
   const result = await rajanOtpRequest(user, { action: "start" });
   if (result.verified) return finishRajanOtp(user);
-  if (result.error === "unavailable") return sendRajanVerificationLink(user, intro);
+  // "limit" here means that there is no working code and none can be sent today. The function also
+  // counts emails that failed, so a code screen would lock the member out for a day.
+  if (["unavailable", "limit"].includes(result.error)) return sendRajanVerificationLink(user, intro);
   showRajanOtp(user, result);
 }
 
 async function sendRajanVerificationLink(user, intro) {
-  let sent = true;
+  let sent = true, recent = false;
   try {
     await user.sendEmailVerification();
   } catch (error) {
     sent = false;
+    // Firebase refuses another link soon after the last one.
+    recent = error.code === "auth/too-many-requests";
     console.warn("Verification email:", error);
   }
   await auth.signOut();
   localStorage.removeItem("rajan_user");
   localStorage.removeItem("rajan_username");
   alert(intro + (sent
-    ? "Email par verification link bheja gaya hai. Email verify karke Login karein."
+    ? "Email par verification link bheja gaya hai. Inbox aur Spam folder dekhein, link kholein, phir Login karein."
+    : recent ? "Verification link pehle hi bheja ja chuka hai. Inbox aur Spam folder dekhein, link kholein, phir Login karein. Na mile to thodi der baad Login karein."
     : "Verification email abhi nahi gaya. Thodi der baad Login karein."));
   if (!document.getElementById("username") || !document.getElementById("password")) location.reload();
 }
@@ -217,12 +239,12 @@ async function finishRajanOtp(user) {
 function rajanOtpMessage(result) {
   return {
     wait: "Naya code thodi der baad bhej sakte hain.",
-    limit: "Aaj ke liye code ki limit poori ho gayi. Kal dobara try karein.",
+    limit: "Aaj ke liye code ki limit poori ho gayi. Neeche se link mangwayein.",
     wrong: "Code galat hai." + (result.left ? " " + result.left + " mauke bache hain." : ""),
     expired: "Code purana ho gaya. Naya code bhejein.",
     locked: "Bahut baar galat code dala gaya. Naya code bhejein.",
     busy: "Ek request chal rahi hai. Dobara try karein.",
-    unavailable: "Internet check karke dobara try karein."
+    unavailable: "Abhi nahi ho paya. Internet check karein ya neeche se link mangwayein."
   }[result.error];
 }
 
@@ -294,11 +316,21 @@ function showRajanOtp(user, first) {
     status.textContent = result.error ? rajanOtpMessage(result) : "Naya code bhej diya gaya hai.";
     countdown(result.wait || 0);
   };
+  // A way in when the code never arrives.
+  const link = element("button", "Code nahi aaya? Link se verify karein", "quiet");
+  link.type = "button";
+  link.onclick = () => {
+    link.disabled = true;
+    // Keeps the sign-out below from reloading the page before its message is read.
+    rajanAuthActionInProgress = true;
+    clearInterval(timer);
+    return sendRajanVerificationLink(user, "");
+  };
   const leave = element("button", "Doosre account se login karein", "quiet");
   leave.type = "button";
   leave.onclick = async () => { await auth.signOut(); location.reload(); };
 
-  box.append(element("h1", "Email verify karein"), text, input, status, submit, resend, leave);
+  box.append(element("h1", "Email verify karein"), text, input, status, submit, resend, link, leave);
   document.body.replaceChildren(box);
   countdown(first.wait || 0);
   if (first.error) status.textContent = rajanOtpMessage(first);
@@ -1986,6 +2018,7 @@ async function initializeRajanAuth() {
       }
       if (rajanAuthActionInProgress || auth.currentUser?.uid !== user.uid) return;
       rajanAuthActionInProgress = true;
+      rajanAuthBusy("Account khul raha hai...");
       try { await continueRajanAccount(auth.currentUser, "Aapka Email verify nahi hai. "); }
       catch (error) {
         if (auth.currentUser?.uid === user.uid) {
@@ -1994,7 +2027,7 @@ async function initializeRajanAuth() {
           // Reload on successful sign-out; do not expose the app if its profile failed to load.
           try { await auth.signOut(); } catch (logoutError) { console.warn(logoutError); }
         }
-      } finally { rajanAuthActionInProgress = false; }
+      } finally { rajanAuthActionInProgress = false; rajanAuthBusy(""); }
     });
 
   } catch (error) {

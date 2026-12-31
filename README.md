@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V30** · [Latest release PR #23](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/23)
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V31** · [Latest release PR #27](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/27)
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -138,7 +138,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | --- | --- |
 | V25 ([PR #21](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/21)) | Cross-tab logout privacy, duplicate message prevention, atomic chat writes, safer reel cleanup and Friends feed pagination |
 | V26 ([PR #22](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/22)) | Multiple stories, video stories and highlights |
-| V27 ([PR #23](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/23)) | Live Seen status, older messages, transactional saved items, independent view/repost counts and navigation guards |
+| V27 ([PR #27](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/27)) | Live Seen status, older messages, transactional saved items, independent view/repost counts and navigation guards |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
