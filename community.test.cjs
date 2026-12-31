@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/app.js') + read('js/settings.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
+  js = read('js/essentials.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -159,7 +159,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -875,6 +875,91 @@ async function run() {
   await a.find('Done').onclick();
   a.api.openRajanStart();
   check(lastStep && !a.el('.tour') && !a.el('.tour-spot'), 'the tour points at each button and runs once');
+
+  // Reports and blocks: bravo reports and then blocks alpha, and carol looks after reports.
+  await Promise.all([a, b, c].map((member) => member.api.loadRajanSafety()));
+  const open = (member) => member.el('dialog[open]:last-of-type');
+  const sendReport = async (reason, note = '') => {
+    [...open(b).querySelectorAll('.set-switch')].find((row) => row.textContent === reason).querySelector('input').onchange();
+    open(b).querySelector('textarea').value = note;
+    await b.find('Send report', open(b)).onclick();
+    const sent = open(b).textContent.includes('Report sent');
+    closeAll();
+    return sent;
+  };
+  const target = (await a.db.collection('posts').where('userId', '==', a.uid).limit(1).get()).docs[0];
+  await a.api.addRajanCounted('comments', target.ref.collection('comments').doc('rude'), { userId: a.uid, username: 'alpha', text: 'Bura comment', createdAt: stamp() });
+  await a.api.showChat(chatId, 'bravo');
+  a.el('#chatText').value = 'Bura message';
+  await a.api.sendChatMessage(chatId);
+  await b.api.openRajanLink('post', target.id);
+  await b.find('Report', open(b)).onclick();
+  const alertsBefore = b.alerts.length;
+  await b.find('Send report', open(b)).onclick();
+  check(b.alerts.length === alertsBefore + 1 && b.alerts.at(-1).includes('Choose a reason'), 'a report needs a reason');
+  check(await sendReport('Spam or fraud', 'Yeh jhootha hai'), 'a photo can be reported');
+  await b.api.openRajanLink('post', target.id);
+  await b.find('Comments', open(b)).onclick();
+  await b.find('Comment options', open(b)).onclick();
+  await b.find('Report', open(b)).onclick();
+  check(await sendReport('Bullying, threats or hate'), 'a comment can be reported');
+  await b.api.showChat(chatId, 'alpha');
+  await b.find('Chat options').onclick();
+  await b.find('Report', open(b)).onclick();
+  const words = [...open(b).querySelectorAll('[type=checkbox]')];
+  words[0].checked = true;
+  words[0].onchange();
+  check(await sendReport('Bullying, threats or hate') && words[0].parentNode.textContent === 'Bura message', 'a chosen chat message can be reported');
+
+  await a.db.collection('follows').doc(a.uid + '_' + b.uid).set({ followerId: a.uid, followingId: b.uid, createdAt: stamp() });
+  await b.api.publicCard(a.uid);
+  await b.find('Block', open(b)).onclick();
+  await a.api.loadRajanSafety();
+  check(
+    !b.el('dialog[open]') && !(await a.db.collection('follows').doc(a.uid + '_' + b.uid).get()).exists,
+    'blocking from a profile closes it and removes the follower',
+  );
+  b.api.showHome();
+  await wait(() => b.el('#feed article'));
+  check([...b.d.querySelectorAll('#feed article')].filter((card) => card.dataset.owner === a.uid).every((card) => card.hidden), 'photos of a blocked member are hidden');
+  b.api.showMessages();
+  await wait(() => !b.el('#chatList').textContent.includes('load ho rahe'));
+  check(!b.el('#chatList').textContent.includes('alpha'), 'the chat with a blocked member leaves the list');
+  a.api.showSearch();
+  a.el('#searchInput').value = 'bravo';
+  await a.api.searchUsers();
+  await a.api.publicCard(b.uid).then(() => check(false, 'profile'), (error) => check(error.message.includes('unavailable') && !a.el('#searchResults').textContent.includes('@bravo'), 'the blocked member finds no profile'));
+  await a.api.showChat(chatId, 'bravo');
+  check(!a.el('#chatText') && a.el('.request-bar').textContent === "You can't message this account.", 'the blocked member cannot write in the chat');
+
+  const role = require('node:child_process').spawnSync(process.execPath, ['scripts/add-moderator.mjs', '@Carol'], { encoding: 'utf8' });
+  check(role.status === 0 && role.stdout.includes('@carol'), 'the owner script adds a moderator ' + (role.status ? role.stdout : ''));
+  await c.api.loadRajanSafety();
+  await a.api.showSettings();
+  await c.api.showSettings();
+  const settingsRow = (member, label) => [...member.d.querySelectorAll('.set-row')].find((node) => node.textContent.startsWith(label));
+  await wait(() => settingsRow(c, 'Reports')?.textContent.endsWith('3'));
+  check(!settingsRow(a, 'Reports') && !!settingsRow(a, 'Privacy Policy'), 'only a moderator sees the open reports');
+  await settingsRow(c, 'Reports').onclick();
+  await wait(() => c.el('dialog[open]').textContent.split('by @alpha').length === 4 && !c.el('dialog[open]').textContent.includes('Loading'));
+  const reports = c.el('dialog[open]').textContent;
+  check(['Yeh jhootha hai', 'Bura comment', 'Bura message'].every((text) => reports.includes(text)) && !reports.includes('bravo'), 'reports show the words and the note, not who sent them');
+  await c.find('Delete photo').onclick();
+  check(!(await target.ref.get()).exists && c.d.querySelectorAll('.report').length === 2, 'a moderator deletes a reported photo and its report');
+  await c.find('Close report').onclick();
+  await c.find('Close report').onclick();
+  check(c.el('dialog[open]').textContent.includes('No open reports.'), 'a moderator closes reports');
+  closeAll();
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+
+  await b.api.showSettings();
+  await settingsRow(b, 'Blocked').onclick();
+  await b.find('Unblock').onclick();
+  await a.api.loadRajanSafety();
+  check(b.el('dialog[open]').textContent.includes('No blocked accounts'), 'a block can be undone');
+  closeAll();
+  await b.api.showChat(chatId, 'alpha');
+  check(!!b.el('#chatText'), 'after that the chat opens again');
 
   const devices = async () => (await b.db.collection('users').doc(b.uid).get()).data().devices;
   const here = b.w.localStorage.getItem('rajan_device');

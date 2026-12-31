@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V32**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V34**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -16,6 +16,7 @@ RAJAN SOCIAL is a mobile-first social networking web application built with HTML
 | Shorts (stored as reels) | Gallery MP4/WebM upload (maximum 50 MiB), direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing and Friends feed |
 | Messaging | Private two-member chats, message requests, live read receipts and older-message pagination |
 | Stories | 24-hour stories, editor, caption, stickers, drawing, audio, Close Friends, multiple stories, video stories and highlights |
+| Safety | Report posts, Shorts, stories, comments, chat messages and accounts; block members; moderators' report list; [privacy policy](public/privacy.html) |
 | Mobile experience | Responsive web interface, installable progressive web app (PWA) and service-worker caching |
 
 The source implements the newer Stories and Highlights features, but their full production availability depends on publishing the corresponding Firestore rules and testing them. See **Release status** below.
@@ -48,11 +49,13 @@ GitHub Pages (public/)
 RAJAN-SOCIAL/
 ├── public/
 │   ├── index.html
+│   ├── privacy.html
 │   ├── css/style.css
 │   ├── js/
 │   │   ├── essentials.js
 │   │   ├── app.js
 │   │   ├── settings.js
+│   │   ├── safety.js
 │   │   ├── stories.js
 │   │   ├── story-editor.js
 │   │   ├── story-audio.js
@@ -63,6 +66,7 @@ RAJAN-SOCIAL/
 ├── firebase.json
 ├── supabase/functions/email-otp/
 ├── scripts/setup-email-otp.mjs
+├── scripts/add-moderator.mjs
 ├── android-build/
 ├── bug-fix.test.cjs
 ├── rajan-upload.test.cjs
@@ -133,6 +137,9 @@ Preferred release process: create a branch, test locally, open a pull request, w
 - A content security policy in `public/index.html` limits where the page loads code from and sends data to. A new outside service must be added there.
 - Members can see and log out their devices. This is a request that the other device follows when it next opens Social; changing the password is what revokes every login.
 - `firestore.rules` limits each member to 30 photos, 30 shorts and 300 comments per 24 hours. The same numbers are in `RAJAN_LIMITS` in `public/js/essentials.js`. Deploy the site before publishing these rules: V32 works with older rules, but older app versions cannot post under the new ones.
+- A block is enforced by `firestore.rules`: it stops follows, chats, comments, likes, votes, reposts and story access. Posts are readable by every signed-in member, so the app itself hides the posts of two members from each other.
+- Reports are readable only by moderators, who are listed in the `moderators` collection. Only the project owner can add one: `node scripts/add-moderator.mjs USERNAME` (add `--remove` to undo). Moderators can delete reported content but cannot read chats; a report carries the exact messages that the reporter chose. Accounts are closed in the Firebase console. When a moderator deletes a gallery Short, its video file stays in the private bucket.
+- Update `public/privacy.html` whenever the app stores something new or uses a new service.
 - Never commit Firebase Admin service-account keys, Supabase service-role keys, email app passwords, access tokens or signed playback URLs. Keep secrets on the server.
 - Report security issues privately to the repository owner; do not post credentials or private user data in a public issue.
 
