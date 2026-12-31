@@ -132,7 +132,7 @@ const setup = async (handle) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -295,11 +295,11 @@ async function run() {
   };
   await a.db.collection('reels').add(privateReel);
   b.api.showReels();
-  await wait(() => b.el('.load-reel'));
-  const v = b.el('.load-reel').parentNode.querySelector('video'),
+  await wait(() => b.el('.reel-card video:not([src])'));
+  const v = b.el('.reel-card video:not([src])'),
     obs = b.watchers.at(-1);
   obs.fn([{ target: v, intersectionRatio: 0.95 }]);
-  await wait(() => b.el('.load-reel').textContent === 'REFRESH VIDEO');
+  await wait(() => v.parentNode.querySelector('.load-reel').textContent === 'REFRESH VIDEO');
   check(
     v.muted && b.media.some(([s, t]) => s === 'play' && t === v),
     'private reel autoplay request uses mock signed playback URL',
@@ -324,10 +324,16 @@ async function run() {
   a.api.showReels();
   await wait(() => a.el('.reel-poll')?.textContent.includes('B1 · 100%'));
   check(true, 'reel owner sees results without voting');
-  b.api.openCinema();
-  const full = b.el('#reelsList').classList.contains('rs-cinema');
-  await b.find('Exit').onclick();
-  check(full && !b.el('#reelsList').classList.contains('rs-cinema'), 'fullscreen fallback enters and exits');
+  await b.api.switchRajanReels('friends');
+  await wait(() => b.el('#reelsList .reel-card'));
+  check(b.d.querySelectorAll('#reelsList .reel-card').length === 2, 'friends tab shows reels of followed members');
+  await a.api.switchRajanReels('friends');
+  await wait(() => a.el('#reelsList .empty')?.textContent.includes('follow'));
+  check(!a.el('#reelsList .reel-card'), 'friends tab is empty for a member who follows nobody');
+  await b.api.switchRajanReels('all');
+  await wait(() => b.el('#reelsList .reel-card'));
+  await b.find('Share').onclick();
+  check(b.alerts.at(-1).includes('#reel=' + b.el('.reel-card').dataset.id), 'share gives a link to the reel');
   await b.find('Like').onclick();
   await b.find('Comments').onclick();
   b.el('.social-actions textarea').value = 'Nice demo';
