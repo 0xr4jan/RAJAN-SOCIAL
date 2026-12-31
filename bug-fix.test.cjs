@@ -268,3 +268,58 @@ test('the account check waits for the server, not for the copy in memory',async(
  send({metadata:{fromCache:true},exists:false});assert.equal(stopped,0);
  send({metadata:{fromCache:false},exists:true});assert.equal((await answer).exists,true);assert.equal(stopped,1);
 });
+test('a shared video is kept for the page; other files and big videos are refused',async()=>{
+ const store=new Map(), handlers={}, site='https://example.test/RAJAN-SOCIAL/';
+ const caches={delete:async name=>store.delete(name),open:async name=>({put:async(key,response)=>store.set(name,response)})};
+ const Answer=Object.assign(function(...args){return new Response(...args)},{redirect:(to,status)=>({to,status})});
+ Function('self','caches','Response',fs.readFileSync(__dirname+'/public/sw.js','utf8'))({location:new URL(site+'sw.js'),addEventListener:(name,fn)=>handlers[name]=fn},caches,Answer);
+ const share=async(...files)=>{
+  const body=new FormData();files.forEach(file=>body.append('video',file));let answer;
+  handlers.fetch({request:new Request(site+'share-video',{method:'POST',body}),respondWith:value=>answer=value});
+  const {to,status}=await answer;assert.equal(status,303);return to;
+ };
+ const kept=()=>store.get('social-shared-video');
+ assert.equal(await share(new File(['abc'],'मेरा.mp4',{type:'video/mp4'})),'./#shared-video');
+ assert.equal(decodeURIComponent(kept().headers.get('X-Name')),'मेरा.mp4');assert.equal(await kept().text(),'abc');
+ assert.equal(await share(new File(['a'],'a.WEBM')),'./#shared-video');assert.equal(kept().headers.get('Content-Type'),'video/webm');
+ assert.equal(await share(new File(['a'],'a.mov',{type:'video/quicktime'})),'./#shared-video=type');assert.equal(kept(),undefined);
+ assert.equal(await share(new File([new Uint8Array(50*1024*1024+1)],'a.mp4',{type:'video/mp4'})),'./#shared-video=big');assert.equal(kept(),undefined);
+ assert.equal(await share(),'./#shared-video=failed');
+ const other={request:new Request(site+'elsewhere',{method:'POST'}),respondWith:assert.fail};handlers.fetch(other);
+});
+
+test('OTP verification prevents a competing resend or link request', async () => {
+ const replies=[{wait:0},{error:'wrong',left:4},{wait:0}];
+ const f=otpFixture(replies);
+ await f.api.startRajanOtp(f.user,'');
+ const [verify,resend,link]=f.document.querySelectorAll('.otp button');
+ const input=f.document.querySelector('#otpCode');
+ input.value='123456';
+ const pending=input.oninput();
+ const locked=[verify,resend,link,input].every(el=>el.disabled);
+ await Promise.all([pending,resend.onclick()]);
+ assert.equal(locked,true);
+ assert.equal(replies.length,1);
+ assert.match(f.document.querySelector('.otp-status').textContent,/4 mauke/);
+ assert.equal(resend.disabled,false);
+});
+test('OTP resend recovers when refreshing a verified session fails', async () => {
+ const f=otpFixture([{wait:0},{verified:true},{wait:0}]);
+ f.user.reload=async()=>{throw Object.assign(Error('offline'),{code:'auth/network-request-failed'})};
+ await f.api.startRajanOtp(f.user,'');
+ const resend=f.document.querySelectorAll('.otp button')[1];
+ await resend.onclick();
+ assert.equal(resend.disabled,false);
+ assert.match(f.document.querySelector('.otp-status').textContent,/Internet/);
+ await resend.onclick();
+ assert.match(f.document.querySelector('.otp-status').textContent,/Naya code bhej diya/);
+});
+test('pasting six Hindi digits with spaces verifies once without truncation', async () => {
+ const replies=[{wait:0},{error:'wrong',left:4}];
+ const f=otpFixture(replies);
+ await f.api.startRajanOtp(f.user,'');
+ const input=f.document.querySelector('#otpCode');
+ input.value='१२३ ४५६'.slice(0,input.maxLength);
+ await input.oninput();
+ assert.equal(replies.length,0);
+});
