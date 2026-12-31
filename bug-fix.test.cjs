@@ -187,3 +187,32 @@ test('the privacy policy names a real contact address in both languages',()=>{
  assert.equal(contacts.length,2);
  for(const [,link,shown] of contacts){assert.match(link,/^[^@\s]+@[^@\s]+\.[a-z]+$/);assert.equal(shown,link);}
 });
+
+test('a message that is still saving stays last, and new messages do not move a member who reads old ones',()=>{
+ const {window}=new JSDOM('<main id="chatMessages"></main>');
+ Object.defineProperty(window.document.body,'scrollHeight',{value:5000});
+ const page={innerHeight:800,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y}};let show;
+ const message=(id,senderId,at)=>({id,data:()=>({senderId,text:id,createdAt:at&&{toMillis:()=>at}})});
+ const query={limitToLast:()=>({onSnapshot:cb=>{show=cb;return ()=>{}}})};
+ const ref={onSnapshot:()=>()=>{},collection:()=>({orderBy:()=>query}),update:async()=>{}};
+ const env={auth:{currentUser:{uid:'a'}},document:window.document,window:page,db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),env,'loadChatMessages')('a_b',false);
+ const texts=()=>[...window.document.querySelectorAll('p')].map(p=>p.textContent);
+ const old=[message('m1','b',1),message('m2','a',2)];
+ show({docs:old});assert.equal(page.scrollY,5000);
+ page.scrollY=100;
+ show({docs:[...old,message('z','a',null),message('c','a',null)]});
+ assert.deepEqual(texts(),['m1','m2','z','c']);assert.equal(page.scrollY,5000);
+ page.scrollY=100;
+ show({docs:[...old,message('z','a',3),message('c','a',4),message('m5','b',5)]});
+ assert.deepEqual(texts(),['m1','m2','z','c','m5']);assert.equal(page.scrollY,100);
+});
+test('log out removes chat and Shorts drafts but keeps pending video cleanup',()=>{
+ const {window}=new JSDOM('',{url:'https://example.test/'}),{localStorage}=window;
+ for(const key of ['rajan_draft:a:photo','rajan_reel_draft:a','rajan_reel_cleanup:a'])localStorage.setItem(key,'x');
+ const essentials=fs.readFileSync(__dirname+'/public/js/essentials.js','utf8');
+ const at=essentials.indexOf('function clearRajanDrafts(');
+ // Object.keys of jsdom storage lists the stored keys, as in a browser.
+ run(essentials.slice(at,essentials.indexOf("document.addEventListener('input'",at)),{localStorage},'clearRajanDrafts')();
+ assert.deepEqual(Object.keys(localStorage),['rajan_reel_cleanup:a']);
+});

@@ -113,7 +113,7 @@ function restoreRajanDraft(name, input) {
     if (!input.value) input.value = localStorage.getItem(rajanDraftKey(name)) || '';
 }
 function clearRajanDrafts() {
-    Object.keys(localStorage).filter(key => key.startsWith('rajan_draft:')).forEach(key => localStorage.removeItem(key));
+    Object.keys(localStorage).filter(key => /^rajan_(reel_)?draft:/.test(key)).forEach(key => localStorage.removeItem(key));
 }
 document.addEventListener('input', ({target}) => {
     if (!auth.currentUser) return;

@@ -1519,6 +1519,8 @@ function rajanReelCard(doc) {
     video.addEventListener("playing", () => { message(""); load.hidden = true; });
     video.addEventListener("error", () => {
         if (!video.error) return;
+        // The signed URL may have expired, so a retry asks for a new one.
+        signed = null;
         paintPlaying(false);
         message("Video nahi chala.");
         load.textContent = "RETRY VIDEO";
@@ -2045,6 +2047,9 @@ async function changeRajanProfilePhoto(input) {
         canvas.height = Math.max(1, Math.round(image.height * scale));
 
         const ctx = canvas.getContext("2d");
+        // JPEG has no transparency, so clear parts of a PNG would turn black.
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
 
         const photoData = canvas.toDataURL("image/jpeg", 0.68);
@@ -2505,8 +2510,9 @@ function showMessages() {
         // A deleted request returns only when its sender writes again.
         const waiting = requests.filter(doc => !(hidden[doc.id] >= rajanTimeValue(doc.data().lastMessageAt)));
         requestsButton.textContent = requestsOpen ? "Messages" : waiting.length ? "Requests (" + waiting.length + ")" : "Requests";
+        // A chat whose message is still saving has no server time yet and is the newest.
         const docs = (requestsOpen ? waiting : chats).sort((a, b) =>
-            rajanTimeValue(b.data().updatedAt) - rajanTimeValue(a.data().updatedAt)
+            (rajanTimeValue(b.data().updatedAt) || Infinity) - (rajanTimeValue(a.data().updatedAt) || Infinity) || 0
         );
         list.replaceChildren();
         if (!docs.length) {
@@ -2562,6 +2568,9 @@ function showMessages() {
             if (list) list.textContent = "Messages error: " + error.message;
         });
 }
+
+// Messages on their way to the server, by chat. Their drafts are kept until they are saved.
+const rajanSending = new Map();
 
 // known is the chat from the list, so that a tap opens it without waiting for the network.
 async function showChat(chatId, otherUsername, known) {
@@ -2626,11 +2635,25 @@ async function showChat(chatId, otherUsername, known) {
         }
 
         const chatText = document.getElementById("chatText");
-        restoreRajanDraft("chat:" + chatId, chatText);
+        const draft = "chat:" + chatId;
+        const savedDraft = () => localStorage.getItem(rajanDraftKey(draft));
+        // A message that is still being sent must not come back into the box and be sent twice.
+        if (!rajanSending.has(chatId) || savedDraft() !== rajanSending.get(chatId)) restoreRajanDraft(draft, chatText);
         // An unsent message stays in the box and in its draft.
-        const send = async () => { await sendChatMessage(chatId); keepRajanDraft("chat:" + chatId, chatText.value); };
+        const send = async () => {
+            const text = chatText.value;
+            const sending = sendChatMessage(chatId);
+            // The box empties at once when a message is on its way.
+            if (!text.trim() || chatText.value) return sending;
+            rajanSending.set(chatId, text);
+            await sending;
+            if (rajanSending.get(chatId) === text) rajanSending.delete(chatId);
+            // After leaving the chat, a newer draft belongs to another box.
+            if (chatText.isConnected || savedDraft() === text) keepRajanDraft(draft, chatText.value);
+        };
         document.getElementById("sendChatBtn").onclick = send;
-        chatText.addEventListener("keydown", event => { if (event.key === "Enter") send(); });
+        // Enter also confirms a word in Hindi and other keyboards; that must not send.
+        chatText.addEventListener("keydown", event => { if (event.key === "Enter" && !event.isComposing) send(); });
 
         // The messages do not wait for the read receipt.
         const receipt = chatRef.update({
@@ -2667,7 +2690,7 @@ function loadChatMessages(chatId, request) {
     const docs = new Map();
     let latest = [], chatData = null, oldest = null;
     let active = true, loading = false, more = false, firstPage = true;
-    let receiptPending = 0, seen = null;
+    let receiptPending = 0, seen = null, newestId = null;
     const valid = () => active && area.isConnected && rajanActiveChatId === chatId
         && auth.currentUser?.uid === current.uid;
     const oldestButton = element("button", "Load older messages", "chat-older");
@@ -2700,13 +2723,18 @@ function loadChatMessages(chatId, request) {
         chatRef.update({[`lastReadAt.${current.uid}`]: firebase.firestore.FieldValue.serverTimestamp()})
             .catch(error => { receiptPending = 0; console.warn("Read status update:", error); });
     }
-    function render(scrollToBottom) {
+    // "end" shows the newest message, "older" keeps the place while older ones are added above it,
+    // and "stay" does not move the page.
+    function render(scroll) {
         if (!valid()) return;
         const previousHeight = document.body.scrollHeight;
         const previousY = window.scrollY || 0;
         for (const doc of latest) docs.set(doc.id, doc);
-        const ordered = [...docs.values()].sort((a,b) =>
-            rajanTimeValue(a.data().createdAt) - rajanTimeValue(b.data().createdAt) || a.id.localeCompare(b.id));
+        // A message that is still saving has no server time yet and is the newest.
+        const time = doc => rajanTimeValue(doc.data().createdAt) || Infinity;
+        const place = new Map(latest.map((doc, i) => [doc.id, i]));
+        const ordered = [...docs.values()].sort((a,b) => time(a) - time(b)
+            || (time(a) === Infinity && place.get(a.id) - place.get(b.id)) || a.id.localeCompare(b.id));
         docs.clear();
         for (const doc of ordered) docs.set(doc.id, doc);
         rows.clear();
@@ -2722,8 +2750,8 @@ function loadChatMessages(chatId, request) {
             area.append(line);
         }
         paintSeen();
-        if (scrollToBottom) window.scrollTo(0, document.body.scrollHeight);
-        else window.scrollTo(0, previousY + document.body.scrollHeight - previousHeight);
+        window.scrollTo(0, scroll === "end" ? document.body.scrollHeight
+            : scroll === "older" ? previousY + document.body.scrollHeight - previousHeight : previousY);
     }
     oldestButton.onclick = async () => {
         if (!valid() || !more || loading || !oldest) return;
@@ -2734,7 +2762,7 @@ function loadChatMessages(chatId, request) {
             for (const doc of page.docs) docs.set(doc.id, doc);
             oldest = page.docs[0] || oldest;
             more = page.docs.length === pageSize;
-            render(false);
+            render("older");
         } catch (error) {
             if (valid()) alert("Older messages load nahi hue: " + error.message);
         } finally { loading = false; if (valid()) updateButton(); }
@@ -2753,12 +2781,17 @@ function loadChatMessages(chatId, request) {
     const messagesUnsub = query.limitToLast(pageSize).onSnapshot(snapshot => {
         if (!valid()) return;
         latest = snapshot.docs;
+        const newest = latest.at(-1);
+        // A member who scrolled up to read keeps their place, unless they just sent a message.
+        const follow = firstPage || (window.scrollY || 0) + window.innerHeight >= document.body.scrollHeight - 150
+            || (newest && newest.id !== newestId && newest.data().senderId === current.uid);
+        newestId = newest?.id;
         if (firstPage) {
             oldest = latest[0] || null;
             more = latest.length === pageSize;
             firstPage = false;
         }
-        render(true);
+        render(follow ? "end" : "stay");
         markRead();
     }, error => {
         if (valid()) area.textContent = "Message load error: " + error.message;
@@ -2903,7 +2936,7 @@ async function peopleList(uid,field) {
             addRajanFollow(row,id);
             rows.append(row);
         });
-        if(!rows.children.length) rows.textContent='No accounts yet.';
+        if(!rows.children.length&&snap.size<15) rows.textContent='No accounts yet.';
         cursor=snap.docs.at(-1);more.hidden=snap.size<15;
     }
     more.disabled=true;
