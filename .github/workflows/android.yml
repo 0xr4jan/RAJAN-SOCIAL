@@ -71,6 +71,19 @@ jobs:
           if grep -q "FATAL EXCEPTION" app.log; then exit 1; fi
           grep -qi "password" screen.txt
 
+      - name: TEMPORARY trial
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb shell am force-stop com.rajan.social.test
+          adb logcat -c
+          adb shell am start -W -n com.rajan.social.test/com.rajan.social.TrialActivity
+          for i in $(seq 40); do sleep 4; if adb logcat -d -s SocialTrial | grep -q END; then break; fi; done
+          adb logcat -d -s SocialTrial
+          adb shell am force-stop com.rajan.social.test
+          adb logcat -c
+          adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
+          sleep 20
+
       - name: Show Google's test ads
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
