@@ -570,12 +570,21 @@ async function run() {
   await b.el('#storiesList .story:nth-child(2)').onclick();
   check(b.d.querySelectorAll('.story-progress span').length === 3, 'the author sees public and Close Friends stories together');
   await b.find('Next story').onclick();
-  await b.find('Activity').onclick();
-  await wait(() => b.el('.rs-panel[open] .person'));
+  await wait(() => b.find('Activity, views: 1'));
+  check(b.el('.story-views').textContent === '1', "the author sees the number of viewers on the story itself");
+  await b.find('Activity, views: 1').onclick();
+  const page = b.el('.activity-page');
+  await wait(() => page.querySelector('.person'));
   check(
-    b.el('.rs-panel[open] h2').textContent === 'Seen by 1' && b.el('.rs-panel[open]').textContent.includes('@alpha') && !!b.el('.viewer-heart'),
+    page.querySelector('.activity-facts').textContent.includes('1 view') && page.textContent.includes('@alpha') && !!page.querySelector('.viewer-heart'),
     'the author sees who viewed the story and who sent a like',
   );
+  const stripTiles = page.querySelectorAll('.activity-strip button');
+  check(stripTiles.length === 4 && stripTiles[1].getAttribute('aria-pressed') === 'true' && !!b.find('Add story', page), 'the activity page shows every story of the author and a tile to add one');
+  await stripTiles[0].onclick();
+  await wait(() => page.textContent.includes('No one has seen this story yet.'));
+  await page.querySelectorAll('.activity-strip button')[1].onclick();
+  await wait(() => page.querySelector('.person'));
   b.el('.rs-panel[open]').close();
   await b.find('Highlight').onclick();
   b.el('.highlight-form input').value = 'Safar';

@@ -279,6 +279,10 @@ html:has(.reels-page) { background: #000000; }
 .story-bar.own { justify-content: space-around; }
 .story-bar.own > button { gap: 4px; min-width: 58px; font-size: 13px; }
 .story-bar.own .icon { justify-self: center; }
+.story-views { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.story-views b { font-size: 16px; font-weight: 700; }
+.story-views b:empty { display: none; }
+.story-bar.own > :first-child { margin-right: auto; }
 [data-story] { -webkit-touch-callout: none; }
 .with-music .story-progress .run { animation-duration: 15s; }
 .whole > :is(.story-photo, video) { object-fit: contain; }
@@ -529,6 +533,24 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 /* Sheets */
 .rs-panel { width: min(100%, 600px); max-width: none; max-height: 90dvh; margin: auto auto 0; padding: 0 var(--pad) calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: 32px 32px 0 0; color: var(--ink); background: var(--surface); overflow: auto; overflow-wrap: anywhere; }
 .rs-panel::backdrop { background: #000000b3; }
+/* Story activity: a full page over the story */
+.rs-panel.activity-page { height: 100dvh; max-height: none; padding-top: env(safe-area-inset-top); border-radius: 0; background: var(--ground); }
+.rs-panel.activity-page > header { margin: 0 calc(-1 * var(--pad)); padding: 0 8px; background: var(--surface); }
+.rs-panel.activity-page > header h2 { font-size: 20px; }
+.rs-panel.activity-page > header button { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; background: none; }
+.activity-strip { position: relative; display: flex; align-items: center; gap: 8px; min-height: 172px; margin: 0 calc(-1 * var(--pad)); padding: 8px 16px 20px; overflow-x: auto; background: var(--surface); scrollbar-width: none; }
+.activity-strip > :first-child { margin-left: auto; }
+.activity-strip > :last-child { margin-right: auto; }
+.activity-strip button { display: grid; place-items: center; flex: none; width: 62px; height: 108px; border-radius: 10px; overflow: hidden; background: var(--fill); color: var(--ink); opacity: .75; }
+.activity-strip [aria-pressed=true] { width: 84px; height: 144px; border: 2px solid var(--aqua); opacity: 1; }
+.activity-strip .activity-add { background: black; opacity: 1; }
+.activity-strip img { width: 100%; height: 100%; object-fit: cover; }
+.activity-facts { display: flex; align-items: center; justify-content: space-between; min-height: 56px; margin: 0 calc(-1 * var(--pad)); padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }
+.activity-facts p, .activity-facts span { display: flex; align-items: center; gap: 6px; }
+.activity-facts p { gap: 20px; font-size: 16px; }
+.activity-facts span:nth-child(2) .icon { color: var(--coral); fill: var(--coral); }
+.activity-facts button { display: grid; place-items: center; width: 48px; height: 48px; }
+.activity-rows { padding-top: 10px; }
 .rs-panel > header { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 64px; margin-bottom: 6px; background: var(--surface); }
 .rs-panel > header h2 { font-size: 23px; min-width: 0; }
 .rs-panel > header button { min-height: 40px; padding: 0 16px; border-radius: 20px; background: var(--fill); font-family: var(--display); font-weight: 600; }
