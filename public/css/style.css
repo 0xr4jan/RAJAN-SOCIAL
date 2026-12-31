@@ -90,11 +90,11 @@ body:has(> .login) { background: none; }
 .login-form { display: grid; gap: 12px; padding: 20px; border-radius: 32px 32px 32px 8px; background: var(--surface); }
 .login button { min-height: 48px; }
 .login .quiet { background: none; }
-.login.otp { min-height: 0; margin: 12dvh auto auto; width: calc(100% - 32px); gap: 12px; padding: 24px 20px; border-radius: 32px 32px 32px 8px; background: var(--surface); }
-.otp h1 { font-size: 30px; }
-.otp p { overflow-wrap: anywhere; color: var(--muted); }
+form.login { min-height: 0; margin: 12dvh auto auto; width: calc(100% - 32px); gap: 12px; padding: 24px 20px; border-radius: 32px 32px 32px 8px; background: var(--surface); }
+form.login h1 { font-size: 30px; line-height: 1.15; }
+form.login p { overflow-wrap: anywhere; color: var(--muted); }
 .otp input { text-align: center; font-size: 28px; font-weight: 600; letter-spacing: .3em; text-indent: .3em; }
-.otp .otp-status { min-height: 21px; margin: 0; color: var(--ink); }
+form.login .otp-status { min-height: 21px; margin: 0; color: var(--ink); }
 
 /* Page frame: titles start at the left, tools sit at the right. */
 body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav) + 14px + env(safe-area-inset-bottom)); }
