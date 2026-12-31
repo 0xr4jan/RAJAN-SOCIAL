@@ -47,7 +47,12 @@ await run(`showHome();
         return card;
     })));
     document.querySelector('.ad-space').scrollIntoView({block: 'center'})`);
-await until('a native ad in the feed', nativeShown);
+await until('a native ad in the feed', nativeShown).catch(async error => {
+    await run('showSearch()');
+    await sleep(12000);
+    picture('ad-search');
+    throw error;
+});
 await sleep(3000);
 picture('ad-feed');
 
