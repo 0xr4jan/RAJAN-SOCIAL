@@ -102,6 +102,14 @@ test('a failed email is reported and can be retried at once', async () => {
   try { assert.deepEqual(await user.start(), { status: 502, error: 'mail' }); } finally { state.mailFails = false; }
   assert.equal((await user.start()).sent, true);
 });
+test('failed emails also use up the daily limit, so the app must offer another way in', async () => {
+  const user = await signUp('mailbroken');
+  state.mailFails = true;
+  try {
+    for (let i = 0; i < 5; i++) assert.equal((await user.start()).error, 'mail');
+    assert.equal((await user.start()).error, 'limit');
+  } finally { state.mailFails = false; }
+});
 test('bad logins, codes, actions and origins are refused', async () => {
   const user = await signUp('strict');
   assert.equal((await service.call('', { action: 'start' })).status, 401);
