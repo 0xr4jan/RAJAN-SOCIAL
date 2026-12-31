@@ -14,7 +14,8 @@ function rajanAuthError(error) {
     "auth/too-many-requests": "Bahut attempts hue. Thodi der baad try karein.",
     "auth/network-request-failed": "Internet connection check karein.",
     "auth/operation-not-allowed": "Firebase Console mein Email/Password Login enable karein.",
-    "auth/user-disabled": "Yeh account disable hai."
+    "auth/user-disabled": "Yeh account disable hai.",
+    "unavailable": "Internet connection check karein."
   };
 
   return messages[error.code] || error.message || "Kuch galat hua. Dobara try karein.";
@@ -138,7 +139,7 @@ function showRajanCompleteSignup(user) {
   const form = element("form", null, "login");
   const name = element("input");
   name.placeholder = "Full name"; name.autocomplete = "name";
-  name.required = true; name.maxLength = 80;
+  name.required = true; name.maxLength = 30;
   const handle = element("input");
   handle.placeholder = "Username"; handle.autocapitalize = "none";
   handle.autocomplete = "username"; handle.required = true; handle.maxLength = 20;
@@ -547,11 +548,14 @@ async function uploadPost() {
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
         });
 
-        fileInput.value = "";
-        captionInput.value = "";
-        keepRajanDraft("photo", "");
+        // The member may have come back to a new form, or be preparing the next photo already.
+        const media = document.getElementById("media"), text = document.getElementById("caption");
+        const sameFile = !media?.files[0] || media.files[0] === file, sameText = !text || text.value.trim() === caption;
+        if (media && sameFile) media.value = "";
+        if (text && sameText) text.value = "";
+        if ((localStorage.getItem(rajanDraftKey("photo")) || "").trim() === caption) keepRajanDraft("photo", "");
         if (status) status.textContent = "Post successfully saved!";
-        document.getElementById("createSheet")?.close();
+        if (sameFile && sameText) document.getElementById("createSheet")?.close();
         alert("Post share ho gayi!");
     } catch (error) {
         console.error("Social post upload:", error);
@@ -571,7 +575,7 @@ function rajanSocialButton(label, action) {
     button.onclick = async () => {
         button.disabled = true;
         try { await action(button); }
-        catch (error) { alert('Action failed: ' + (error.message || error)); }
+        catch (error) { alert(error.code === 'unavailable' ? RAJAN_NOT_LOADED : 'Action failed: ' + (error.message || error)); }
         finally { button.disabled = false; }
     };
     return button;
@@ -581,6 +585,36 @@ function rajanSocialUser() {
     const user = auth.currentUser;
     if (!user || !user.emailVerified) throw new Error('Login with a verified email first.');
     return user;
+}
+
+// Shown instead of "nothing here" while the server has not answered.
+const RAJAN_NOT_LOADED = "Abhi kuch load nahi hua. Internet connection check karein.";
+function rajanLoadError(name, error) {
+    return error.code === "unavailable" ? RAJAN_NOT_LOADED : name + " load nahi hua: " + (error.message || "Unknown error");
+}
+
+// Firestore stays silent when the server's answer equals what is on screen. A list that was drawn empty
+// without a connection must hear it, or it would go on saying that nothing was loaded.
+function watchRajanList(query, draw, failed) {
+    let first = true, waiting = false;
+    return query.onSnapshot({includeMetadataChanges: true}, snapshot => {
+        const answered = waiting && !snapshot.metadata.fromCache;
+        if (!first && !answered && !snapshot.docChanges().length) return;
+        first = false;
+        waiting = snapshot.empty && snapshot.metadata.fromCache;
+        draw(snapshot);
+    }, failed);
+}
+
+// The server's copy of a document. Without a connection it waits for one, however long that takes.
+function rajanServerDoc(ref) {
+    return new Promise((resolve, reject) => {
+        const stop = ref.onSnapshot({includeMetadataChanges: true}, doc => {
+            if (doc.metadata.fromCache) return;
+            stop();
+            resolve(doc);
+        }, reject);
+    });
 }
 
 function rajanCountLabel(size) {
@@ -605,31 +639,36 @@ function addRajanActivity(card, kind, contentId, data) {
         like.classList.toggle('liked', liked);
         like.setAttribute('aria-label', liked ? 'Unlike' : 'Like');
     };
+    // An answer that was asked for before the last tap is out of date.
+    let taps = 0;
     const refreshLikes = async () => {
-        const user = rajanSocialUser();
+        const user = rajanSocialUser(), asked = taps;
         const [mine, total] = await Promise.all([
             ref.collection('likes').doc(user.uid).get(),
             rajanCount(ref.path, 'likes')
         ]);
-        if (!section.isConnected || auth.currentUser?.uid !== user.uid) return;
+        if (!section.isConnected || asked !== taps || auth.currentUser?.uid !== user.uid) return;
         paintLike(mine.exists, total);
     };
     const like = rajanSocialButton('', async () => {
         const user = rajanSocialUser();
         const mine = ref.collection('likes').doc(user.uid);
-        const liked = await db.runTransaction(async tx => {
+        // What the member saw decides: on a slow connection a heart can still be empty for a photo they like.
+        const want = !like.classList.contains('liked');
+        taps++;
+        await db.runTransaction(async tx => {
             const before = await tx.get(mine);
-            if (before.exists) tx.delete(mine);
-            else tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-            return !before.exists;
+            if (before.exists === want) return;
+            if (want) tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            else tx.delete(mine);
         });
-        paintLike(liked);
+        paintLike(want);
         await refreshLikes();
     });
     paintLike(false);
     const loadComments = async () => {
         const user = rajanSocialUser();
-        const snapshot = await ref.collection('comments').orderBy('createdAt', 'desc').limit(30).get();
+        const snapshot = await ref.collection('comments').orderBy('createdAt', 'desc').limit(30).get({source: 'server'});
         if (!section.isConnected || auth.currentUser?.uid !== user.uid) return;
         comments.replaceChildren();
         const heading = document.createElement('p');
@@ -742,19 +781,26 @@ function addRajanFollow(container, targetUid, onCard) {
     const paint = following => {
         button.textContent = following ? 'Following' : 'Follow';
         button.classList.toggle('following', following);
+        if (!following) button.hidden = false;
     };
     const button = rajanSocialButton('Follow', async () => {
         const current = rajanSocialUser();
         if (current.uid !== user.uid) return;
-        const following = await db.runTransaction(async tx => {
+        // The label the member pressed decides, not what is stored.
+        const want = !button.classList.contains('following');
+        await db.runTransaction(async tx => {
             const before = await tx.get(ref);
-            if (before.exists) tx.delete(ref);
-            else tx.set(ref, {followerId: current.uid, followingId: targetUid, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-            return !before.exists;
+            if (before.exists === want) return;
+            if (want) tx.set(ref, {followerId: current.uid, followingId: targetUid, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            else tx.delete(ref);
         });
-        rajanFollowing.set(ref.id, Promise.resolve(following));
-        paint(following);
+        rajanFollowing.set(ref.id, Promise.resolve(want));
+        paint(want);
+        // Other cards of the same member show it too.
+        for (const other of document.querySelectorAll('button.follow')) if (other.dataset.uid === targetUid) other.paintFollow(want);
     });
+    button.paintFollow = paint;
+    button.dataset.uid = targetUid;
     button.classList.add('follow');
     container.appendChild(button);
     // Feed cards share one lookup per author and only offer Follow for new accounts.
@@ -764,7 +810,10 @@ function addRajanFollow(container, targetUid, onCard) {
         state = ref.get().then(doc => doc.exists);
         rajanFollowing.set(ref.id, state);
     }
-    state.then(following => {
+    state.then(async following => {
+        const latest = rajanFollowing.get(ref.id);
+        // Followed or unfollowed while this was loading.
+        if (latest && latest !== state) return paint(await latest);
         if (auth.currentUser?.uid !== user.uid) return;
         paint(following);
         button.hidden = !!onCard && following;
@@ -815,6 +864,9 @@ function rajanPostCard(doc) {
     description.className = "post-caption";
     description.append(element("strong", data.username || data.displayName || "User"), " " + (data.caption || ""));
 
+    // A long caption is cut in the feed. A tap shows all of it.
+    description.onclick = () => description.classList.toggle("open");
+
     const time = rajanTimeValue(data.createdAt);
     post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
     addRajanActivity(post, "posts", doc.id, data);
@@ -849,7 +901,7 @@ function openRajanFeed() {
     stopRajanPostsListener();
     const saved = rajanStart?.uid === uid ? rajanStart : null;
     const feed = rajanFeed = {uid, docs: new Map(), ready: false, ended: false, stale: false, error: null,
-        reposted: new Map(), repostGroups: null, loading: null, changed: null};
+        reposted: new Map(), deleted: new Set(), repostGroups: null, loading: null, changed: null};
     // The photos from the last visit are shown until the new ones are here.
     for (const doc of saved?.photos || []) feed.docs.set(doc.id, doc);
     if (feed.docs.size) feed.repostGroups = saved.reposts;
@@ -867,8 +919,18 @@ function openRajanFeed() {
         console.error("Social feed:", error);
         feed.stale = true;
         if (!feed.docs.size) feed.error = error;
+        if (error.code === "unavailable") void refillRajanHome(feed);
     }).then(() => feed.changed?.());
     return feed;
+}
+
+// Home fills itself once the connection is back.
+async function refillRajanHome(feed) {
+    try { await rajanServerDoc(db.collection("users").doc(feed.uid)); }
+    catch (error) { console.warn("Home:", error); return; }
+    if (rajanFeed !== feed || !document.getElementById("feed")) return;
+    loadRajanPosts();
+    renderRajanStories();
 }
 
 // Starts with nothing to download, because it asks only for photos newer than the newest one.
@@ -929,8 +991,11 @@ async function rajanPhotoReposts(feed) {
 
 function forgetRajanPhoto(id) {
     rajanOwnPhotos = null;
-    rajanFeed?.reposted.delete(id);
-    if (rajanFeed?.docs.delete(id)) rajanFeed.changed?.();
+    if (!rajanFeed) return;
+    rajanFeed.deleted.add(id);
+    rajanFeed.reposted.delete(id);
+    rajanFeed.docs.delete(id);
+    rajanFeed.changed?.();
 }
 
 function loadRajanPosts() {
@@ -949,20 +1014,23 @@ function loadRajanPosts() {
 
     const more = element("button", "Loading...", "feed-more");
     more.type = "button";
-    let failed = false;
+    let failed = false, loading = false;
     // Only a few cards are built at a time, also when many photos are already in memory.
     let shown = 3, total = 0;
     const loadMore = async () => {
-        if (!list.isConnected || feed.loading) return;
+        if (!list.isConnected || loading) return;
         if (shown < total) { shown += 3; draw(); return; }
         failed = false;
+        loading = true;
         more.textContent = "Loading...";
+        // Search may still be loading the next photos. This waits for the same ones.
         try { await loadOlderRajanPhotos(feed); shown += 3; }
         catch (error) {
             console.warn("Older photos:", error);
             failed = true;
             more.textContent = "Load nahi hua. Dobara try karein";
         }
+        loading = false;
         if (!failed) draw();
     };
     more.onclick = () => feed.stale && !feed.ready ? showHome() : loadMore();
@@ -994,20 +1062,22 @@ function loadRajanPosts() {
             return;
         }
         if (feed.error) {
-            list.textContent = "Feed load nahi hua: " + (feed.error.message || "Unknown error");
+            list.replaceChildren(element("p", rajanLoadError("Feed", feed.error), "empty"));
             return;
         }
         // The short list of reposts comes first, so that nothing jumps in above a photo later.
         if (!reposts) return;
         const docs = rajanFeedDocs(feed);
         if (!docs.length) {
-            list.replaceChildren(element("p", "Abhi koi post nahi hai. Pehli photo share karein!", "empty"));
+            // The first photos can still be on their way when the member comes back to Home.
+            if (feed.ready) list.replaceChildren(element("p", "Abhi koi post nahi hai. Pehli photo share karein!", "empty"));
             return;
         }
         // A reposted photo from further down is shown at the time of its repost, once the feed gets there.
         const oldest = feed.ended ? 0 : rajanPhotoTime(docs.at(-1));
         const placed = new Set(), items = [];
         for (const group of reposts) {
+            if (feed.deleted.has(group.id)) continue;
             if (!group.above && (group.recent || feed.docs.has(group.id) || group.time < oldest)) continue;
             group.above = true;
             const photo = feed.reposted.get(group.id);
@@ -1356,7 +1426,10 @@ async function uploadRajanReel() {
             catch (err) { storyMessage = "Story failed: " + err.message; }
         }
         try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
-        if (button.isConnected) showReels();
+        // Comments that are open on a short are not closed; the screen is drawn again after them.
+        const reading = document.querySelector(".reel-card dialog[open]");
+        const redraw = () => { if (button.isConnected) showReels(); };
+        if (reading) reading.addEventListener("close", redraw, {once: true}); else redraw();
         alert("Short successfully post ho gayi! " + storyMessage);
     } catch (error) {
         console.error("Short upload error:", error);
@@ -1391,6 +1464,8 @@ async function deleteRajanReel(reelId, button) {
     button.disabled = true;
     try {
         if (!await removeRajanReel(auth.currentUser, reelId)) alert("Short delete ho gayi. Storage cleanup baad mein retry hoga.");
+        // A reposted older short is not in the live list, so it would stay on screen.
+        for (const card of document.querySelectorAll("#reelsList .reel-card")) if (card.dataset.id === reelId) card.remove();
     } catch (error) {
         alert("Delete nahi hua: " + (error.message || error));
         button.disabled = false;
@@ -1472,7 +1547,7 @@ function rajanReelCard(doc) {
             load.textContent = "REFRESH VIDEO";
             message("");
             if (!document.hidden && (cinemaActive === video ||
-                (event.isTrusted && !cinemaActive))) video.play().catch(() => {});
+                (event.isTrusted && !cinemaActive))) playRajanShort(video);
         } catch (error) {
             load.textContent = "RETRY VIDEO";
             load.hidden = false;
@@ -1535,6 +1610,8 @@ function rajanReelCard(doc) {
     video.addEventListener("playing", () => { message(""); load.hidden = true; });
     video.addEventListener("error", () => {
         if (!video.error) return;
+        // The signed URL may have expired, so a retry asks for a new one.
+        signed = null;
         paintPlaying(false);
         message("Video nahi chala.");
         load.textContent = "RETRY VIDEO";
@@ -1564,9 +1641,19 @@ function rajanReelCard(doc) {
 
 let rajanReelsTab = "all";
 
+function rajanFollowed(count) {
+    return db.collection("follows").where("followerId", "==", rajanSocialUser().uid).limit(count);
+}
+
 async function rajanFollowedIds() {
-    const mine = await db.collection("follows").where("followerId", "==", rajanSocialUser().uid).limit(101).get();
-    return mine.docs.map(doc => doc.data().followingId);
+    // The rules allow at most 101 in one answer.
+    const size = 101, ids = [];
+    for (let query = rajanFollowed(size); ;) {
+        const page = await query.get({source: "server"});
+        ids.push(...page.docs.map(doc => doc.data().followingId));
+        if (page.size < size) return ids;
+        query = query.startAfter(page.docs.at(-1));
+    }
 }
 
 function switchRajanReels(tab) {
@@ -1581,12 +1668,18 @@ function switchRajanReels(tab) {
 async function paintRajanFriends() {
     const box = document.getElementById("reelFriends");
     try {
-        const ids = (await rajanFollowedIds()).slice(0, 3);
+        const ids = (await rajanFollowed(3).get()).docs.map(doc => doc.data().followingId);
         const names = await Promise.all(ids.map(handleFor));
         if (box.isConnected) box.replaceChildren(...ids.map((id, i) => rajanAvatar(names[i], id)));
     } catch { /* The tab works without the photos. */ }
 }
 
+// Keeps the short that is being watched in its place while cards are added around it.
+function keepRajanShort(list, change) {
+    const card = cinemaActive?.closest("article");
+    change();
+    if (card?.parentNode === list) list.scrollTop = card.offsetTop - list.offsetTop;
+}
 async function loadRajanReels() {
     stopRajanReelsListener();
     const list = document.getElementById("reelsList");
@@ -1600,7 +1693,12 @@ async function loadRajanReels() {
     if (tab === "friends") {
         try { friends = new Set(await rajanFollowedIds()); }
         catch (error) {
-            if (list.isConnected && tab === rajanReelsTab) note("Feed error: " + error.message);
+            const here = () => list.isConnected && tab === rajanReelsTab;
+            if (!here()) return;
+            note(rajanLoadError("Friends", error));
+            if (error.code !== "unavailable") return;
+            // It fills itself once the connection is back.
+            rajanServerDoc(db.collection("users").doc(auth.currentUser.uid)).then(() => { if (here()) loadRajanReels(); }).catch(() => {});
             return;
         }
         if (!list.isConnected || tab !== rajanReelsTab) return;
@@ -1615,42 +1713,49 @@ async function loadRajanReels() {
         return;
     }
     const showReposts = loadRajanReposts("reels", list, rajanReelCard);
+    stopCinema();
+    const cards = new Map();
     if (rajanReelsUnsub) rajanReelsUnsub();
-    rajanReelsUnsub = db.collection("reels")
+    rajanReelsUnsub = watchRajanList(db.collection("reels")
         .orderBy("createdAt", "desc")
-        .limit(30)
-        .onSnapshot(snapshot => {
+        .limit(30), snapshot => {
             if (!list.isConnected || tab !== rajanReelsTab) return;
-            // A redraw keeps the member on the reel they were watching.
-            const watching = cinemaActive?.closest("article")?.dataset.id;
-            stopCinema();
-            list.replaceChildren();
-
+            const docs = snapshot.docs, full = docs.length === 30;
+            for (const {type, doc} of snapshot.docChanges()) {
+                if (type !== "removed" || !cards.has(doc.id)) continue;
+                // A newer short pushes the last one off the list; anything else was deleted.
+                if (full && rajanPhotoTime(doc) <= rajanPhotoTime(docs.at(-1))) continue;
+                cards.get(doc.id)?.remove();
+                cards.delete(doc.id);
+            }
             const version = {};
             list.drawing = version;
-            const add = docs => docs.forEach(doc => {
+            // Cards on screen stay, with their video and open comments. New ones go in by time.
+            const add = some => keepRajanShort(list, () => some.forEach(doc => {
                 const card = rajanReelCard(doc);
-                if (card) list.appendChild(card);
-            });
+                cards.set(doc.id, card);
+                if (!card) return;
+                list.querySelector(":scope > .empty")?.remove();
+                [...list.children].find(node => node.dataset.id === doc.id)?.remove();
+                const time = Number(card.dataset.time);
+                list.insertBefore(card, [...list.children].find(node => Number(node.dataset.time) < time) || null);
+            }));
             // The first shorts are drawn now and the others a few at a time, so that the screen opens at once.
-            const first = Math.max(3, snapshot.docs.findIndex(doc => doc.id === watching) + 2);
-            add(snapshot.docs.slice(0, first));
+            const missing = docs.filter(doc => !cards.has(doc.id));
+            add(missing.slice(0, 3));
             const later = from => {
-                if (from >= snapshot.docs.length) { showReposts(list); return; }
+                if (from >= missing.length) {
+                    if (list.querySelector("article")) showReposts(list);
+                    else note(snapshot.metadata.fromCache ? RAJAN_NOT_LOADED : "No Shorts Yet! Apni pehli Short post karein.");
+                    return;
+                }
                 setTimeout(() => {
                     if (!list.isConnected || list.drawing !== version) return;
-                    add(snapshot.docs.slice(from, from + 3));
+                    add(missing.slice(from, from + 3));
                     later(from + 3);
                 }, 30);
             };
-
-            if (!list.children.length) {
-                note("No Shorts Yet! Apni pehli Short post karein.");
-                return;
-            }
-            const card = watching && [...list.children].find(node => node.dataset.id === watching);
-            if (card) list.scrollTop = card.offsetTop - list.offsetTop;
-            later(first);
+            later(3);
         }, error => {
             if (list.isConnected && tab === rajanReelsTab) note("Feed error: " + error.message);
         });
@@ -1664,65 +1769,76 @@ function loadRajanFriendsPages(list, friends) {
     let more = false;
     let loading = false;
     let autoScanned = false;
-    let generation = 0;
-    let first = [], older = [];
+    let paged = false;
+    let waiting = true;
+    let docs = new Map();
+    const cards = new Map();
+    stopCinema();
+    const next = element("button", "Load older shorts", "reel-more");
+    next.type = "button";
+    next.onclick = loadNext;
     const current = () => active && list.isConnected && rajanReelsTab === "friends";
+    // Cards on screen stay, with their video and open comments.
     const paint = () => {
         if (!current()) return;
-        const watching = cinemaActive?.closest("article")?.dataset.id;
-        stopCinema();
-        list.replaceChildren();
-        const seen = new Set();
-        for (const doc of [...first, ...older]) {
-            if (seen.has(doc.id) || !friends.has(doc.data().userId)) continue;
-            seen.add(doc.id);
-            const card = rajanReelCard(doc);
-            if (card) list.append(card);
+        const wanted = [];
+        for (const doc of [...docs.values()].sort((a, b) => rajanPhotoTime(b) - rajanPhotoTime(a) || 0)) {
+            if (!friends.has(doc.data().userId)) continue;
+            if (!cards.has(doc.id)) cards.set(doc.id, rajanReelCard(doc));
+            if (cards.get(doc.id)) wanted.push(cards.get(doc.id));
         }
-        if (!list.children.length) list.append(element("p", more
+        if (!wanted.length) wanted.push(element("p", waiting ? RAJAN_NOT_LOADED : more
             ? "Abhi is page par friends ki Shorts nahi mili." : "Jinhe aap follow karte hain unki Shorts yahan dikhengi.", "empty"));
-        if (more) {
-            const next = element("button", loading ? "Loading..." : "Load older shorts", "reel-more");
-            next.type = "button";
-            next.disabled = loading;
-            next.onclick = loadNext;
-            list.append(next);
-        }
-        const card = watching && [...list.children].find(node => node.dataset.id === watching);
-        if (card) list.scrollTop = card.offsetTop - list.offsetTop;
+        next.disabled = loading;
+        next.textContent = loading ? "Loading..." : "Load older shorts";
+        if (more) wanted.push(next);
+        keepRajanShort(list, () => {
+            const keep = new Set(wanted);
+            for (const node of [...list.childNodes]) if (!keep.has(node)) node.remove();
+            wanted.forEach((node, i) => { if (list.childNodes[i] !== node) list.insertBefore(node, list.childNodes[i] || null); });
+        });
     };
     async function loadNext() {
         if (!current() || loading || !more || !cursor) return;
         loading = true;
-        const version = generation;
         paint();
+        const known = docs;
         try {
-            const page = await query.startAfter(cursor).limit(pageSize).get();
-            if (!current() || version !== generation) return;
-            older.push(...page.docs);
+            // Without a connection a normal read answers with an empty page, which would look like the end.
+            const page = await query.startAfter(cursor).limit(pageSize).get({source: "server"});
+            if (!current() || known !== docs) return;
+            for (const doc of page.docs) docs.set(doc.id, doc);
+            paged = true;
             if (page.docs.length) cursor = page.docs.at(-1);
             more = page.docs.length === pageSize;
         } catch (error) {
-            if (current() && version === generation) alert("Older shorts load nahi hui: " + error.message);
+            if (current()) alert(rajanLoadError("Older shorts", error));
         } finally {
-            if (version === generation) { loading = false; paint(); }
+            loading = false;
+            paint();
         }
     }
-    const unsub = query.limit(pageSize).onSnapshot(snapshot => {
+    const unsub = watchRajanList(query.limit(pageSize), snapshot => {
         if (!current()) return;
-        generation++;
-        first = snapshot.docs;
-        older = [];
-        cursor = first.at(-1);
-        more = first.length === pageSize;
-        loading = false;
+        const first = snapshot.docs, full = first.length === pageSize;
+        // After a long time offline there can be unseen shorts between the new page and the old ones.
+        if (paged && full && !first.some(doc => docs.has(doc.id))) { docs = new Map(); paged = false; }
+        for (const {type, doc} of snapshot.docChanges()) {
+            if (type !== "removed") continue;
+            // A newer short pushes the last one off the page; anything else was deleted.
+            const pushed = full && rajanPhotoTime(doc) <= rajanPhotoTime(first.at(-1));
+            if (!pushed) docs.delete(doc.id);
+        }
+        for (const doc of first) docs.set(doc.id, doc);
+        waiting = snapshot.empty && snapshot.metadata.fromCache;
+        if (!paged) { cursor = first.at(-1); more = full; }
         paint();
         if (more && !autoScanned && !first.some(doc => friends.has(doc.data().userId))) {
             autoScanned = true;
             void loadNext();
         }
     }, error => {
-        if (current()) list.replaceChildren(element("p", "Feed error: " + error.message, "empty"));
+        if (current()) list.replaceChildren(element("p", rajanLoadError("Friends", error), "empty"));
     });
     rajanReelsUnsub = () => { active = false; unsub(); };
 }
@@ -2078,6 +2194,9 @@ async function changeRajanProfilePhoto(input) {
         canvas.height = Math.max(1, Math.round(image.height * scale));
 
         const ctx = canvas.getContext("2d");
+        // JPEG has no transparency, so clear parts of a PNG would turn black.
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
 
         const photoData = canvas.toDataURL("image/jpeg", 0.68);
@@ -2160,7 +2279,7 @@ async function openProfileMedia(kind, doc) {
     view.append(rajanReportButton(doc.ref.path, data.userId, data.username || data.displayName || "User"));
 }
 
-// The first page of the member's own photos, until one is added or deleted.
+// The list of the member's own photos and its first page, until one is added or deleted.
 let rajanOwnPhotos = null;
 let profileGridVersion = 0;
 async function renderRajanProfileGrid(kind) {
@@ -2179,30 +2298,33 @@ async function renderRajanProfileGrid(kind) {
     more.className = "profile-more";
     grid.replaceChildren(more);
     let cursor;
-    let total = 0;
+    let items;
+    let shown = 0;
 
     async function loadPage() {
         more.disabled = true;
         more.textContent = "Loading…";
         try {
-            if (tagged && !handle) handle = await handleFor(uid);
-            let query = tagged
-                ? db.collection("reels").orderBy("createdAt", "desc").limit(pageSize + 1)
-                : db.collection(kind).where("userId", "==", uid).limit(pageSize + 1);
-            if (cursor && !photos) query = query.startAfter(cursor);
-            const first = photos && !cursor;
-            const kept = first && rajanOwnPhotos?.uid === uid && Date.now() - rajanOwnPhotos.at < 300000 && rajanOwnPhotos;
-            const snap = kept ? kept.snap : photos
-                ? await rajanDocs("posts", {where: ["userId", "==", uid], limit: pageSize + 1, after: cursor}).then(docs => ({docs, size: docs.length}))
-                : await query.get();
-            if (!grid.isConnected || auth.currentUser?.uid !== uid) return;
-            if (first && !kept) rajanOwnPhotos = {uid, snap, at: Date.now()};
-            const page = snap.docs.slice(0, pageSize);
-            total += page.length;
-            const hasMore = snap.size > pageSize;
-            if (photos && (version === profileGridVersion || count.textContent === "—")) {
-                count.textContent = String(total) + (hasMore ? "+" : "");
+            let page, hasMore;
+            if (tagged) {
+                if (!handle) handle = await handleFor(uid);
+                let query = db.collection("reels").orderBy("createdAt", "desc").limit(pageSize + 1);
+                if (cursor) query = query.startAfter(cursor);
+                // Without a connection a normal read answers with an empty page, which would look like the end.
+                const snap = await query.get({source: "server"});
+                page = snap.docs.slice(0, pageSize);
+                hasMore = snap.size > pageSize;
+            } else {
+                const kept = photos && !shown && rajanOwnPhotos?.uid === uid && Date.now() - rajanOwnPhotos.at < 300000 && rajanOwnPhotos;
+                const fresh = photos && !shown && !kept && (rajanOwnPhotos = {uid, at: 0});
+                items = kept ? kept.items : items || await rajanOwnItems(kind, uid);
+                page = kept ? kept.page : await rajanItemDocs(kind, items.slice(shown, shown + pageSize));
+                // Not kept if a photo was added or deleted while this was loading.
+                if (fresh && fresh === rajanOwnPhotos) Object.assign(fresh, {items, page, at: Date.now()});
+                hasMore = items.length > shown + pageSize;
             }
+            if (!grid.isConnected || auth.currentUser?.uid !== uid) return;
+            if (photos && (version === profileGridVersion || count.textContent === "—")) count.textContent = String(items.length);
             if (version !== profileGridVersion) return;
             if (reposts) {
                 const tiles = await rajanRepostTiles(page);
@@ -2216,6 +2338,7 @@ async function renderRajanProfileGrid(kind) {
                 grid.insertBefore(tile, more);
             }
             cursor = page.at(-1);
+            shown += pageSize;
             if (hasMore) more.textContent = tagged ? "Check older shorts" : "Show more";
             else more.remove();
             if (!grid.children.length) {
@@ -2254,6 +2377,22 @@ const rajanPersistenceReady = auth.setPersistence(
 
 let rajanAuthActionInProgress = false;
 
+
+// The app stays closed until the profile has loaded, but the member stays logged in.
+function showRajanRetry(error) {
+  document.body.className = "";
+  const box = element("div", null, "login");
+  const status = element("p", rajanAuthError(error), "otp-status");
+  status.setAttribute("role", "status");
+  const retry = element("button", "Dobara try karein", "primary");
+  const leave = element("button", "Doosre account se login karein", "quiet");
+  retry.type = leave.type = "button";
+  retry.onclick = () => location.reload();
+  leave.onclick = async () => { await auth.signOut(); location.reload(); };
+  window.addEventListener("online", retry.onclick, {once: true});
+  box.append(element("h1", "Account load nahi hua"), status, retry, leave);
+  document.body.replaceChildren(box);
+}
 
 async function initializeRajanAuth() {
   try {
@@ -2304,7 +2443,7 @@ async function initializeRajanAuth() {
             rajanMe = {uid: user.uid, data: saved.profile, ready: Promise.resolve(), saved: true};
             openRajanStart();
             rajanAuthActionInProgress = false;
-            const latest = await db.collection("users").doc(user.uid).get({source: "server"});
+            const latest = await rajanServerDoc(db.collection("users").doc(user.uid));
             if (auth.currentUser?.uid !== user.uid) return;
             if (!latest.exists) return showRajanCompleteSignup(user);
             return await openRajanAccount(user, latest, true);
@@ -2313,14 +2452,10 @@ async function initializeRajanAuth() {
         await continueRajanAccount(auth.currentUser, "Aapka Email verify nahi hai. ");
       } catch (error) {
         if (opened) { console.warn("Account check:", error); return; }
-        if (auth.currentUser?.uid === user.uid && error.code === "unavailable") {
-          // A weak connection is no reason to log anyone out.
-          alert("Internet nahi mil raha. Connection check karein, phir OK dabayein.");
-          location.reload();
-          return;
-        }
         if (auth.currentUser?.uid === user.uid) {
           console.error("Auto login profile error:", error);
+          // A weak connection is no reason to log anyone out.
+          if (!["permission-denied", "unauthenticated"].includes(error.code)) return showRajanRetry(error);
           alert("Account load nahi hua. Internet check karke Login karein: " + rajanAuthError(error));
           // Reload on successful sign-out; do not expose the app if its profile failed to load.
           try { await auth.signOut(); } catch (logoutError) { console.warn(logoutError); }
@@ -2555,6 +2690,7 @@ function showMessages() {
     const requestsButton = document.getElementById("requestsButton");
     let requestsOpen = false;
     let latestChats = null;
+    let waiting = false;
     let version = 0;
     requestsButton.onclick = () => {
         requestsOpen = !requestsOpen;
@@ -2570,20 +2706,26 @@ function showMessages() {
         await rajanSafety.ready;
         const requests = [];
         const chats = [];
-        // Unblocking brings the chat back.
-        const open = latestChats.filter(doc => !(doc.data().members || []).some(rajanBlockedByMe) && !rajanEmptiedChat(doc.data()));
+        // Unblocking brings the chat back. A chat that the other member only opened appears with its first message.
+        const open = latestChats.filter(doc => {
+            const data = doc.data();
+            return !(data.members || []).some(rajanBlockedByMe) && !rajanEmptiedChat(data)
+                && (data.lastSenderId || data.lastMessage || current.uid in (data.lastReadAt || {}));
+        });
         await Promise.all(open.map(async doc =>
             (await isRajanRequest(doc.data(), current.uid) ? requests : chats).push(doc)));
         if (drawing !== version || !list.isConnected) return;
         // A deleted request returns only when its sender writes again.
-        const waiting = requests.filter(doc => !(hidden[doc.id] >= rajanTimeValue(doc.data().lastMessageAt)));
-        requestsButton.textContent = requestsOpen ? "Messages" : waiting.length ? "Requests (" + waiting.length + ")" : "Requests";
-        const docs = (requestsOpen ? waiting : chats).sort((a, b) =>
-            rajanTimeValue(b.data().updatedAt) - rajanTimeValue(a.data().updatedAt)
-        );
+        const openRequests = requests.filter(doc => !(hidden[doc.id] >= rajanTimeValue(doc.data().lastMessageAt)));
+        requestsButton.textContent = requestsOpen ? "Messages" : openRequests.length ? "Requests (" + openRequests.length + ")" : "Requests";
+        // The last message decides the order, because updatedAt also changes when a chat is only opened.
+        // A message that is still saving has no server time yet and is the newest.
+        const newest = ({lastMessageAt, updatedAt}) =>
+            rajanTimeValue(lastMessageAt === undefined ? updatedAt : lastMessageAt) || Infinity;
+        const docs = (requestsOpen ? openRequests : chats).sort((a, b) => newest(b.data()) - newest(a.data()) || 0);
         list.replaceChildren();
         if (!docs.length) {
-            list.append(element('p', requestsOpen ? "Koi message request nahi hai." :
+            list.append(element('p', waiting ? RAJAN_NOT_LOADED : requestsOpen ? "Koi message request nahi hai." :
                 "Abhi koi chat nahi hai. Search se user dhoondhein.", 'empty'));
             return;
         }
@@ -2623,18 +2765,21 @@ function showMessages() {
         filterRajanChats();
     }
 
-    rajanChatListUnsub = db.collection("chats")
-        .where("members", "array-contains", current.uid)
-        .limit(50)
-        .onSnapshot(snapshot => {
+    // All of them: without an index of its own the server cannot tell which chats are the newest.
+    rajanChatListUnsub = watchRajanList(db.collection("chats")
+        .where("members", "array-contains", current.uid), snapshot => {
             if (!document.getElementById("chatList")) return;
 
             latestChats = snapshot.docs;
+            waiting = snapshot.metadata.fromCache;
             drawChats();
         }, error => {
             if (list) list.textContent = "Messages error: " + error.message;
         });
 }
+
+// Messages on their way to the server, by chat. Their drafts are kept until they are saved.
+const rajanSending = new Map();
 
 // known is the chat from the list, so that a tap opens it without waiting for the network.
 async function showChat(chatId, otherUsername, known) {
@@ -2707,11 +2852,26 @@ async function showChat(chatId, otherUsername, known) {
         }
 
         const chatText = document.getElementById("chatText");
-        restoreRajanDraft("chat:" + chatId, chatText);
+        const draft = "chat:" + chatId;
+        const savedDraft = () => localStorage.getItem(rajanDraftKey(draft));
+        // A message that is still being sent must not come back into the box and be sent twice.
+        if (!rajanSending.has(chatId) || savedDraft() !== rajanSending.get(chatId)) restoreRajanDraft(draft, chatText);
         // An unsent message stays in the box and in its draft.
-        const send = async () => { await sendChatMessage(chatId); keepRajanDraft("chat:" + chatId, chatText.value); };
+        const send = async () => {
+            const text = chatText.value;
+            const sending = sendChatMessage(chatId);
+            // The box empties at once when a message is on its way.
+            if (!text.trim() || chatText.value) return sending;
+            rajanSending.set(chatId, text);
+            await sending;
+            if (rajanSending.get(chatId) === text) rajanSending.delete(chatId);
+            // After leaving the chat, a newer draft belongs to another box.
+            if (chatText.isConnected || savedDraft() === text) keepRajanDraft(draft, chatText.value);
+        };
         document.getElementById("sendChatBtn").onclick = send;
-        chatText.addEventListener("keydown", event => { if (event.key === "Enter") send(); });
+        // On a computer, Enter also confirms a word typed in Hindi and other languages. Browsers mark that
+        // key with 229. isComposing would be wrong here: it is also set for Enter on Android keyboards.
+        chatText.addEventListener("keydown", event => { if (event.key === "Enter" && event.keyCode !== 229) send(); });
 
         // The messages do not wait for the read receipt.
         const receipt = chatRef.update({
@@ -2748,7 +2908,7 @@ function loadChatMessages(chatId, request) {
     const docs = new Map();
     let latest = [], chatData = null, oldest = null;
     let active = true, loading = false, more = false, firstPage = true;
-    let receiptPending = 0, seen = null;
+    let receiptPending = 0, seen = null, newestId = null, endHeight = 0;
     const valid = () => active && area.isConnected && rajanActiveChatId === chatId
         && auth.currentUser?.uid === current.uid;
     const oldestButton = element("button", "Load older messages", "chat-older");
@@ -2781,13 +2941,18 @@ function loadChatMessages(chatId, request) {
         chatRef.update({[`lastReadAt.${current.uid}`]: firebase.firestore.FieldValue.serverTimestamp()})
             .catch(error => { receiptPending = 0; console.warn("Read status update:", error); });
     }
-    function render(scrollToBottom) {
+    // "end" shows the newest message, "older" keeps the place while older ones are added above it,
+    // and "stay" does not move the page.
+    function render(scroll) {
         if (!valid()) return;
         const previousHeight = document.body.scrollHeight;
         const previousY = window.scrollY || 0;
         for (const doc of latest) docs.set(doc.id, doc);
-        const ordered = [...docs.values()].sort((a,b) =>
-            rajanTimeValue(a.data().createdAt) - rajanTimeValue(b.data().createdAt) || a.id.localeCompare(b.id));
+        // A message that is still saving has no server time yet and is the newest.
+        const time = doc => rajanTimeValue(doc.data().createdAt) || Infinity;
+        const place = new Map(latest.map((doc, i) => [doc.id, i]));
+        const ordered = [...docs.values()].sort((a,b) => time(a) - time(b)
+            || (time(a) === Infinity && place.get(a.id) - place.get(b.id)) || a.id.localeCompare(b.id));
         docs.clear();
         for (const doc of ordered) docs.set(doc.id, doc);
         rows.clear();
@@ -2803,8 +2968,9 @@ function loadChatMessages(chatId, request) {
             area.append(line);
         }
         paintSeen();
-        if (scrollToBottom) window.scrollTo(0, document.body.scrollHeight);
-        else window.scrollTo(0, previousY + document.body.scrollHeight - previousHeight);
+        window.scrollTo(0, scroll === "end" ? document.body.scrollHeight
+            : scroll === "older" ? previousY + document.body.scrollHeight - previousHeight : previousY);
+        if (scroll === "end") endHeight = window.innerHeight;
     }
     oldestButton.onclick = async () => {
         if (!valid() || !more || loading || !oldest) return;
@@ -2814,15 +2980,20 @@ function loadChatMessages(chatId, request) {
             if (!valid()) return;
             for (const doc of page.docs) docs.set(doc.id, doc);
             oldest = page.docs[0] || oldest;
+            firstPage = false;
             more = page.docs.length === pageSize;
-            render(false);
+            render("older");
         } catch (error) {
             if (valid()) alert("Older messages load nahi hue: " + error.message);
         } finally { loading = false; if (valid()) updateButton(); }
     };
     const parentUnsub = chatRef.onSnapshot(snapshot => {
         if (!valid()) return;
-        if (!snapshot.exists || !snapshot.data().members?.includes(current.uid)) {
+        // A chat is deleted only when both members have deleted their accounts. It also looks missing without a
+        // connection, and for a moment when the read receipt is saved before the chat itself has arrived.
+        // The chat follows then, so nothing is cleared.
+        if (!snapshot.exists) return;
+        if (!snapshot.data().members?.includes(current.uid)) {
             active = false;
             area.replaceChildren();
             return;
@@ -2833,13 +3004,23 @@ function loadChatMessages(chatId, request) {
     }, error => { if (valid()) { active = false; chatData = null; area.replaceChildren(element("p", "Chat access nahi mila.")); } });
     const messagesUnsub = query.limitToLast(pageSize).onSnapshot(snapshot => {
         if (!valid()) return;
+        // Until the server has answered in full, messages can still be missing.
+        const partial = !!snapshot.metadata?.fromCache;
+        if (partial && !snapshot.docs.length && !docs.size) return;
         latest = snapshot.docs;
+        const newest = latest.at(-1);
+        // A member who scrolled up to read keeps their place, unless they just sent a message. The screen is
+        // shorter while the keyboard is open, so its height at the last jump to the end counts as well.
+        const left = document.body.scrollHeight - (window.scrollY || 0);
+        const follow = newestId === null || left <= Math.max(endHeight, window.innerHeight) + 150
+            || (newest && newest.id !== newestId && newest.data().senderId === current.uid);
+        newestId = newest?.id;
         if (firstPage) {
             oldest = latest[0] || null;
             more = latest.length === pageSize;
-            firstPage = false;
+            firstPage = partial;
         }
-        render(true);
+        render(follow ? "end" : "stay");
         markRead();
     }, error => {
         if (valid()) area.textContent = "Message load error: " + error.message;
@@ -2948,18 +3129,27 @@ async function publicCard(uid) {
     rajanHighlightItems(uid).then(sets=>{highlights.append(...sets);highlights.hidden=!sets.length}).catch(()=>{});
     d.append(element('h3','Photos'));
     const grid=element('div',null,'rs-grid');
-    d.append(grid);
-    const posts=await rajanDocs('posts',{where:['userId','==',uid],limit:12});
-    posts.forEach(p=>{
-        const data=p.data();
-        if(!/^data:image\/jpeg;base64,/.test(data.mediaData)) return;
-        const img=element('img');
-        img.src=data.mediaData;
-        img.alt=data.caption||'Photo by @'+name;
-        const b=rajanSocialButton('',()=>{const view=panel('@'+name);view.append(img.cloneNode(),element('p',data.caption));addRajanActivity(view,'posts',p.id,data);view.append(rajanReportButton(p.ref.path,uid,'@'+name))});
-        b.append(img);grid.append(b);
-    });
-    if(!grid.children.length) grid.textContent='No photos yet.';
+    const more=rajanSocialButton('Show more',load);
+    more.hidden=true;
+    d.append(grid,more);
+    const items=await rajanOwnItems('posts',uid);
+    let shown=0;
+    async function load(){
+        const posts=await rajanItemDocs('posts',items.slice(shown,shown+12));
+        shown+=12;
+        more.hidden=shown>=items.length;
+        posts.forEach(p=>{
+            const data=p.data();
+            if(!/^data:image\/jpeg;base64,/.test(data.mediaData)) return;
+            const img=element('img');
+            img.src=data.mediaData;
+            img.alt=data.caption||'Photo by @'+name;
+            const b=rajanSocialButton('',()=>{const view=panel('@'+name);view.append(img.cloneNode(),element('p',data.caption));addRajanActivity(view,'posts',p.id,data);view.append(rajanReportButton(p.ref.path,uid,'@'+name))});
+            b.append(img);grid.append(b);
+        });
+    }
+    await load();
+    if(!items.length) grid.textContent='No photos yet.';
 }
 async function peopleList(uid,field) {
     const inbound=field==='followingId';
@@ -2984,8 +3174,11 @@ async function peopleList(uid,field) {
             addRajanFollow(row,id);
             rows.append(row);
         });
-        if(!rows.children.length) rows.textContent='No accounts yet.';
         cursor=snap.docs.at(-1);more.hidden=snap.size<15;
+        if(rows.children.length) return;
+        // A page of blocked accounts shows nothing, so go on to the next one.
+        if(more.hidden) rows.textContent='No accounts yet.';
+        else await load();
     }
     more.disabled=true;
     try{await load()}finally{more.disabled=false}
@@ -3111,6 +3304,14 @@ async function renderRajanStories(){
     try{paint(await activeRajanStories(paint))}
     catch(err){list.replaceChildren(list.querySelector('#addStoryButton'),element('small','Stories unavailable. Refresh to try again.'))}
 }
+// Phones may refuse sound until the next tap. The short then starts without it.
+function playRajanShort(video){
+    video.play().catch(error=>{
+        if(error.name!=='NotAllowedError'||video.muted)return;
+        video.muted=true;
+        video.play().catch(()=>{});
+    });
+}
 let cinemaObserver,cinemaActive;
 function stopCinema(){
     cinemaObserver?.disconnect();cinemaObserver=null;
@@ -3138,7 +3339,7 @@ function watchVideo(video){
             cinemaActive=v;
             tidyRajanVideos(v);
             if(rajanSettings().dataSaver||matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
-            if(v.getAttribute('src'))v.play().catch(()=>{});
+            if(v.getAttribute('src'))playRajanShort(v);
             else {const b=v.closest('article').querySelector('.load-reel');if(b&&!b.disabled&&b.textContent==='LOAD VIDEO')b.click()}
         }
     },{threshold:[0,.6]});
@@ -3268,7 +3469,8 @@ async function loadRajanMe(fresh) {
     if (fresh || rajanMe?.uid !== uid) {
         const entry = {uid, data: rajanMe?.uid === uid ? rajanMe.data : {}};
         entry.ready = db.collection('users').doc(uid).get().then(doc => {
-            entry.data = doc.data() || {};
+            // While a change to it is being saved, the profile can look missing for a moment.
+            entry.data = doc.data() || entry.data;
         }).catch(error => {
             console.error('Profile load error:', error);
             if (rajanMe === entry) rajanMe = null;
@@ -3494,7 +3696,7 @@ async function loadRajanExplore() {
             if (feed.docs.size === before && !feed.ended) { if (grid.isConnected) paint(true); return; }
         }
     } catch (error) {
-        grid.replaceChildren(element('p', 'Explore load nahi hua: ' + error.message, 'empty'));
+        grid.replaceChildren(element('p', rajanLoadError('Explore', error), 'empty'));
     }
 }
 
@@ -3646,7 +3848,7 @@ function loadRajanReposts(kind, feed, buildCard) {
             ({...group, doc: await rajanContentDoc(kind, group.id)})));
         groups = loaded.filter(group => group.doc.exists);
         // Until the feed has drawn its first cards it calls show() itself.
-        if (feed.isConnected && feed.querySelector('article')) show(feed);
+        if (feed.isConnected && feed.querySelector('article') && (kind !== 'reels' || rajanReelsTab === 'all')) show(feed);
     })().catch(error => console.warn('Reposts:', error));
     return show;
 }
@@ -3666,8 +3868,8 @@ async function repostsPanel(uid, name) {
     view.append(grid);
     grid.append(element('p', 'Loading...', 'empty'));
     try {
-        const snap = await db.collection('reposts').where('userId', '==', uid).limit(48).get();
-        grid.replaceChildren(...await rajanRepostTiles(snap.docs));
+        const newest = (await rajanOwnItems('reposts', uid)).slice(0, 48);
+        grid.replaceChildren(...await rajanRepostTiles(await rajanItemDocs('reposts', newest)));
         if (!grid.children.length) grid.append(element('p', 'No reposts yet.', 'empty'));
     } catch { grid.replaceChildren(element('p', 'Reposts could not be loaded.', 'empty')); }
 }

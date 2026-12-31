@@ -173,7 +173,8 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .repost-label { display: flex; align-items: center; gap: 6px; padding: 0 14px 4px; color: var(--muted); font-size: 13px; }
 .repost-label .icon { width: 16px; height: 16px; }
 .action-bar .save { margin-left: auto; }
-.post-caption { padding: 2px 14px; white-space: pre-wrap; }
+.post-caption { margin: 2px 14px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.post-caption.open { display: block; }
 .comments { padding: 4px 14px 10px; }
 .comment-form { display: flex; gap: 8px; margin: 8px 0; }
 .comment-form textarea { flex: 1; min-width: 0; }

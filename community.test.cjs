@@ -73,7 +73,9 @@ const setup = async (handle, withCode) => {
   const alerts = [],
     media = [],
     watchers = [],
+    painted = [],
     errors = [];
+  let links = 0;
   const fakeFetch = async (url, opts) => {
     if (!opts.body) throw Error('no single reads in test');
     const body = JSON.parse(opts.body);
@@ -98,7 +100,7 @@ const setup = async (handle, withCode) => {
         ok: true,
         json: async () => ({
           signedUrl:
-            new URL(url).origin + '/storage/v1/object/sign/rajan-reels/' + r.storagePath + '?token=mock',
+            new URL(url).origin + '/storage/v1/object/sign/rajan-reels/' + r.storagePath + '?token=mock' + ++links,
         }),
       };
     }
@@ -142,7 +144,7 @@ const setup = async (handle, withCode) => {
       setTimeout(() => this.onload(), 0);
     }
   }
-  w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {}, drawImage() {} });
+  w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() { painted.push(this.fillStyle); }, drawImage() { painted.push('photo'); } });
   w.HTMLCanvasElement.prototype.toDataURL = () => photo;
   const ctx = {
     Image: FakeImage,
@@ -161,14 +163,15 @@ const setup = async (handle, withCode) => {
     setTimeout: w.setTimeout.bind(w),
     clearTimeout: w.clearTimeout.bind(w),
     IntersectionObserver: IO,
+    Event: w.Event,
     matchMedia: () => ({ matches: !!w.standalone }),
   };
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack};',
   )(...Object.values(ctx));
-  const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle, pw: '' };
+  const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
   const email = handle + '@example.test',
     pw = randomUUID();
@@ -365,6 +368,17 @@ async function run() {
   );
   obs.fn([{ target: v, intersectionRatio: 0.1 }]);
   check(b.media.at(-1)[0] === 'pause', 'autoplay pauses on scroll');
+  // The link of a video that was prepared ahead can expire before the member gets to it.
+  b.api.showReels();
+  await wait(() => b.el('.reel-card video:not([src])'));
+  const early = b.el('.reel-card video:not([src])');
+  await early.closest('.reel-card').prepareVideo();
+  const expired = early.src;
+  Object.defineProperty(early, 'error', { value: { code: 4 } });
+  early.dispatchEvent(new b.w.Event('error'));
+  early.parentNode.querySelector('.load-reel').click();
+  await wait(() => early.parentNode.querySelector('.load-reel').textContent === 'REFRESH VIDEO');
+  check(early.src.includes('token=') && early.src !== expired, 'a retry asks for a new video link');
   const poll = () => b.el('.reel-poll'),
     [voteA, voteB] = b.d.querySelectorAll('.reel-poll-option');
   check(!poll().textContent.includes('%'), 'poll results stay hidden before voting');
@@ -456,6 +470,16 @@ async function run() {
   await b.api.sendChatMessage(chatId);
   await wait(() => a.el('#chatMessages').textContent.includes('Reply'));
   check(a.el('#chatMessages').textContent.includes('Seen'), 'two-way live chat and read receipts');
+  const enter = (keyCode) => b.el('#chatText').dispatchEvent(new b.w.KeyboardEvent('keydown', { key: 'Enter', keyCode, isComposing: true }));
+  b.el('#chatText').value = 'Namaste ji';
+  enter(229);
+  check(b.el('#chatText').value === 'Namaste ji', 'Enter that confirms a typed word does not send the message');
+  enter(13);
+  check(b.el('#chatText').value === '', 'Enter on an Android keyboard sends it');
+  await wait(() => a.el('#chatMessages').textContent.includes('Namaste ji') && !b.el('#sendChatBtn').disabled);
+  b.find('Chat options').onclick();
+  check(b.api.rajanBack() && !b.el('dialog[open]') && !!b.el('#chatText'), 'Back in the Android app closes the open panel first');
+  check(b.api.rajanBack() && !!b.el('#chatList') && b.api.rajanBack() && !!b.el('#feed') && !b.api.rajanBack(), 'then it goes back screen by screen, and leaves the app on Home');
   a.api.showHome();
   b.api.showHome();
   await wait(() => a.el('#storiesList small'));
@@ -565,7 +589,10 @@ async function run() {
   check(!a.el('#storiesList .story:nth-child(2)'), 'deleting the last public story clears the circle for others');
   await b.find('Comments').onclick();
   await b.find('Delete').onclick();
+  // This card has not heard yet that the member likes the photo.
   await b.find('Like').onclick();
+  check(b.find('Unlike')?.textContent === '1', 'a tap on a heart that still looks empty keeps the like');
+  await b.find('Unlike').onclick();
   check(
     b.el('.social-actions').textContent.includes('No comments') && b.find('Like')?.textContent === '0',
     'comment deletion and unlike',
@@ -596,18 +623,22 @@ async function run() {
     });
   await a.api.showProfile();
   check(
-    a.el('#profilePostCount').textContent === '12+' &&
+    a.el('#profilePostCount').textContent === '14' &&
       a.d.querySelectorAll('#profileGrid img').length === 12 &&
       !!a.find('Show more'),
-    'bounded first page shows a lower bound on total',
+    'the first page already shows the exact total',
   );
+  const numbers = (c, grid) => [...c.d.querySelectorAll(grid + ' img')].map((img) => /^Photo (\d+)$/.exec(img.alt)?.[1]).join();
+  const newest = (last) => Array.from({ length: 15 - last }, (_, i) => 14 - i).join();
+  check(numbers(a, '#profileGrid') === newest(3), 'the first page holds the newest photos ' + numbers(a, '#profileGrid'));
   await a.find('Show more').onclick();
-  check(
-    a.el('#profilePostCount').textContent === '14' &&
-      new Set([...a.d.querySelectorAll('#profileGrid img')].map((img) => img.alt)).size === 14 &&
-      !a.find('Show more'),
-    'last page updates total and has no duplicates',
-  );
+  check(numbers(a, '#profileGrid') === newest(1) && !a.find('Show more'), 'the last page goes on in order');
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await b.api.publicCard(a.uid);
+  check(numbers(b, 'dialog[open] .rs-grid') === newest(3), 'others see the newest photos first');
+  await b.find('Show more', b.el('dialog[open]')).onclick();
+  check(numbers(b, 'dialog[open] .rs-grid') === newest(1) && b.find('Show more', b.el('dialog[open]')).hidden, 'and can go on to the oldest');
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(a.el('#profilePostCount').textContent === '14', 'reels never overwrite photo count');
   // Views, reposts, shared profile photos, notes and message requests.
@@ -703,7 +734,15 @@ async function run() {
     value: '',
   });
   check(a.alerts.at(-1).includes('Profile Photo Firebase mein save'), 'profile photo saved');
+  // The small copy for other members is made from the photo that was painted here.
+  check(a.painted.slice(-3).join() === '#ffffff,photo,photo', 'clear parts of a profile photo become white, not black');
   const c = await setup('carol', true);
+  await c.db.disableNetwork();
+  c.api.showMessages();
+  await wait(() => c.el('#chatList').textContent.includes('load nahi hua'));
+  await c.db.enableNetwork();
+  await wait(() => c.el('#chatList').textContent.includes('koi chat nahi'));
+  check(true, 'a list says that it is empty only after the server has answered');
   c.api.showSearch();
   c.el('#searchInput').value = 'alpha';
   await c.api.searchUsers();
@@ -751,6 +790,24 @@ async function run() {
   a.api.showMessages();
   await wait(() => a.el('#chatList').textContent.includes('carol'));
   check(a.el('#requestsButton').textContent === 'Requests', 'an accepted request moves to messages');
+  const chatOrder = () => [...a.d.querySelectorAll('#chatList .chat-row')].map((node) => (node.textContent.includes('bravo') ? 'bravo' : 'carol')).join();
+  check(chatOrder() === 'carol,bravo', 'the chat with the newest message is first');
+  await a.db.disableNetwork();
+  const delivery = a.api.deliverRajanMessage(a.db.collection('chats').doc(chatId), 'Abhi aata hoon');
+  await wait(() => a.el('#chatList').textContent.includes('Abhi aata hoon'));
+  check(chatOrder() === 'bravo,carol', 'also while that message is still being saved');
+  await a.db.enableNetwork();
+  await delivery;
+  a.el('#chatList .chat-row').dataset.before = 'redraw';
+  await c.api.openChatWithUser(a.uid, 'alpha');
+  await wait(() => a.el('#chatList .chat-row') && !a.el('#chatList [data-before]'));
+  check(chatOrder() === 'bravo,carol', 'a member who only opens a chat does not move it up');
+  await b.api.openChatWithUser(c.uid, 'carol');
+  b.api.showMessages();
+  await wait(() => b.el('#chatList').textContent.includes('carolNo messages yet'));
+  c.api.showMessages();
+  await wait(() => c.el('#chatList').textContent.includes('alpha'));
+  check(!c.el('#chatList').textContent.includes('bravo'), 'and an empty chat is listed only for the member who opened it');
   // Settings and activity.
   await b.api.showProfile();
   check(b.find('Settings').getAttribute('onclick') === 'showSettings()', 'the three-line button opens settings');
@@ -1043,6 +1100,32 @@ async function run() {
   check(!b.el('#chatList').textContent.includes('Last words'), 'the chat list names a deleted account without its words');
   await b.api.showChat(chatId, 'Deleted account');
   check(b.el('.request-bar').textContent === 'This account was deleted.' && b.el('#chatMenu').hidden, 'nobody can write to a deleted account');
+
+  // More than one page of chats and of followed accounts, written past the rules.
+  const root = 'projects/' + projectId + '/databases/(default)/documents';
+  const value = (v) => v instanceof Date ? { timestampValue: v.toISOString() } : Array.isArray(v) ? { arrayValue: { values: v.map(value) } }
+    : typeof v === 'object' ? { mapValue: { fields: values(v) } } : { stringValue: v };
+  const values = (data) => Object.fromEntries(Object.entries(data).map(([key, v]) => [key, value(v)]));
+  const many = [];
+  const put = (path, data) => many.push({ update: { name: root + '/' + path, fields: values(data) } });
+  const ago = (minutes) => new Date(Date.now() - 86400000 - minutes * 60000);
+  for (let i = 1; i <= 55; i++) {
+    const other = 'z' + ((i * 37) % 97) + 'n' + i, members = [b.uid, other].sort();
+    put('chats/' + members.join('_'), { members, usernames: { [b.uid]: 'bravo', [other]: 'chat' + i }, lastMessage: 'Number ' + i, lastSenderId: b.uid, lastMessageAt: ago(i), updatedAt: ago(i) });
+  }
+  for (let i = 100; i <= 205; i++) put('follows/' + b.uid + '_z' + i, { followerId: b.uid, followingId: 'z' + i, createdAt: ago(i) });
+  put('reels/lastfriend', { userId: 'z205', displayName: 'z', username: 'z205', videoUrl: 'https://example.test/z.mp4', caption: 'From the last friend', createdAt: ago(0) });
+  const written = await fetch('http://' + dbHost + '/v1/' + root + ':commit', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ writes: many }) });
+  check(written.ok, 'written past the rules');
+  b.api.showMessages();
+  const listed = () => [...b.d.querySelectorAll('.chat-row')].map((row) => /Number (\d+)/.exec(row.textContent)?.[1]).filter(Boolean);
+  await wait(() => listed().length === 55);
+  check(listed().join() === Array.from({ length: 55 }, (_, i) => i + 1).join(), 'every chat is listed, the newest first');
+  b.api.showReels();
+  b.api.switchRajanReels('friends');
+  await wait(() => b.el('#reelsList article'));
+  check(b.el('#reelsList').textContent.includes('From the last friend'), 'the Friends tab knows everyone the member follows');
+  b.api.switchRajanReels('all');
 
   const devices = async () => (await b.db.collection('users').doc(b.uid).get()).data().devices;
   const here = b.w.localStorage.getItem('rajan_device');
