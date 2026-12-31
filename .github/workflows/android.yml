@@ -34,12 +34,16 @@ jobs:
       - name: Open the app on an emulator
         run: |
           sudo chmod 666 /dev/kvm
+          # avdmanager and the emulator otherwise look for the device in different folders.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           image="system-images;android-34;google_apis;x86_64"
           (yes || true) | sdkmanager --install emulator "$image" > /dev/null
           echo no | avdmanager create avd --name test --package "$image"
           emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          trap 'tail -n 30 emulator.log' ERR
+          timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb install android-build/build/outputs/apk/debug/*.apk
           adb logcat -c
           adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
@@ -47,8 +51,12 @@ jobs:
           adb exec-out screencap -p > screen.png
           adb logcat -d -s AndroidRuntime:E chromium:I > app.log
           cat app.log
+          # The words on the screen, to see that the page itself opened.
+          adb shell uiautomator dump /sdcard/screen.xml
+          adb exec-out cat /sdcard/screen.xml | grep -o 'text="[^"]\+"' | tee screen.txt
           adb shell pidof com.rajan.social.test
-          ! grep -q "FATAL EXCEPTION" app.log
+          if grep -q "FATAL EXCEPTION" app.log; then exit 1; fi
+          grep -qi "password" screen.txt
 
       - name: Upload the test app
         if: always()
@@ -58,5 +66,6 @@ jobs:
           path: |
             android-build/build/outputs/apk/debug/*.apk
             screen.png
+            screen.txt
             app.log
             emulator.log
