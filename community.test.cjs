@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
+  js = read('js/essentials.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -950,10 +950,13 @@ async function run() {
   a.w.localStorage.removeItem('rajan_tour:' + a.uid);
   a.w.history.replaceState(null, '', '/RAJAN-SOCIAL/');
   a.api.openRajanStart();
+  await wait(() => a.el('.tour'));
   for (let i = 0; i < 4; i++) await a.find('Next', a.el('.tour')).onclick();
   const lastStep = a.el('.tour-spot').getAttribute('aria-label') === 'You';
   await a.find('Done').onclick();
   a.api.openRajanStart();
+  // The tour starts after the check for a shared video.
+  await new Promise((r) => setTimeout(r, 100));
   check(lastStep && !a.el('.tour') && !a.el('.tour-spot'), 'the tour points at each button and runs once');
 
   // Reports and blocks: bravo reports and then blocks alpha, and carol looks after reports.

@@ -50,6 +50,16 @@ async function saveRajanCounted(kind, ref, data) {
     }
 }
 
+// ================= POSTS BEING SAVED =================
+// An update of the app waits for these (update.js). Call the returned function when the saving has ended.
+const rajanSaving = new Set();
+function startRajanSaving() {
+    let end;
+    const saving = new Promise(resolve => { end = resolve; });
+    rajanSaving.add(saving);
+    return () => { rajanSaving.delete(saving); end(); };
+}
+
 // ================= TOTALS =================
 // Firestore counts on the server for the price of one read. Reading the entries costs one read each.
 // Totals stop at 101 because the rules allow no longer list. where is [[field, value], ...].
@@ -160,7 +170,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v43');
+            const worker = new Worker('js/docs-worker.js?v=social-v45');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -453,7 +463,8 @@ function openRajanStart(profile) {
     if (openRajanAddress(hash)) return;
     showHome();
     if (hash) openSharedLink(hash);
-    else startRajanTour();
+    // A shared video opens before the tour, which then waits for the next visit.
+    else openRajanSharedVideo().then(opened => { if (!opened) startRajanTour(); });
 }
 window.addEventListener('hashchange', () => {
     if (!auth.currentUser?.emailVerified || !document.querySelector('.home-page')) return;
@@ -521,6 +532,7 @@ async function forgetRajanDevice(uid) {
 }
 async function signOutRajanHere() {
     clearRajanDrafts();
+    void forgetRajanSharedVideo();
     stopRajanPostsListener();
     await auth.signOut();
     await clearRajanStart();

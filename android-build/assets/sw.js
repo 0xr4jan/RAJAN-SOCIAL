@@ -1,18 +1,20 @@
-const CACHE_NAME = "rajan-social-social-v41";
+const CACHE_NAME = "rajan-social-social-v45";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=41",
-  "./js/essentials.js?v=social-v41",
-  "./js/docs-worker.js?v=social-v41",
-  "./js/app.js?v=social-v41",
-  "./js/settings.js?v=social-v41",
-  "./js/safety.js?v=social-v41",
-  "./js/account-delete.js?v=social-v41",
-  "./js/stories.js?v=social-v41",
-  "./js/story-audio.js?v=social-v41",
-  "./js/story-editor.js?v=social-v41",
-  "./js/install.js?v=social-v41",
+  "./css/style.css?v=45",
+  "./js/essentials.js?v=social-v45",
+  "./js/docs-worker.js?v=social-v45",
+  "./js/app.js?v=social-v45",
+  "./js/settings.js?v=social-v45",
+  "./js/safety.js?v=social-v45",
+  "./js/account-delete.js?v=social-v45",
+  "./js/stories.js?v=social-v45",
+  "./js/story-audio.js?v=social-v45",
+  "./js/story-editor.js?v=social-v45",
+  "./js/install.js?v=social-v45",
+  "./js/share-video.js?v=social-v45",
+  "./js/update.js?v=social-v45",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -38,16 +40,56 @@ self.addEventListener("activate", event => {
   );
 });
 
+// The open page asks which version is ready (js/update.js).
+self.addEventListener("message", event => {
+  if (event.data === "version") event.ports[0]?.postMessage(CACHE_NAME);
+});
+// A video sent from another app's Share list arrives as a form post, which GitHub Pages cannot answer.
+// It is kept on this device until the page takes it (share-video.js).
+const MAX_VIDEO = 50 * 1024 * 1024;
+async function receiveVideo(request) {
+  const open = problem => Response.redirect("./#shared-video" + (problem ? "=" + problem : ""), 303);
+  try {
+    // A video that was shared before and never opened must not appear in place of this one.
+    await caches.delete("social-shared-video");
+    const files = (await request.formData()).getAll("video").filter(file => file instanceof File && file.size);
+    const file = files[0];
+    if (!file) return open("failed");
+    // Some apps leave out the exact type, so the name is looked at too.
+    const type = /^video\/(mp4|webm)\b/.exec(file.type)?.[0]
+      || (/^(video\/\*|application\/octet-stream)?$/.test(file.type) && /\.(mp4|webm)$/i.exec(file.name)?.[0].toLowerCase().replace(".", "video/"));
+    if (!type) return open("type");
+    if (file.size > MAX_VIDEO) return open("big");
+    const cache = await caches.open("social-shared-video");
+    await cache.put("./share-video", new Response(file, {headers: {
+      "Content-Type": type,
+      "X-Name": encodeURIComponent(file.name),
+      "X-Time": String(Date.now()),
+      "X-More": files.length > 1 ? "1" : "0"
+    }}));
+    return open();
+  } catch (error) {
+    console.error("Shared video:", error);
+    return open("failed");
+  }
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
+
+  if (request.method === "POST" && url.href === new URL("./share-video", self.location).href) {
+    event.respondWith(receiveVideo(request));
+    return;
+  }
 
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
     // The saved page opens the app when the network takes longer than a moment. Other pages wait.
-    const page = fetch(request);
     const app = url.pathname === new URL("./", self.location).pathname || url.pathname.endsWith("/index.html");
+    // The browser may hold the page of the version before for ten minutes, so it asks the site.
+    const page = app ? fetch(url.href, {cache: "no-cache"}) : fetch(request);
     const saved = () => caches.match("./index.html");
     event.respondWith(app
       ? Promise.race([page.catch(() => null), new Promise(resolve => setTimeout(resolve, 1000, null))])
