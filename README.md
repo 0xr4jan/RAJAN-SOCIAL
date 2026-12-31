@@ -41,6 +41,7 @@ GitHub Pages (public/)
                      +--> Private rajan-reels bucket
                           Signed upload and temporary playback URLs
                email-otp: email verification code delivery (optional setup)
+               ai-caption: caption ideas from Cloudflare Workers AI (optional setup)
 ```
 
 ## Project structure
@@ -53,6 +54,7 @@ RAJAN-SOCIAL/
 │   ├── css/style.css
 │   ├── js/
 │   │   ├── essentials.js
+│   │   ├── ai-caption.js
 │   │   ├── app.js
 │   │   ├── settings.js
 │   │   ├── safety.js
@@ -66,13 +68,16 @@ RAJAN-SOCIAL/
 ├── firestore.rules
 ├── firebase.json
 ├── supabase/functions/email-otp/
+├── supabase/functions/ai-caption/
 ├── scripts/setup-email-otp.mjs
+├── scripts/setup-ai-caption.mjs
 ├── scripts/add-moderator.mjs
 ├── android-build/
 ├── bug-fix.test.cjs
 ├── rajan-upload.test.cjs
 ├── firestore-rules.test.cjs
 ├── email-otp.test.cjs
+├── ai-caption.test.cjs
 ├── community.test.cjs
 └── .github/workflows/static.yml
 ```
@@ -111,6 +116,7 @@ Open http://localhost:8081. The web app contains its Firebase project configurat
 | Firestore | Review and test `firestore.rules` against the active rules before publishing |
 | Supabase | Private `rajan-reels` bucket, MP4/WebM, 50 MiB upload limit, and an authenticated `reel-upload` Edge Function |
 | Email OTP | Follow [EMAIL_OTP.md](EMAIL_OTP.md); Firebase verification links are the fallback |
+| AI captions | Follow [AI_CAPTION.md](AI_CAPTION.md); the buttons stay hidden until it is set up |
 | Hosting | GitHub Pages using the included GitHub Actions workflow |
 
 ## Tests and deployment
@@ -123,6 +129,7 @@ Run all automated tests from the repository root with `npm test`.
 | `npm run test:bugfix` | Chat concurrency, logout privacy, reel cleanup, feed pagination, read receipts, saves and views |
 | `npm run test:rules` | Firestore access-control tests using the emulator |
 | `npm run test:otp` | Email verification tests using Auth and Firestore emulators |
+| `npm run test:ai` | AI caption tests: login, limits and requests, with a simulated AI service |
 | `npm run test:community` | Application regression tests using local emulators |
 
 Every pull request and push to `main` runs the tests. GitHub Pages deploys the `public/` directory only after the main-branch tests pass. Check [Actions](https://github.com/0xr4jan/RAJAN-SOCIAL/actions) for results.

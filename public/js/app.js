@@ -449,6 +449,7 @@ function showHome() {
         <label for="media">Photo</label>
         <input type="file" id="media" accept="image/jpeg,image/png,image/webp,image/gif">
         <textarea id="caption" maxlength="2000" aria-label="Caption" placeholder="Write a caption..."></textarea>
+        ${rajanAiCaption('photo')}
         <button id="sharePostButton" class="primary" onclick="uploadPost()">Share</button>
         <p id="postUploadStatus" aria-live="polite"></p>
       </div>
@@ -1987,6 +1988,7 @@ function showReels() {
         <label>Caption</label>
         <textarea id="rajanReelCaption" maxlength="1500"
           placeholder="Write a caption..."></textarea>
+        ${rajanAiCaption('short')}
 
         <details id="reelMore" class="more-options"><summary>More options: hashtags, tags, location, audio, poll, AI label</summary><div>
         <label>Hashtags</label>

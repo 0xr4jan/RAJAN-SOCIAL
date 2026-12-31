@@ -6,6 +6,7 @@ const APP_FILES = [
   "./css/style.css?v=48",
   "./js/essentials.js?v=social-v48",
   "./js/docs-worker.js?v=social-v48",
+  "./js/ai-caption.js?v=social-v48",
   "./js/app.js?v=social-v48",
   "./js/settings.js?v=social-v48",
   "./js/safety.js?v=social-v48",

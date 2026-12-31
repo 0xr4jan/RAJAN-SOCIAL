@@ -1,3 +1,6 @@
-# The function checks the caller's Firebase login itself, so Supabase must not expect its own JWT.
+# The functions check the caller's Firebase login themselves, so Supabase must not expect its own JWT.
 [functions.email-otp]
+verify_jwt = false
+
+[functions.ai-caption]
 verify_jwt = false
