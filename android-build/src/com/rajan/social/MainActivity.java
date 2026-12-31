@@ -49,9 +49,9 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
-    // Light screens get a light status bar with dark icons, the Shorts and story screens a dark one.
+    // The page asks for dark bars; light ones stay possible for a light design.
     private void setDarkBars(boolean dark) {
-        getWindow().setStatusBarColor(dark ? Color.rgb(4, 35, 26) : Color.rgb(255, 255, 255));
+        getWindow().setStatusBarColor(dark ? Color.BLACK : Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(
             dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         );
@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
 
-        setDarkBars(false);
+        setDarkBars(true);
 
         webView = new WebView(this);
 
