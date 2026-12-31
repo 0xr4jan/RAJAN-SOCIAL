@@ -24,7 +24,9 @@ const APP_FILES = [
   "./icon-maskable-512.png"
 ];
 
+let installStarted = 0;
 self.addEventListener("install", event => {
+  installStarted = Date.now();
   event.waitUntil(
     caches.open(CACHE_NAME)
       // Straight from the site: the browser may still hold the page of the version before.
@@ -37,14 +39,37 @@ self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys().then(keys =>
       Promise.all(keys.filter(key => key.startsWith("rajan-social-") && key !== CACHE_NAME)
-        .map(key => caches.delete(key)))
-    ).then(() => self.clients.claim())
+        .map(key => caches.delete(key))).then(() => keys)
+    ).then(async keys => {
+      await self.clients.claim();
+      // Not waited for: the page that opens again needs this worker to be active first.
+      if (keys.some(isBeforeUpdateButton)) void openOldPagesAgain();
+    })
   );
 });
 
+// Pages from before v44 have no Update button (js/update.js), so they are opened again from here.
+const isBeforeUpdateButton = key => key.startsWith("rajan-social-") && Number(/v(\d+)$/.exec(key)?.[1]) < 44;
+const askedVersion = new Set();
+async function openOldPagesAgain() {
+  // Those pages look for a new version only while they open. Later than this, the member may be writing
+  // or uploading something, and gets the new version the next time the app opens.
+  if (Date.now() - installStarted > 10000) return;
+  // A page with the Update button asks for the version as soon as this worker takes over.
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  for (const client of await self.clients.matchAll({type: "window"})) {
+    const url = new URL(client.url);
+    const app = url.pathname === new URL("./", self.location).pathname || url.pathname.endsWith("/index.html");
+    // A link to a story or a shared video would be lost.
+    if (app && !url.hash && !askedVersion.has(client.id)) client.navigate(client.url).catch(() => {});
+  }
+}
+
 // The open page asks which version is ready (js/update.js).
 self.addEventListener("message", event => {
-  if (event.data === "version") event.ports[0]?.postMessage(CACHE_NAME);
+  if (event.data !== "version") return;
+  if (event.source) askedVersion.add(event.source.id);
+  event.ports[0]?.postMessage(CACHE_NAME);
 });
 // A video sent from another app's Share list arrives as a form post, which GitHub Pages cannot answer.
 // It is kept on this device until the page takes it (share-video.js).
