@@ -369,7 +369,8 @@ function openRajanStart(profile) {
     if (openRajanAddress(hash)) return;
     showHome();
     if (hash) openSharedLink(hash);
-    else startRajanTour();
+    // A shared video opens before the tour, which then waits for the next visit.
+    else openRajanSharedVideo().then(opened => { if (!opened) startRajanTour(); });
 }
 window.addEventListener('hashchange', () => {
     if (!auth.currentUser?.emailVerified || !document.querySelector('.home-page')) return;
@@ -437,6 +438,7 @@ async function forgetRajanDevice(uid) {
 }
 async function signOutRajanHere() {
     clearRajanDrafts();
+    void forgetRajanSharedVideo();
     stopRajanPostsListener();
     await auth.signOut();
     await clearRajanStart();

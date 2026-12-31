@@ -556,6 +556,7 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .leave-list li { margin-bottom: 6px; }
 
 /* Reports and blocks */
+.shared-note { padding: 12px 14px; border-radius: var(--card); background: var(--fill); text-align: center; }
 .login-legal { text-align: center; }
 .login-legal a { display: inline-block; padding: 10px; color: white; }
 .report-words { min-width: 0; overflow-wrap: anywhere; }
