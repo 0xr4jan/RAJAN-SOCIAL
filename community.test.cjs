@@ -29,6 +29,7 @@ const wait = async (pred, timeout = 5000) => {
   }
 };
 const clients = [];
+const photo = 'data:image/jpeg;base64,/9j/2Q==';
 const setup = async (handle) => {
   const app = f.initializeApp(
     { apiKey: 'demo-key', authDomain: projectId + '.firebaseapp.com', projectId },
@@ -97,7 +98,19 @@ const setup = async (handle) => {
     media.push(['pause', this]);
   };
   w.HTMLMediaElement.prototype.load = () => {};
+  // jsdom decodes no images, so the photo picker and canvas are simulated.
+  class FakeImage {
+    width = 640;
+    height = 480;
+    set src(_) {
+      setTimeout(() => this.onload(), 0);
+    }
+  }
+  w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {}, drawImage() {} });
+  w.HTMLCanvasElement.prototype.toDataURL = () => photo;
   const ctx = {
+    Image: FakeImage,
+    URL: Object.assign(class extends URL {}, { createObjectURL: () => 'blob:test', revokeObjectURL() {} }),
     document: d,
     window: w,
     localStorage: w.localStorage,
@@ -116,7 +129,7 @@ const setup = async (handle) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -150,17 +163,14 @@ async function run() {
   const a = await setup('alpha'),
     b = await setup('bravo');
   const stamp = () => f.firestore.FieldValue.serverTimestamp();
-  const photo = 'data:image/jpeg;base64,/9j/2Q==';
-  const post = await a.db
-    .collection('posts')
-    .add({
-      userId: a.uid,
-      username: 'alpha',
-      displayName: 'alpha test',
-      caption: 'Demo photo',
-      mediaData: photo,
-      createdAt: stamp(),
-    });
+  Object.defineProperty(a.el('#media'), 'files', {
+    configurable: true,
+    value: [new a.w.File(['photo'], 'photo.png', { type: 'image/png' })],
+  });
+  a.el('#caption').value = 'Demo photo';
+  await a.api.uploadPost();
+  check(a.el('#postUploadStatus').textContent === 'Post successfully saved!', 'app upload form saves a photo post');
+  const post = (await a.db.collection('posts').where('userId', '==', a.uid).get()).docs[0].ref;
   await wait(() => a.el('#feed article') && b.el('#feed article'));
   check(
     !!a.find('DELETE POST') && !b.find('DELETE POST') && b.el('.post-caption').textContent === 'Demo photo',
@@ -390,8 +400,11 @@ async function run() {
   for (let i = 1; i <= 14; i++)
     batch.set(a.db.collection('posts').doc('photo' + i), {
       userId: a.uid,
+      displayName: 'alpha test',
+      username: 'alpha',
       caption: 'Photo ' + i,
       mediaData: photo,
+      mediaType: 'image/jpeg',
       createdAt: stamp(),
     });
   await batch.commit();
