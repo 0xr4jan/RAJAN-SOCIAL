@@ -11,7 +11,7 @@ require('firebase/compat/auth');
 require('firebase/compat/firestore');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/app.js');
+  js = read('js/app.js') + read('js/settings.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -132,7 +132,7 @@ const setup = async (handle) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -567,6 +567,61 @@ async function run() {
   a.api.showMessages();
   await wait(() => a.el('#chatList').textContent.includes('carol'));
   check(a.el('#requestsButton').textContent === 'Requests', 'an accepted request moves to messages');
+  // Settings and activity.
+  await b.api.showProfile();
+  check(b.find('Settings').getAttribute('onclick') === 'showSettings()', 'the three-line button opens settings');
+  await b.api.showSettings();
+  const row = (label) => [...b.d.querySelectorAll('.set-row')].find((node) => node.querySelector('.set-text').firstChild.data === label);
+  const saved = async () => (await b.db.collection('users').doc(b.uid).get()).data().settings;
+  const flip = async (on) => {
+    const input = b.el('dialog[open] [role=switch]');
+    input.checked = on;
+    await input.onchange();
+  };
+  const closeAll = () => b.d.querySelectorAll('dialog[open]').forEach((node) => node.close());
+  b.el('#settingsSearch').value = 'reminder';
+  b.el('#settingsSearch').oninput({ target: b.el('#settingsSearch') });
+  check(b.d.querySelectorAll('.set-row:not([hidden])').length === 1 && !row('Time management').hidden, 'settings search finds a row by keyword');
+  for (const label of ['Account', 'Saved', 'Your activity', 'Notifications', 'Time management', 'Account privacy', 'Hidden Words',
+    'Follow and invite friends', 'Muted', 'Like and share counts', 'Accessibility', 'Data usage and media quality', 'Help', 'About']) {
+    await row(label).onclick();
+    if (!b.el('dialog[open]')) check(false, label + ' opens a panel');
+    closeAll();
+  }
+  await row('Notifications').onclick();
+  await flip(false);
+  closeAll();
+  await row('Like and share counts').onclick();
+  await flip(true);
+  closeAll();
+  await row('Hidden Words').onclick();
+  b.el('dialog[open] textarea').value = 'Newer 30, NEWER 29, newer 30';
+  await b.find('Save', b.el('dialog[open]')).onclick();
+  check(
+    JSON.stringify(await saved()) === JSON.stringify({ hiddenWords: ['newer 30', 'newer 29'], hideCounts: true, notifyOff: ['liked'] }) &&
+      row('Hidden Words').querySelector('.set-value').textContent === '2' &&
+      b.d.documentElement.classList.contains('hide-counts'),
+    'choices are saved to the private profile and shown in the list',
+  );
+  b.api.countRajanTime(125);
+  check(b.w.localStorage.getItem('rajan_time:' + b.uid).includes('125'), 'time spent is counted on the device');
+  await row('Tags and mentions').onclick();
+  check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tags row opens the tagged reels');
+  await b.api.showSettings();
+  await row('Message requests').onclick();
+  check(b.el('#chatListTitle').textContent === 'Requests', 'message requests row opens the requests');
+  const visible = () => b.d.querySelectorAll('#feed article:not([hidden])').length;
+  b.api.showHome();
+  await wait(() => b.d.querySelectorAll('#feed article').length === 30);
+  check(visible() === 28, 'hidden words hide matching photos');
+  await b.find('More options').onclick();
+  await b.find('Mute').onclick();
+  check(visible() === 0 && a.uid in (await saved()).muted, 'muting a member hides their photos at once');
+  await b.api.showSettings();
+  await row('Muted').onclick();
+  await b.find('Unmute').onclick();
+  check(!Object.keys((await saved()).muted).length && b.el('dialog[open]').textContent.includes('No muted accounts'), 'unmute from settings');
+  closeAll();
   check(
     clients.every((c) => !c.errors.length),
     'no application errors',

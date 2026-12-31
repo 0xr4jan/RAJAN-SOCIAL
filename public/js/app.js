@@ -476,7 +476,7 @@ function addRajanActivity(card, kind, contentId, data) {
                     await loadComments();
                 }));
             }
-            comments.appendChild(line);
+            comments.appendChild(markRajanContent(line, entry.userId, entry.text));
         });
     };
     const toggle = rajanSocialButton('', async button => {
@@ -606,7 +606,7 @@ function rajanPostCard(doc) {
     post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
     addRajanActivity(post, "posts", doc.id, data);
     if (data.caption) post.append(description);
-    return post;
+    return markRajanContent(post, data.userId, data.caption);
 }
 
 function loadRajanPosts() {
@@ -1037,7 +1037,7 @@ function rajanReelCard(doc) {
     addRajanActivity(card, "reels", doc.id, d);
     card.append(caption, details);
     watchVideo(video);
-    return card;
+    return markRajanContent(card, d.userId, [d.caption, d.hashtags].join(" "));
 }
 
 function loadRajanReels() {
@@ -1204,7 +1204,7 @@ async function showProfile() {
       <header class="top-bar">
         <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()">${rajanEscapeProfileText(username || user)}${rajanIcon('down')}</button></h1>
-        <button type="button" aria-label="Menu" onclick="rajanProfileMenu()">${rajanIcon('menu')}</button>
+        <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('menu')}</button>
       </header>
 
       <main class="instagram-profile">
@@ -2100,6 +2100,7 @@ async function publicCard(uid) {
     addRajanFollow(d,uid);
     if(uid!==auth.currentUser.uid) d.append(rajanSocialButton('Message',()=>{document.querySelectorAll('dialog').forEach(x=>x.close());return openChatWithUser(uid,name)}));
     d.append(rajanSocialButton('Followers',()=>peopleList(uid,'followingId')),rajanSocialButton('Following',()=>peopleList(uid,'followerId')),rajanSocialButton('Reposts',()=>repostsPanel(uid,name)));
+    if(uid!==auth.currentUser.uid) d.append(rajanSocialButton(rajanIsMuted(uid)?'Unmute':'Mute',async button=>{await toggleRajanMute(uid,name);button.textContent=rajanIsMuted(uid)?'Unmute':'Mute'}));
     d.append(element('h3','Photos'));
     const grid=element('div',null,'rs-grid');
     d.append(grid);
@@ -2151,7 +2152,7 @@ async function activityInbox(){
     try{
         const events=[];
         const add=(actor,label,data)=>{
-            if(actor!==uid) events.push({actor,label,time:data.createdAt?.toMillis()||0});
+            if(actor!==uid&&rajanNotifies(label)) events.push({actor,label,time:data.createdAt?.toMillis()||0});
         };
         const follows=await db.collection('follows').where('followingId','==',uid).limit(30).get();
         follows.forEach(f=>add(f.data().followerId,'followed you',f.data()));
@@ -2210,7 +2211,7 @@ async function renderRajanStories(){
             const data=doc.data();
             const item=rajanStoryItem(doc);
             item.append(element('small','@'+data.username));
-            list.append(item);
+            list.append(markRajanContent(item,doc.id));
         }
     }catch(err){list.append(element('small','Stories unavailable. Refresh to try again.'))}
 }
@@ -2255,7 +2256,7 @@ function watchVideo(video){
             }
             if(cinemaActive!==v)cinemaActive?.pause();
             cinemaActive=v;
-            if(matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
+            if(rajanSettings().dataSaver||matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
             if(v.getAttribute('src'))v.play().catch(()=>{});
             else {const b=v.closest('article').querySelector('.load-reel');if(b&&!b.disabled&&b.textContent==='LOAD VIDEO')b.click()}
         }
@@ -2349,6 +2350,7 @@ async function loadRajanMe(fresh) {
     const entry = rajanMe;
     await entry.ready;
     paintRajanMe();
+    applyRajanSettings();
     shareRajanAvatar(uid, entry.data);
     return entry.data;
 }
@@ -2461,7 +2463,9 @@ function rajanCardHead(kind, doc, subtitle, remove) {
         const options = element('div', null, 'menu-list');
         const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
         option('View profile', () => publicCard(data.userId));
-        if (data.userId === auth.currentUser?.uid) {
+        if (data.userId !== auth.currentUser?.uid) {
+            option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
+        } else {
             option(kind === 'posts' ? 'Delete post' : 'Delete reel', () => remove(doc.id, more));
             options.lastChild.classList.add('danger');
         }
@@ -2522,7 +2526,10 @@ async function loadRajanExplore() {
         if (!grid.isConnected) return;
         const items = lists.flat().sort((a, b) =>
             rajanTimeValue(b.doc.data().createdAt) - rajanTimeValue(a.doc.data().createdAt));
-        grid.replaceChildren(...items.map(({kind, doc}) => rajanMediaTile(kind, doc)).filter(Boolean));
+        grid.replaceChildren(...items.map(({kind, doc}) => {
+            const tile = rajanMediaTile(kind, doc);
+            return tile && markRajanContent(tile, doc.data().userId, [doc.data().caption, doc.data().hashtags].join(' '));
+        }).filter(Boolean));
         if (!grid.children.length) grid.append(element('p', 'No posts yet.', 'empty'));
     } catch (error) {
         grid.replaceChildren(element('p', 'Explore load nahi hua: ' + error.message, 'empty'));
@@ -2847,7 +2854,7 @@ async function renderRajanNotes() {
         const bubble = element('span', null, 'bubble filled');
         bubble.append(element('span', data.text));
         item.append(bubble, rajanAvatar(data.username, doc.id), element('span', data.username));
-        list.append(item);
+        list.append(markRajanContent(item, doc.id, data.text));
     }
     for (const doc of stories) {
         if (doc.id === uid || others.some(note => note.id === doc.id)) continue;
@@ -2855,7 +2862,7 @@ async function renderRajanNotes() {
         item.className = 'note';
         item.prepend(element('span', doc.data().photo ? 'New story' : 'New reel', 'bubble'));
         item.append(element('span', doc.data().username));
-        list.append(item);
+        list.append(markRajanContent(item, doc.id));
     }
 }
 
