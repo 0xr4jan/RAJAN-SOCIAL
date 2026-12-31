@@ -157,9 +157,39 @@ service cloud.firestore {
         && ownPostUsername(data.username);
     }
 
+    // How much each member has shared, so that one account cannot use up everyone's daily quota.
+    // The numbers match RAJAN_LIMITS in public/js/essentials.js. A full count starts again after 24 hours.
+    function validCount(kind, max) {
+      let before = resource == null ? null : resource.data.get(kind, null);
+      let after = request.resource.data.get(kind, null);
+      return after == before
+        || (after.keys().hasOnly(['start', 'count', 'last'])
+          && after.last is string && after.last.size() <= 400
+          && ((before != null && after.start == before.start
+              && after.count == before.count + 1 && after.count <= max)
+            || (after.count == 1 && after.start == request.time
+              && (before == null || before.start < request.time - duration.value(24, 'h')))));
+    }
+
+    match /limits/{uid} {
+      allow get: if ownUser(uid);
+      allow create, update: if verified() && ownUser(uid)
+        && request.resource.data.keys().hasOnly(['posts', 'reels', 'comments'])
+        && validCount('posts', 30) && validCount('reels', 30) && validCount('comments', 300);
+      allow list, delete: if false;
+    }
+
+    // The same commit must count exactly this document, so one count never covers two.
+    function counted(kind, path) {
+      let mine = /databases/$(database)/documents/limits/$(request.auth.uid);
+      return getAfter(mine).data[kind].last == path
+        && (!exists(mine) || get(mine).data.get(kind, {}).get('last', '') != path);
+    }
+
     match /posts/{postId} {
       allow read: if signedIn();
-      allow create: if verified() && validNewPost(request.resource.data);
+      allow create: if verified() && validNewPost(request.resource.data)
+        && counted('posts', 'posts/' + postId);
       // Only the caption may change, so an edit cannot bypass the create checks.
       allow update: if verified()
         && resource.data.userId == request.auth.uid
@@ -172,7 +202,8 @@ service cloud.firestore {
     match /reels/{reelId} {
       allow read: if signedIn();
 
-      allow create: if signedIn()
+      allow create: if verified()
+        && counted('reels', 'reels/' + reelId)
         && request.resource.data.keys().hasOnly([
           'userId', 'displayName', 'username', 'videoUrl', 'storagePath',
           'caption', 'hashtags', 'taggedPeople', 'location',
@@ -188,8 +219,7 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() <= 80
-        && request.resource.data.username is string
-        && request.resource.data.username.size() <= 30
+        && ownPostUsername(request.resource.data.username)
         && request.resource.data.videoUrl is string
         && request.resource.data.videoUrl.size() <= 2000
         && (
@@ -362,7 +392,8 @@ service cloud.firestore {
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 500
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        && counted('comments', kind + '/' + contentId + '/comments/' + commentId);
       allow delete: if verified() && (kind == 'posts' || kind == 'reels')
         && (resource.data.userId == request.auth.uid
           || (visibleContent(kind, contentId)

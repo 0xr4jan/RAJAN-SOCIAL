@@ -19,7 +19,7 @@ for (const [name, selected, link, status, expected] of [
         document:{getElementById:id=>id.endsWith('Btn')?button:{files:[selected],value:id.endsWith('Url')?link:''}},
         db:{collection:()=>({doc:()=>({id:"reel",get:async()=>({exists:false}),set:async data=>writes.push(data)})})},
         firebase:{firestore:{FieldValue:{serverTimestamp:()=>1}}},
-        alert:m=>alerts.push(m),console:{error(){}},
+        addRajanCounted:(kind,ref,data)=>ref.set(data),alert:m=>alerts.push(m),console:{error(){}},
         fetch:async(url,opt)=>{
             calls.push([url,opt.headers.Authorization,JSON.parse(opt.body)]);
             return {ok:status!==401,status,json:async()=>({

@@ -1,0 +1,266 @@
+// Things every screen relies on: limits per member, cheap totals, drafts, screen addresses,
+// the phone's Back button, logged-in devices and the first tour.
+// Loaded before app.js, so nothing here may use app.js until a function is called.
+
+// ================= LIMITS PER MEMBER =================
+// firestore.rules enforces the same numbers. One member cannot use up the free daily quota of everyone.
+
+const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300};
+
+async function addRajanCounted(kind, ref, data) {
+    const mine = db.collection('limits').doc(rajanSocialUser().uid);
+    let used;
+    try { used = (await mine.get({source: 'server'})).data()?.[kind]; }
+    catch (error) {
+        // Rules from before v32 have no limits and refuse this read.
+        if (error.code !== 'permission-denied') throw error;
+        return ref.set(data);
+    }
+    const {serverTimestamp, increment} = firebase.firestore.FieldValue;
+    const full = used?.count >= RAJAN_LIMITS[kind];
+    const batch = db.batch();
+    batch.set(ref, data);
+    // Only the server's clock decides whether a full count may start again.
+    batch.set(mine, {[kind]: used && !full
+        ? {count: increment(1), last: ref.path}
+        : {start: serverTimestamp(), count: 1, last: ref.path}}, {merge: true});
+    try { await batch.commit(); }
+    catch (error) {
+        if (full && error.code === 'permission-denied') throw new Error('24 ghante ki limit (' + RAJAN_LIMITS[kind] + ') poori ho gayi. Baad mein try karein.');
+        throw error;
+    }
+}
+
+// ================= TOTALS =================
+// Firestore counts on the server for the price of one read. Reading the entries costs one read each.
+// Totals stop at 101 because the rules allow no longer list. where is [[field, value], ...].
+
+async function rajanCount(parent, name, where = []) {
+    try {
+        const response = await fetch('https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId +
+            '/databases/(default)/documents' + (parent && '/' + parent) + ':runAggregationQuery', {
+            method: 'POST', signal: AbortSignal.timeout(10000),
+            headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken(), 'Content-Type': 'application/json'},
+            body: JSON.stringify({structuredAggregationQuery: {
+                aggregations: [{alias: 'n', count: {}}],
+                structuredQuery: {
+                    from: [{collectionId: name}],
+                    limit: 101,
+                    ...(where.length && {where: {compositeFilter: {op: 'AND', filters: where.map(([fieldPath, stringValue]) =>
+                        ({fieldFilter: {field: {fieldPath}, op: 'EQUAL', value: {stringValue}}}))}}})
+                }
+            }})
+        });
+        const total = Number.parseInt((await response.json())[0].result.aggregateFields.n.integerValue, 10);
+        if (total >= 0) return total;
+        throw new Error('No total');
+    } catch (error) {
+        console.warn('Total:', error);
+        let query = (parent ? db.doc(parent) : db).collection(name);
+        for (const [field, value] of where) query = query.where(field, '==', value);
+        return (await query.limit(101).get()).size;
+    }
+}
+
+// ================= DRAFTS =================
+// Unsent text stays on this device and is removed on log out.
+
+function rajanDraftKey(name) { return 'rajan_draft:' + auth.currentUser?.uid + ':' + name; }
+function keepRajanDraft(name, text) {
+    try {
+        if (text.trim()) localStorage.setItem(rajanDraftKey(name), text);
+        else localStorage.removeItem(rajanDraftKey(name));
+    } catch { /* Storage is full or blocked; writing still works. */ }
+}
+function restoreRajanDraft(name, input) {
+    if (!input.value) input.value = localStorage.getItem(rajanDraftKey(name)) || '';
+}
+function clearRajanDrafts() {
+    Object.keys(localStorage).filter(key => key.startsWith('rajan_draft:')).forEach(key => localStorage.removeItem(key));
+}
+document.addEventListener('input', ({target}) => {
+    if (!auth.currentUser) return;
+    if (target.id === 'caption') keepRajanDraft('photo', target.value);
+    else if (target.id === 'chatText' && rajanActiveChatId) keepRajanDraft('chat:' + rajanActiveChatId, target.value);
+    else if (target.closest('#reelSheet') && target.type !== 'file') saveRajanReelDraft();
+});
+
+// ================= SCREEN ADDRESSES AND BACK =================
+
+const rajanScreens = () => ({shorts: showReels, search: showSearch, chats: showMessages, you: showProfile, settings: showSettings});
+
+// Every screen names itself, so a reload or a link opens it again. up is where Back leads.
+let rajanBackWatcher = null;
+function rajanAt(name, up) {
+    window.history.replaceState(null, '', window.location.pathname + (name && '#' + name));
+    rajanBackWatcher?.destroy();
+    rajanBackWatcher = null;
+    // Chrome on Android sends its Back button here. Open panels close first, by themselves.
+    // Without this support, Back leaves the app as before.
+    if (!up || !window.CloseWatcher || !matchMedia('(pointer: coarse)').matches) return;
+    rajanBackWatcher = new window.CloseWatcher();
+    rajanBackWatcher.onclose = () => { rajanBackWatcher = null; up(); };
+}
+
+function openRajanAddress(hash) {
+    const screens = rajanScreens(), name = hash.slice(1);
+    if (!Object.hasOwn(screens, name)) return false;
+    screens[name]();
+    return true;
+}
+
+// The first screen after login: the one in the address, or Home.
+function openRajanStart() {
+    const hash = window.location.hash;
+    if (openRajanAddress(hash)) return;
+    showHome();
+    if (hash) openSharedLink(hash);
+    else startRajanTour();
+}
+window.addEventListener('hashchange', () => {
+    if (!auth.currentUser?.emailVerified || !document.querySelector('.home-page')) return;
+    if (!openRajanAddress(window.location.hash)) openSharedLink(window.location.hash);
+});
+
+// Names the icon buttons for people who use a mouse.
+document.addEventListener('pointerover', ({target}) => {
+    const button = target.closest?.('button[aria-label]');
+    if (button) button.title = button.getAttribute('aria-label');
+});
+
+// ================= LOGGED-IN DEVICES =================
+// Kept in the private profile. A device that was logged out here signs itself out when it next opens
+// Social. Only a new password ends a login that a changed app might keep using.
+
+function rajanDeviceId() {
+    let id = localStorage.getItem('rajan_device');
+    if (!/^d[0-9a-f]{16}$/.test(id || '')) {
+        id = 'd' + Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('');
+        localStorage.setItem('rajan_device', id);
+    }
+    return id;
+}
+function rajanDeviceName() {
+    const ua = navigator.userAgent;
+    const match = list => list.find(([pattern]) => pattern.test(ua))?.[1];
+    const system = match([[/Android/, 'Android'], [/iPhone/, 'iPhone'], [/iPad/, 'iPad'], [/Windows/, 'Windows'], [/CrOS/, 'Chromebook'], [/Mac OS/, 'Mac'], [/Linux/, 'Linux']]);
+    const browser = window.SocialAndroid ? 'Social app'
+        : match([[/SamsungBrowser/, 'Samsung Internet'], [/Edg/, 'Edge'], [/OPR/, 'Opera'], [/Firefox|FxiOS/, 'Firefox'], [/Chrome|CriOS/, 'Chrome'], [/Safari/, 'Safari']]) || 'Browser';
+    return browser + (system ? ' on ' + system : '');
+}
+
+// Records this device. Returns true when it was logged out from another one and is now signed out.
+// Any failure lets the member in: this must never stand between them and their account.
+let rajanDeviceChecked = 0;
+async function checkRajanDevice(user, devices = {}) {
+    try {
+        rajanDeviceChecked = Date.now();
+        const id = rajanDeviceId(), mine = devices[id], ref = db.collection('users').doc(user.uid);
+        // A login made after the request is a new one and stays.
+        if (mine?.out && rajanTimeValue(mine.out) > Date.parse((await user.getIdTokenResult()).authTime)) {
+            await forgetRajanDevice(user.uid);
+            await signOutRajanHere();
+            alert('Aapke doosre device se yahan logout kiya gaya hai. Dobara Login karein.');
+            window.location.reload();
+            return true;
+        }
+        const {serverTimestamp, delete: remove} = firebase.firestore.FieldValue;
+        const change = {['devices.' + id]: {name: rajanDeviceName(), seen: serverTimestamp()}};
+        // Keep the list short: forget the ones that have not been used for the longest time.
+        Object.entries(devices).filter(([key, device]) => key !== id && !device.out)
+            .sort((a, b) => rajanTimeValue(b[1].seen) - rajanTimeValue(a[1].seen)).slice(14)
+            .forEach(([key]) => { change['devices.' + key] = remove(); });
+        ref.update(change).catch(error => console.warn('Device list:', error));
+    } catch (error) { console.warn('Device check:', error); }
+    return false;
+}
+async function forgetRajanDevice(uid) {
+    // Offline writes wait for a connection, and log out must not wait with them.
+    await Promise.race([
+        db.collection('users').doc(uid).update({['devices.' + rajanDeviceId()]: firebase.firestore.FieldValue.delete()}).catch(() => {}),
+        new Promise(resolve => setTimeout(resolve, 2000))
+    ]);
+}
+async function signOutRajanHere() {
+    clearRajanDrafts();
+    await auth.signOut();
+    localStorage.removeItem('rajan_user');
+    localStorage.removeItem('rajan_username');
+    window.history.replaceState(null, '', window.location.pathname);
+}
+document.addEventListener('visibilitychange', async () => {
+    const user = auth.currentUser;
+    if (document.hidden || !user?.emailVerified || !rajanDeviceChecked || Date.now() - rajanDeviceChecked < 900000) return;
+    rajanDeviceChecked = Date.now();
+    try { await checkRajanDevice(user, (await loadRajanMe(true)).devices); }
+    catch (error) { console.warn('Device check:', error); }
+});
+
+async function devicesPanel() {
+    const user = rajanSocialUser();
+    const view = panel('Logged-in devices');
+    const list = element('div');
+    view.append(element('p', 'Devices where your account was opened since this list was added.', 'muted note-hint'), list,
+        element('p', 'A device you log out here closes your account the next time Social is opened on it. Lost a phone, or see one that is not yours? Change your password too: that ends the login on every device within an hour.', 'muted note-hint'),
+        rajanSocialButton('Change password', () => sendRajanPasswordLink()));
+    const draw = async () => {
+        const devices = Object.entries((await loadRajanMe(true)).devices || {})
+            .sort((a, b) => rajanTimeValue(b[1].seen) - rajanTimeValue(a[1].seen));
+        list.replaceChildren(...devices.map(([id, device]) => {
+            const here = id === rajanDeviceId();
+            const row = element('div', null, 'rs-row device-row');
+            const text = element('span', null, 'set-text');
+            const seen = rajanTimeValue(device.seen);
+            text.append(element('strong', String(device.name || 'Device').slice(0, 60)), element('small', here ? 'This device'
+                : device.out ? 'Will be logged out when it opens Social'
+                : 'Last opened ' + (seen ? new Date(seen).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : 'recently')));
+            row.append(text);
+            if (!here && !device.out) row.append(rajanSocialButton('Log out', async () => {
+                await db.collection('users').doc(user.uid).update({['devices.' + id + '.out']: firebase.firestore.FieldValue.serverTimestamp()});
+                await draw();
+            }));
+            return row;
+        }));
+        if (!devices.length) list.append(element('p', 'Could not load. Check your connection.', 'empty'));
+    };
+    await draw();
+}
+
+// ================= FIRST TOUR =================
+// A card above the navigation that points at one button at a time. The app stays usable behind it.
+
+const RAJAN_TOUR = [
+    ['Home', 'Welcome to Social!', 'Home shows photos and stories from members.'],
+    ['Shorts', 'Shorts', 'Watch short videos. Swipe up for the next one.'],
+    ['Create', 'Share something', 'Tap + to share a photo, a short or a story.'],
+    ['Chats', 'Chats', 'Private messages. People you do not follow wait under Requests.'],
+    ['You', 'You', 'Your profile and settings. Add a photo so friends can find you.']
+];
+function startRajanTour(again) {
+    const user = auth.currentUser, key = 'rajan_tour:' + user?.uid;
+    // Only for new accounts, once.
+    if (!again && (localStorage.getItem(key) || !(Date.now() - Date.parse(user?.metadata?.creationTime) < 3 * 86400000))) return;
+    const nav = document.querySelector('.bottom-nav');
+    if (!nav) return;
+    localStorage.setItem(key, '1');
+    document.querySelector('.tour')?.remove();
+    const card = element('aside', null, 'tour');
+    card.setAttribute('aria-label', 'Tour');
+    const spot = button => nav.querySelectorAll('button').forEach(node => node.classList.toggle('tour-spot', node === button));
+    const end = () => { spot(null); card.remove(); };
+    const show = step => {
+        if (step === RAJAN_TOUR.length) return end();
+        const [name, title, text] = RAJAN_TOUR[step];
+        spot([...nav.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') || node.textContent.trim()).endsWith(name)));
+        const body = element('div');
+        body.setAttribute('role', 'status');
+        body.append(element('strong', title), element('p', text));
+        const row = element('div', null, 'tour-row');
+        const next = rajanSocialButton(step === RAJAN_TOUR.length - 1 ? 'Done' : 'Next', () => show(step + 1));
+        next.className = 'primary';
+        row.append(element('small', step + 1 + ' of ' + RAJAN_TOUR.length, 'muted'), rajanSocialButton('Skip', end), next);
+        card.replaceChildren(body, row);
+    };
+    show(0);
+    document.body.append(card);
+}

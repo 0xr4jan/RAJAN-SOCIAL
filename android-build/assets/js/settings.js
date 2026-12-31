@@ -12,11 +12,12 @@ Object.assign(RAJAN_ICONS, {
     access: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="7" r=".8"/><path d="M7 10.3 12 11l5-.7M12 11v3.200L9.8 18.500M12 14.200l2.2 4.3"/>',
     signal: '<path d="M3 20.500v.01M7.5 20.500v-3M12 20.500V13M16.5 20.500v-12M21 20.500v-17"/>',
     help: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4.2"/><path d="m5 5 4 4M15 15l4 4M19 5l-4 4M9 15l-4 4"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18.500h2"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.200v.01"/>',
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v31';
+const RAJAN_VERSION = 'v32';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -171,11 +172,15 @@ function accountPanel() {
         view.close();
         await showProfile();
         openRajanProfileEditor('rajanEditDisplayName');
-    }), rajanSocialButton('Change password', async () => {
-        if (!confirm('Send a password reset link to ' + user.email + '?')) return;
-        await auth.sendPasswordResetEmail(user.email);
-        alert('Reset link sent. Check your inbox and spam folder.');
-    }));
+    }), rajanSocialButton('Logged-in devices', () => { view.close(); return devicesPanel(); }),
+        rajanSocialButton('Change password', sendRajanPasswordLink));
+}
+
+async function sendRajanPasswordLink() {
+    const {email} = auth.currentUser;
+    if (!confirm('Send a password reset link to ' + email + '?')) return;
+    await auth.sendPasswordResetEmail(email);
+    alert('Reset link sent. Check your inbox and spam folder.');
 }
 
 async function yourActivityPanel() {
@@ -184,10 +189,57 @@ async function yourActivityPanel() {
     const note = element('p', null, 'muted note-hint');
     const tabs = element('div', null, 'set-tabs');
     const grid = element('div', null, 'profile-grid');
+    // Tiles that can be picked and deleted together, with how to delete each one.
+    let removers = new Map();
+    const picked = new Set();
     const mine = kind => async () => {
         const snap = await db.collection(kind).where('userId', '==', uid).limit(48).get();
-        return kind === 'reposts' ? rajanRepostTiles(snap.docs) : snap.docs.map(doc => rajanMediaTile(kind, doc));
+        if (kind === 'reposts') return rajanRepostTiles(snap.docs);
+        const found = new Map();
+        const tiles = snap.docs.map(doc => {
+            const tile = rajanMediaTile(kind, doc);
+            if (tile) found.set(tile, () => kind === 'posts' ? doc.ref.delete() : removeRajanReel(rajanSocialUser(), doc.id));
+            return tile;
+        });
+        tiles.removers = found;
+        return tiles;
     };
+    let selecting = false;
+    const select = rajanSocialButton('Select', () => setSelecting(!selecting));
+    const remove = rajanSocialButton('Delete', async () => {
+        if (!confirm('Delete ' + picked.size + (picked.size === 1 ? ' item?' : ' items?') + ' This cannot be undone.')) return;
+        const tiles = [...picked];
+        const done = await Promise.allSettled(tiles.map(tile => removers.get(tile)()));
+        done.forEach((result, i) => { if (result.status === 'fulfilled') { removers.delete(tiles[i]); tiles[i].remove(); } });
+        const failed = done.filter(result => result.status === 'rejected').length;
+        setSelecting(false);
+        if (!grid.children.length) grid.append(element('p', 'Nothing here yet.', 'empty'));
+        if (failed) alert(failed + ' could not be deleted. Check your connection and try again.');
+    });
+    remove.classList.add('danger');
+    const paintPicked = () => {
+        for (const tile of removers.keys()) {
+            tile.classList.toggle('picked', picked.has(tile));
+            if (selecting) tile.setAttribute('aria-pressed', String(picked.has(tile)));
+            else tile.removeAttribute('aria-pressed');
+        }
+        select.hidden = !removers.size;
+        select.textContent = selecting ? 'Cancel' : 'Select';
+        remove.hidden = !picked.size;
+        remove.textContent = 'Delete ' + picked.size;
+    };
+    function setSelecting(on) { selecting = on; picked.clear(); paintPicked(); }
+    grid.addEventListener('click', event => {
+        const tile = event.target.closest('.profile-grid-item');
+        if (!selecting || !removers.has(tile)) return;
+        // Picking replaces opening while the member selects.
+        event.stopPropagation();
+        event.preventDefault();
+        if (!picked.delete(tile)) picked.add(tile);
+        paintPicked();
+    }, true);
+    const pickBar = element('div', null, 'pick-bar');
+    pickBar.append(select, remove);
     // Likes are stored under each post, so only the newest posts can be checked.
     const liked = async () => {
         const lists = await Promise.all(['posts', 'reels'].map(async kind => {
@@ -212,15 +264,19 @@ async function yourActivityPanel() {
             tabs.querySelectorAll('button').forEach(node => node.setAttribute('aria-pressed', String(node === tab)));
             note.textContent = hint;
             grid.replaceChildren(element('p', 'Loading...', 'empty'));
-            let tiles;
-            try { tiles = (await load()).filter(Boolean); }
+            removers = new Map();
+            setSelecting(false);
+            let tiles, found;
+            try { const loaded = await load(); found = loaded.removers; tiles = loaded.filter(Boolean); }
             catch { tiles = [element('p', 'Could not load. Tap ' + label + ' to try again.', 'empty')]; }
             if (current !== version) return;
+            removers = found || new Map();
+            paintPicked();
             grid.replaceChildren(...(tiles.length ? tiles : [element('p', 'Nothing here yet.', 'empty')]));
         };
         tabs.append(tab);
     }
-    view.append(tabs, note, grid);
+    view.append(tabs, note, pickBar, grid);
     await tabs.firstChild.onclick();
 }
 
@@ -348,6 +404,7 @@ function helpPanel() {
         item.append(element('summary', question), element('p', answer));
         view.append(item);
     }
+    view.append(rajanSocialButton('Show the tour', () => { view.close(); showHome(); startRajanTour(true); }));
 }
 
 function aboutPanel() {
@@ -361,6 +418,7 @@ async function showSettings() {
     stopRajanReelsListener();
     stopRajanChatListeners();
     if (!auth.currentUser) return;
+    rajanAt('settings', showProfile);
     document.body.className = 'home-page settings-page';
     document.body.innerHTML = `
       <header class="top-bar chat-top">
@@ -378,7 +436,8 @@ async function showSettings() {
     // [icon, label, action, value, extra search words, second line]
     const sections = [
         ['Your account', [
-            ['account', 'Account', accountPanel, null, 'email username joined', 'Password, security, personal details']
+            ['account', 'Account', accountPanel, null, 'email username joined', 'Password, security, personal details'],
+            ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
         ]],
         ['How you use Social', [
             ['bookmark', 'Saved', savedPanel],
