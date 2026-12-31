@@ -365,3 +365,13 @@ test('every file names the same version, or members would not be offered the upd
  const scripts=[...read('index.html').matchAll(/src="(js\/[^"]+)"/g)].map(match=>match[1]);
  for(const script of scripts)assert.ok(read('sw.js').includes('"./'+script+'"'),script+' is missing in sw.js');
 });
+
+test('a failed profile read does not start another save of the first screen',()=>{
+ const settings=fs.readFileSync(__dirname+'/public/js/settings.js','utf8'),at=settings.indexOf('function applyRajanSettings(');
+ const source=settings.slice(at,settings.indexOf('\n}',at)+2);
+ for(const [failed,saves] of [[true,0],[false,1]]){
+  const {document}=new JSDOM('').window;let saved=0;
+  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
+  assert.equal(saved,saves);
+ }
+});
