@@ -3,7 +3,7 @@
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RAJAN SOCIAL</title>
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#101010">
 <link rel="icon" href="icon-192.png">
@@ -15,10 +15,10 @@
 <h1>RAJAN SOCIAL</h1>
 <p>Connect With Everyone</p>
 
-<input id="displayName" type="text" placeholder="Your Display Name">
-<input id="newUsername" type="text" placeholder="Choose Username (e.g. rajan123)">
-<input id="username" type="email" placeholder="Email Address">
-<input id="password" type="password" placeholder="Password">
+<input id="displayName" type="text" placeholder="Display name (sign up only)" autocomplete="nickname">
+<input id="newUsername" type="text" placeholder="Username (sign up only)" autocapitalize="none">
+<input id="username" type="email" placeholder="Email Address" autocomplete="username" autocapitalize="none">
+<input id="password" type="password" placeholder="Password" autocomplete="current-password">
 
 <button onclick="signup()">CREATE ACCOUNT</button>
 <button onclick="login()">LOGIN</button>
@@ -28,7 +28,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="js/app.js?v=social-v11"></script>
+<script src="js/app.js?v=social-v12"></script>
 
 <script>
 if ("serviceWorker" in navigator) {

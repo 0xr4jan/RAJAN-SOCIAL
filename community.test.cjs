@@ -1,0 +1,405 @@
+// Offline app regression tests. Requires Node 20+, jsdom 26, firebase 10.14.1,
+// firebase-tools 14 and Java. Run from the repository root with:
+// firebase emulators:exec --project demo-rajan-social --only auth,firestore "node community.test.cjs"
+// The Firebase emulators handle auth, queries and writes. Network media, dialog,
+// fullscreen, viewport and playback behavior are simulated, not browser tested.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
+const { JSDOM } = require('jsdom');
+const f = require('firebase/compat/app');
+require('firebase/compat/auth');
+require('firebase/compat/firestore');
+const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
+const html = read('index.html'),
+  js = read('js/app.js');
+const projectId = 'demo-rajan-social';
+const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
+  dbHost = process.env.FIRESTORE_EMULATOR_HOST;
+for (const host of [authHost, dbHost]) assert.match(host || '', /^127\.0\.0\.1:\d+$/);
+const check = (ok, label) => {
+  console.log(ok ? 'PASS' : 'FAIL', label);
+  if (!ok) process.exitCode = 1;
+};
+const wait = async (pred, timeout = 5000) => {
+  const start = Date.now();
+  while (!(await pred())) {
+    if (Date.now() - start > timeout) throw Error('test timeout: ' + pred);
+    await new Promise((r) => setTimeout(r, 35));
+  }
+};
+const clients = [];
+const setup = async (handle) => {
+  const app = f.initializeApp(
+    { apiKey: 'demo-key', authDomain: projectId + '.firebaseapp.com', projectId },
+    handle,
+  );
+  const auth = app.auth(),
+    db = app.firestore();
+  auth.useEmulator('http://' + authHost, { disableWarnings: true });
+  db.useEmulator('127.0.0.1', Number(dbHost.split(':')[1]));
+  const firebase = {
+    apps: [app],
+    auth: Object.assign(() => auth, { Auth: { Persistence: { LOCAL: f.auth.Auth.Persistence.NONE } } }),
+    firestore: Object.assign(() => db, {
+      FieldValue: f.firestore.FieldValue,
+      Timestamp: f.firestore.Timestamp,
+    }),
+  };
+  const dom = new JSDOM(html, { url: 'https://example.test/RAJAN-SOCIAL/', pretendToBeVisual: true });
+  const w = dom.window,
+    d = w.document;
+  const el = (s) => d.querySelector(s),
+    find = (label, root = d) =>
+      Array.from(root.querySelectorAll('button')).find((b) => b.textContent.trim() === label);
+  const alerts = [],
+    media = [],
+    watchers = [],
+    errors = [];
+  const fakeFetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === 'get-view-url') {
+      const r = (await db.collection('reels').doc(body.reelId).get()).data();
+      return {
+        ok: true,
+        json: async () => ({
+          signedUrl:
+            new URL(url).origin + '/storage/v1/object/sign/rajan-reels/' + r.storagePath + '?token=mock',
+        }),
+      };
+    }
+    throw Error('no external network in test');
+  };
+  class IO {
+    constructor(fn) {
+      this.fn = fn;
+      watchers.push(this);
+    }
+    observe(target) {
+      this.target = target;
+    }
+    disconnect() {
+      this.target = null;
+    }
+  }
+  w.IntersectionObserver = IO;
+  w.HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  w.HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new w.Event('close'));
+  };
+  w.HTMLMediaElement.prototype.play = async function () {
+    media.push(['play', this]);
+  };
+  w.HTMLMediaElement.prototype.pause = function () {
+    media.push(['pause', this]);
+  };
+  w.HTMLMediaElement.prototype.load = () => {};
+  const ctx = {
+    document: d,
+    window: w,
+    localStorage: w.localStorage,
+    firebase,
+    alert: (s) => alerts.push(s),
+    confirm: () => true,
+    console: { error: (s, e) => errors.push([s, e?.code]), warn: () => {}, log: () => {} },
+    navigator: w.navigator,
+    location: w.location,
+    fetch: fakeFetch,
+    setTimeout: w.setTimeout.bind(w),
+    clearTimeout: w.clearTimeout.bind(w),
+    IntersectionObserver: IO,
+    matchMedia: () => ({ matches: false }),
+  };
+  const api = Function(
+    ...Object.keys(ctx),
+    js +
+      '\nreturn {signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword};',
+  )(...Object.values(ctx));
+  const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
+  clients.push(c);
+  const email = handle + '@example.test',
+    pw = randomUUID();
+  el('#displayName').value = handle + ' test';
+  el('#newUsername').value = handle.toUpperCase();
+  el('#username').value = email;
+  el('#password').value = pw;
+  await api.signup();
+  if (!alerts.at(-1)?.includes('Account ban gaya'))
+    throw Error('signup failed ' + JSON.stringify(errors) + ' ' + alerts.at(-1));
+  const codes = await (
+    await fetch('http://' + authHost + '/emulator/v1/projects/' + projectId + '/oobCodes')
+  ).json();
+  const item = codes.oobCodes.find((o) => o.email === email && o.requestType === 'VERIFY_EMAIL');
+  if (!item) throw Error('emulated verification not found');
+  await auth.applyActionCode(item.oobCode);
+  await api.login();
+  await wait(() => el('#feed'));
+  c.uid = auth.currentUser.uid;
+  check(
+    auth.currentUser.emailVerified &&
+      el('h2').textContent === 'Welcome ' + handle + ' test' &&
+      w.localStorage.getItem('rajan_username') === handle,
+    handle + ' signup, verify, email login, stored name and normalized handle',
+  );
+  return c;
+};
+async function run() {
+  const a = await setup('alpha'),
+    b = await setup('bravo');
+  const stamp = () => f.firestore.FieldValue.serverTimestamp();
+  const photo = 'data:image/jpeg;base64,/9j/2Q==';
+  const post = await a.db
+    .collection('posts')
+    .add({
+      userId: a.uid,
+      username: 'alpha',
+      displayName: 'alpha test',
+      caption: 'Demo photo',
+      mediaData: photo,
+      createdAt: stamp(),
+    });
+  await wait(() => a.el('#feed article') && b.el('#feed article'));
+  check(
+    !!a.find('DELETE POST') && !b.find('DELETE POST') && b.el('.post-caption').textContent === 'Demo photo',
+    'photo feed visible and deletion control owner-only',
+  );
+  await b.find('LIKE / UNLIKE').onclick();
+  check(!!b.find('UNLIKE · 1'), 'transactional photo like and total');
+  await b.find('COMMENTS').onclick();
+  b.el('.social-actions textarea').value = 'Test comment';
+  await b.find('SEND COMMENT').onclick();
+  check(b.el('.social-actions').textContent.includes('@bravo: Test comment'), 'comment publication and view');
+  b.api.showSearch();
+  b.el('#searchInput').value = ' ALPhA ';
+  await b.api.searchUsers();
+  await wait(() => b.find('FOLLOW'));
+  check(b.el('#searchResults').textContent.includes('@alpha'), 'username lookup with mixed case');
+  await b.find('FOLLOW').onclick();
+  check(!!b.find('UNFOLLOW'), 'follow from search');
+  await b.api.publicCard(a.uid);
+  check(
+    b.el('dialog h2').textContent === '@alpha' &&
+      !!b.el('.rs-grid img') &&
+      !b.el('dialog').textContent.includes('@example.test'),
+    'member profile shows author photo without private email',
+  );
+  b.el('dialog').close();
+  await a.api.activityInbox();
+  const alerts = a.el('dialog').textContent;
+  check(
+    ['followed you', 'liked your photo', 'commented on your photo'].every((label) => alerts.includes(label)),
+    'in-app follow, like, comment notifications',
+  );
+  a.el('dialog').close();
+  await a.api.peopleList(a.uid, 'followingId');
+  check(!!a.find('@bravo'), 'followers list');
+  a.el('dialog').close();
+  await b.api.peopleList(b.uid, 'followerId');
+  check(!!b.find('@alpha'), 'following list');
+  b.el('dialog').close();
+  await a.api.saveStory(photo, null);
+  b.api.showHome();
+  await wait(() => b.el('#storiesList small'));
+  check(b.el('#storiesList').textContent.includes('@alpha'), '24h story appears for a second verified user');
+  await b.el('#storiesList .story:nth-child(2)').onclick();
+  check(!!b.el('dialog img') && !b.find('Remove story'), 'photo story is viewable with owner-only removal');
+  b.el('dialog').close();
+  await a.api.showProfile();
+  await wait(() => a.el('#profileFollowersCount').textContent !== '—');
+  check(
+    a.el('#profileFollowersCount').textContent === '1' && a.el('#profileFollowingCount').textContent === '0',
+    'profile counts followers correctly',
+  );
+
+  check(
+    a.el('#profilePostCount').textContent === '1' && !!a.el('#profileGrid img'),
+    'own photo count and grid after opening profile',
+  );
+  await a.el('#profileGrid button').onclick();
+  check(
+    !!a.el('dialog img') && a.el('dialog').textContent.includes('Demo photo') && !!a.find('COMMENTS'),
+    'own photo opens with correct caption and social actions',
+  );
+  a.el('dialog').close();
+  await b.api.showProfile();
+  check(
+    b.el('#profilePostCount').textContent === '0' && !b.el('#profileGrid img'),
+    'own gallery excludes the other member’s photos',
+  );
+  a.api.showReels();
+  a.el('#rajanReelCaption').value = 'Reel demo';
+  a.api.saveRajanReelDraft();
+  a.api.showHome();
+  a.api.showReels();
+  check(a.el('#rajanReelCaption').value === 'Reel demo', 'reel draft preserved across navigation');
+  a.el('#rajanReelUrl').value = 'https://example.test/film.mp4';
+  a.el('#rajanReelStory').checked = true;
+  a.el('#rajanReelPollQuestion').value = 'Options?';
+  a.el('#rajanReelPollA').value = 'A';
+  a.el('#rajanReelPollB').value = 'B';
+  a.el('#rajanReelTags').value = '#demo';
+  a.el('#rajanReelAI').checked = true;
+  await a.api.uploadRajanReel();
+  await wait(() => a.el('#reelsList .reel-card'));
+  check(
+    a.alerts.at(-1).includes('Shared to your story') &&
+      a.el('.reel-poll').textContent.includes('A / B') &&
+      a.el('.reel-details').textContent.includes('AI-generated'),
+    'publish direct reel with poll, AI label, tags and story',
+  );
+  b.api.showHome();
+  await wait(() => b.el('#storiesList .story:nth-child(2) strong'));
+  await b.el('#storiesList .story:nth-child(2)').onclick();
+  check(
+    b.el('dialog video')?.src === 'https://example.test/film.mp4',
+    'replacement reel story loads for viewer',
+  );
+  b.el('dialog').close();
+  const reelDoc = (await a.db.collection('reels').get()).docs[0];
+  const privateReel = {
+    ...reelDoc.data(),
+    storagePath: a.uid + '/12345678-1234-1234-1234-123456789abc.mp4',
+    videoUrl: '',
+    createdAt: stamp(),
+  };
+  await a.db.collection('reels').add(privateReel);
+  b.api.showReels();
+  await wait(() => b.el('.load-reel'));
+  const v = b.el('.load-reel').parentNode.querySelector('video'),
+    obs = b.watchers.at(-1);
+  obs.fn([{ target: v, intersectionRatio: 0.95 }]);
+  await wait(() => b.el('.load-reel').textContent === 'REFRESH VIDEO');
+  check(
+    v.muted && b.media.some(([s, t]) => s === 'play' && t === v),
+    'private reel autoplay request uses mock signed playback URL',
+  );
+  obs.fn([{ target: v, intersectionRatio: 0.1 }]);
+  check(b.media.at(-1)[0] === 'pause', 'autoplay pauses on scroll');
+  b.api.openCinema();
+  const full = b.el('#reelsList').classList.contains('rs-cinema');
+  await b.find('Exit').onclick();
+  check(full && !b.el('#reelsList').classList.contains('rs-cinema'), 'fullscreen fallback enters and exits');
+  await b.find('LIKE / UNLIKE').onclick();
+  await b.find('COMMENTS').onclick();
+  b.el('.social-actions textarea').value = 'Nice demo';
+  await b.find('SEND COMMENT').onclick();
+  check(
+    !!b.find('UNLIKE · 1') && b.el('.social-actions').textContent.includes('@bravo: Nice demo'),
+    'like and comment on reel',
+  );
+  await a.api.showProfile();
+  await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
+  check(
+    !a.el('#profileGrid').textContent.includes('Your reels will appear here.') &&
+      a.el('#profileGrid').children.length === 2,
+    'own reels tab displays both reels',
+  );
+  const tiles = [...a.d.querySelectorAll('#profileGrid .profile-grid-item')];
+  const formats = new Set();
+  for (const tile of tiles) {
+    await tile.onclick();
+    const video = a.el('dialog video');
+    if (video) formats.add(new URL(video.src).hostname === 'example.test' ? 'direct' : 'private');
+    a.el('dialog').close();
+  }
+  check(
+    formats.has('direct') && formats.has('private'),
+    'preview both a direct and a mock-signed private reel in the profile',
+  );
+  await Promise.all(
+    ['reels', 'posts', 'reels', 'posts'].map((k) =>
+      a.api.switchRajanProfileTab(k, a.el('.profile-tabs button:nth-child(' + (k === 'posts' ? 1 : 2) + ')')),
+    ),
+  );
+  check(
+    a.d.querySelectorAll('#profileGrid img').length === 1 &&
+      a.d.querySelectorAll('#profileGrid button').length === 1,
+    'rapid switches keep only the selected tab',
+  );
+  await a.api.openChatWithUser(b.uid, 'bravo');
+  await wait(() => a.el('#chatText'));
+  const chatId = [a.uid, b.uid].sort().join('_');
+  a.el('#chatText').value = 'Hello test';
+  await a.api.sendChatMessage(chatId);
+  b.api.showMessages();
+  await wait(() => b.el('#chatList').textContent.includes('Hello test'));
+  check(b.el('#chatList').textContent.includes('NEW MESSAGE'), 'private message delivered and unread');
+  await b.api.showChat(chatId, 'alpha');
+  await wait(() => b.el('#chatMessages').textContent.includes('Hello test'));
+  b.el('#chatText').value = 'Reply';
+  await b.api.sendChatMessage(chatId);
+  await wait(() => a.el('#chatMessages').textContent.includes('Reply'));
+  check(a.el('#chatMessages').textContent.includes('Seen'), 'two-way live chat and read receipts');
+  a.api.showHome();
+  b.api.showHome();
+  await wait(() => a.el('#storiesList small'));
+  await a.el('#storiesList .story:nth-child(2)').onclick();
+  await a.find('Remove story').onclick();
+  await wait(() => !a.el('#storiesList small'));
+  await b.api.renderRajanStories();
+  check(!b.el('#storiesList small'), 'owner removes story for both users');
+  await b.find('COMMENTS').onclick();
+  await b.find('DELETE COMMENT').onclick();
+  await b.find('LIKE / UNLIKE').onclick();
+  check(
+    b.el('.social-actions').textContent.includes('No comments') && !!b.find('LIKE · 0'),
+    'comment deletion and unlike',
+  );
+  b.api.showSearch();
+  b.el('#searchInput').value = 'alpha';
+  await b.api.searchUsers();
+  await wait(() => b.find('UNFOLLOW'));
+  await b.find('UNFOLLOW').onclick();
+  check(!!b.find('FOLLOW'), 'unfollow');
+  await post.delete();
+  await wait(() => !a.el('#feed article'));
+  check(true, 'owner photo removal updates feed');
+  const batch = a.db.batch();
+  for (let i = 1; i <= 14; i++)
+    batch.set(a.db.collection('posts').doc('photo' + i), {
+      userId: a.uid,
+      caption: 'Photo ' + i,
+      mediaData: photo,
+      createdAt: stamp(),
+    });
+  await batch.commit();
+  await a.api.showProfile();
+  check(
+    a.el('#profilePostCount').textContent === '12+' &&
+      a.d.querySelectorAll('#profileGrid img').length === 12 &&
+      !!a.find('Show more'),
+    'bounded first page shows a lower bound on total',
+  );
+  await a.find('Show more').onclick();
+  check(
+    a.el('#profilePostCount').textContent === '14' &&
+      new Set([...a.d.querySelectorAll('#profileGrid img')].map((img) => img.alt)).size === 14 &&
+      !a.find('Show more'),
+    'last page updates total and has no duplicates',
+  );
+  await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
+  check(a.el('#profilePostCount').textContent === '14', 'reels never overwrite photo count');
+  check(
+    clients.every((c) => !c.errors.length),
+    'no application errors',
+  );
+}
+run()
+  .catch((e) => {
+    console.error('Error', e.stack?.slice(0, 950));
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    for (const c of clients) {
+      if (c.errors.length) console.log('Error', c.errors);
+      c.api.stopRajanPostsListener();
+      c.api.stopRajanChatListeners();
+      c.api.stopRajanReelsListener();
+      c.w.close();
+      await c.app.delete();
+    }
+    process.exit(process.exitCode || 0);
+  });

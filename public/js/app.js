@@ -999,6 +999,7 @@ function loadRajanReels() {
 }
 
 function showReels() {
+    stopRajanPostsListener();
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
     stopRajanReelsListener();
 
@@ -1108,6 +1109,7 @@ function rajanEscapeProfileText(value) {
 }
 
 async function showProfile() {
+    stopRajanPostsListener();
     if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
 
@@ -1152,7 +1154,7 @@ async function showProfile() {
           </div>
 
           <div class="profile-stats">
-            <div><strong id="profilePostCount">0</strong>Posts</div>
+            <div><strong id="profilePostCount">—</strong>Posts</div>
             <button onclick="peopleList(auth.currentUser.uid,'followingId')"><strong id="profileFollowersCount">—</strong>Followers</button>
             <button onclick="peopleList(auth.currentUser.uid,'followerId')"><strong id="profileFollowingCount">—</strong>Following</button>
           </div>
@@ -1187,14 +1189,12 @@ async function showProfile() {
         </div>
 
         <div class="profile-tabs">
-          <button class="active" onclick="switchRajanProfileTab('posts',this)">▦</button>
-          <button onclick="switchRajanProfileTab('reels',this)">▷</button>
-          <button onclick="switchRajanProfileTab('tagged',this)">♧</button>
+          <button class="active" aria-label="My posts" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">▦</button>
+          <button aria-label="My reels" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">▷</button>
+          <button aria-label="Tagged posts" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">♧</button>
         </div>
 
-        <div id="profileGrid" class="profile-grid">
-          <div class="profile-empty">Your posts will appear here.</div>
-        </div>
+        <div id="profileGrid" class="profile-grid" aria-live="polite"></div>
       </div>
 
       <div class="bottom-nav">
@@ -1206,8 +1206,8 @@ async function showProfile() {
       </div>
     `;
 
-    renderRajanProfileGrid();
     loadRajanFollowCounts();
+    await renderRajanProfileGrid("posts");
 }
 
 function openRajanProfileEditor() {
@@ -1321,55 +1321,125 @@ function shareRajanProfile() {
 }
 
 function switchRajanProfileTab(tab, button) {
-    document.querySelectorAll(".profile-tabs button").forEach(b => b.classList.remove("active"));
-    button.classList.add("active");
-
-    const grid = document.getElementById("profileGrid");
-    if (!grid) return;
-
-    if (tab === "posts") {
-        renderRajanProfileGrid();
-    } else {
-        grid.innerHTML = '<div class="profile-empty">' +
-          (tab === "reels" ? "Your reels will appear here." : "No tagged posts yet.") +
-          '</div>';
-    }
+    document.querySelectorAll(".profile-tabs button").forEach(b => {
+        b.classList.toggle("active", b === button);
+        b.setAttribute("aria-pressed", String(b === button));
+    });
+    return renderRajanProfileGrid(tab);
 }
 
-function renderRajanProfileGrid() {
+// Only request a signed URL when the owner actually opens a private reel.
+async function openProfileMedia(kind, doc) {
+    const user = rajanSocialUser();
+    const data = doc.data();
+    if (data.userId !== user.uid) return;
+    const view = panel(kind === "posts" ? "Photo" : "Reel");
+    if (kind === "posts") {
+        const image = element("img");
+        image.alt = data.caption || "My photo";
+        image.src = data.mediaData;
+        view.append(image);
+    } else {
+        const status = element("p", "Loading video…");
+        view.append(status);
+        try {
+            const src = data.storagePath
+                ? await rajanReelViewUrl(user, doc.id, data.storagePath)
+                : data.videoUrl;
+            if (!view.open || auth.currentUser?.uid !== user.uid) return;
+            const video = element("video");
+            video.controls = true;
+            video.playsInline = true;
+            video.muted = true;
+            video.src = src;
+            video.onerror = () => {
+                if (view.open) video.replaceWith(element("p", "Video unavailable. Reopen to retry."));
+            };
+            status.replaceWith(video);
+            video.play().catch(() => {});
+        } catch {
+            status.textContent = "Video unavailable. Reopen to retry.";
+        }
+    }
+    if (data.caption) view.append(element("p", data.caption));
+    addRajanActivity(view, kind, doc.id, data);
+}
+
+let profileGridVersion = 0;
+async function renderRajanProfileGrid(kind) {
     const grid = document.getElementById("profileGrid");
-    if (!grid) return;
-
-    const feed = document.getElementById("feed");
-    const posts = feed ? Array.from(feed.querySelectorAll(".post")) : [];
-
-    document.getElementById("profilePostCount").textContent = posts.length;
-    grid.innerHTML = "";
-
-    if (!posts.length) {
-        grid.innerHTML = '<div class="profile-empty">Your posts will appear here.</div>';
+    const count = document.getElementById("profilePostCount");
+    const uid = auth.currentUser?.uid;
+    if (!grid || !uid) return;
+    const version = ++profileGridVersion;
+    if (kind !== "posts" && kind !== "reels") {
+        grid.replaceChildren(element("div", "No tagged posts yet.", "profile-empty"));
         return;
     }
+    const photos = kind === "posts";
+    const pageSize = 12;
+    const more = rajanSocialButton("Show more", loadPage);
+    more.className = "profile-more";
+    grid.replaceChildren(more);
+    let cursor;
+    let total = 0;
 
-    posts.forEach(post => {
-        const media = post.querySelector("img, video");
-        const item = document.createElement("div");
-        item.className = "profile-grid-item";
-
-        if (media) {
-            const copy = media.cloneNode(true);
-            if (copy.tagName === "VIDEO") {
-                copy.controls = false;
-                copy.muted = true;
+    async function loadPage() {
+        more.disabled = true;
+        more.textContent = "Loading…";
+        try {
+            let query = db.collection(kind).where("userId", "==", uid).limit(pageSize + 1);
+            if (cursor) query = query.startAfter(cursor);
+            const snap = await query.get();
+            if (!grid.isConnected || auth.currentUser?.uid !== uid) return;
+            const page = snap.docs.slice(0, pageSize);
+            total += page.length;
+            const hasMore = snap.size > pageSize;
+            if (photos && (version === profileGridVersion || count.textContent === "—")) {
+                count.textContent = String(total) + (hasMore ? "+" : "");
             }
-            item.appendChild(copy);
-        } else {
-            item.textContent = "Post";
+            if (version !== profileGridVersion) return;
+            for (const doc of page) {
+                const data = doc.data();
+                if (data.userId !== uid) continue;
+                if (photos) {
+                    if (typeof data.mediaData !== "string" ||
+                        !data.mediaData.startsWith("data:image/jpeg;base64,") ||
+                        data.mediaData.length > 710 * 1024) continue;
+                } else if (data.storagePath != null) {
+                    if (!validRajanStoragePath(data.storagePath, uid)) continue;
+                } else {
+                    try {
+                        const link = new URL(data.videoUrl);
+                        if (link.protocol !== "https:" || link.username || link.password) continue;
+                    } catch { continue; }
+                }
+                const tile = rajanSocialButton("", () => openProfileMedia(kind, doc));
+                tile.className = "profile-grid-item";
+                if (photos) {
+                    const image = element("img");
+                    image.loading = "lazy";
+                    image.alt = data.caption || "My photo";
+                    image.src = data.mediaData;
+                    tile.append(image);
+                } else {
+                    tile.append(element("span", "▶"), element("small", data.caption || "Play reel"));
+                }
+                grid.insertBefore(tile, more);
+            }
+            cursor = page.at(-1);
+            if (hasMore) more.textContent = "Show more";
+            else more.remove();
+            if (!grid.children.length) {
+                grid.append(element("div", photos ? "No photos yet." : "No reels yet.", "profile-empty"));
+            }
+        } catch {
+            more.textContent = "Could not load " + kind + ". Retry";
+        } finally {
+            more.disabled = false;
         }
-
-        item.onclick = () => alert("Post preview");
-        grid.appendChild(item);
-    });
+    }
+    await loadPage();
 }
 
 const firebaseConfig = {
@@ -1458,6 +1528,7 @@ initializeRajanAuth();
 // ================= SEARCH USERS =================
 
 function showSearch() {
+    stopRajanPostsListener();
     if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     if (typeof stopRajanChatListeners === 'function') stopRajanChatListeners();
     document.body.className = "home-page";
@@ -1594,6 +1665,7 @@ async function openChatWithUser(otherUid, otherUsername) {
 }
 
 function showMessages() {
+    stopRajanPostsListener();
     if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     const current = auth.currentUser;
 
