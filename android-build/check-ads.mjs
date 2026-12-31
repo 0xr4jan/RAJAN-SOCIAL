@@ -25,6 +25,13 @@ const run = expression => new Promise((done, fail) => {
     socket.addEventListener('message', answer);
     socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
 });
+// The emulator's network sometimes loses one of Firebase's files, and then the page does not start.
+for (let i = 1; !(await run(`(() => { try { return !!(auth && db && RAJAN_ICONS) } catch { return false } })()`)); i++) {
+    if (i > 5) throw new Error('The page did not start');
+    console.log('     loading the page again');
+    await run('location.reload()');
+    await sleep(15000);
+}
 const picture = name => writeFileSync(name + '.png', adb('exec-out', 'screencap', '-p'));
 // The spaces that show now, with the views inside them. The screen reader's list, which other tools
 // read, leaves out everything that lies on top of a web page.
