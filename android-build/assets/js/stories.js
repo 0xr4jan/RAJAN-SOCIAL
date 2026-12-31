@@ -202,7 +202,8 @@ function playRajanStories(stories, ids, highlight) {
         };
         const zones = element('div', null, 'story-zones');
         zones.append(zone('Previous story', -1), zone('Next story', 1));
-        frame.append(zones, progress, head);
+        frame.append(zones);
+        view.replaceChildren(head, frame, progress);
 
         if (data.photo) {
             const back = element('img', null, 'story-back');
@@ -225,7 +226,7 @@ function playRajanStories(stories, ids, highlight) {
         } else showReel(mine, frame, bar, head, text);
 
         if (data.caption) frame.append(element('p', data.caption, 'story-caption'));
-        view.replaceChildren(frame, own ? ownBar(data) : replyBar(id, data));
+        view.append(own ? ownBar(data) : replyBar(id, data));
     }
 
     // One button for the video's own sound and the music.
@@ -312,10 +313,10 @@ function playRajanStories(stories, ids, highlight) {
         try {
             const reel = await db.collection('reels').doc(data.reelId).get();
             const d = reel.data();
-            if (!d || d.userId !== id) throw new Error('Reel unavailable');
+            if (!d || d.userId !== id) throw new Error('Clip unavailable');
             const src = validRajanStoragePath(d.storagePath, d.userId)
                 ? await rajanReelViewUrl(auth.currentUser, reel.id, d.storagePath) : d.videoUrl;
-            if (!/^https:\/\//.test(src)) throw new Error('Reel unavailable');
+            if (!/^https:\/\//.test(src)) throw new Error('Clip unavailable');
             if (mine !== turn || !view.open) return;
             const clip = element('video');
             video = clip;
@@ -341,14 +342,14 @@ function playRajanStories(stories, ids, highlight) {
             clip.addEventListener('error', () => {
                 if (mine !== turn) return;
                 status.hidden = false;
-                status.textContent = 'Reel unavailable';
+                status.textContent = 'Clip unavailable';
                 bar.className = 'run';
             });
             frame.prepend(clip);
             hold('loading', false);
         } catch {
             if (mine !== turn) return;
-            status.textContent = 'Reel unavailable';
+            status.textContent = 'Clip unavailable';
             bar.className = 'run';
         }
     }
@@ -388,9 +389,9 @@ function playRajanStories(stories, ids, highlight) {
             rajanStoryHearts.add(key);
             if (mine === turn) paintHeart();
         });
-        const heart = iconButton('Send a heart', 'heart', async () => {
+        const heart = iconButton('Send a flower', 'heart', async () => {
             if (rajanStoryHearts.has(key)) return;
-            await deliver('Reacted to your story: ❤️');
+            await deliver('Reacted to your story: 🌼');
             rajanStoryHearts.add(key);
             paintHeart();
             // The author's list of viewers shows the heart too.
@@ -508,7 +509,7 @@ function rajanStoryActivity(story) {
                 const heart = element('span', null, 'viewer-heart');
                 heart.innerHTML = rajanIcon('heart', true);
                 heart.setAttribute('role', 'img');
-                heart.setAttribute('aria-label', 'Sent a heart');
+                heart.setAttribute('aria-label', 'Sent a flower');
                 row.append(heart);
             }
             rows.append(row);

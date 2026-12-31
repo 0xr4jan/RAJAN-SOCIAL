@@ -354,9 +354,9 @@ function showHome() {
     document.body.className = "home-page";
     document.body.innerHTML = `
     <header class="top-bar">
-      <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-      <h1 class="wordmark">Social</h1>
-      <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('heart')}</button>
+      <h1 class="wordmark">${RAJAN_MARK}Social</h1>
+      <button type="button" aria-label="Search" onclick="showSearch()">${rajanIcon('search')}</button>
+      <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('bell')}</button>
     </header>
 
     <div class="stories" id="storiesList">
@@ -372,7 +372,7 @@ function showHome() {
       <header><h2>New post</h2>
         <button type="button" onclick="this.closest('dialog').close()">Close</button></header>
       <div class="create-kinds">
-        <button type="button" onclick="showReels();rajanCreate()">${rajanIcon('reels')}Reel</button>
+        <button type="button" onclick="showReels();rajanCreate()">${rajanIcon('reels')}Clip</button>
         <button type="button" onclick="this.closest('dialog').close();pickRajanStory()">${rajanIcon('plus')}Story</button>
       </div>
       <div class="upload-box">
@@ -761,9 +761,10 @@ function rajanPostCard(doc) {
     description.append(element("strong", data.username || data.displayName || "User"), " " + (data.caption || ""));
 
     const time = rajanTimeValue(data.createdAt);
-    post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
-    addRajanActivity(post, "posts", doc.id, data);
+    post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost));
     if (data.caption) post.append(description);
+    post.append(img);
+    addRajanActivity(post, "posts", doc.id, data);
     return markRajanContent(post, data.userId, data.caption);
 }
 
@@ -937,7 +938,7 @@ async function rajanReelRequest(user, payload) {
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
         body: JSON.stringify(payload)
     });
-    if (!response.ok) throw new Error("Reel service error (" + response.status + ")");
+    if (!response.ok) throw new Error("Clip service error (" + response.status + ")");
     return response.json();
 }
 
@@ -1018,7 +1019,7 @@ async function retryRajanReelCleanup(user) {
     for (const entry of rajanReelCleanupEntries(user.uid)) {
         if (auth.currentUser?.uid !== user.uid) return;
         try { await cleanupRajanReelFile(user, entry.reelId, entry.path); }
-        catch (error) { console.warn("Reel cleanup retry:", error); }
+        catch (error) { console.warn("Clip cleanup retry:", error); }
     }
 }
 
@@ -1114,23 +1115,23 @@ async function uploadRajanReel() {
         }
         try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
         if (button.isConnected) showReels();
-        alert("Reel successfully post ho gayi! " + storyMessage);
+        alert("Clip successfully post ho gayi! " + storyMessage);
     } catch (error) {
-        console.error("Reel upload error:", error);
+        console.error("Clip upload error:", error);
         if (!published && storagePath && reelRef) {
             try { await cleanupRajanReelFile(user, reelRef.id, storagePath); }
-            catch (cleanupError) { console.warn("Reel cleanup pending:", cleanupError); }
+            catch (cleanupError) { console.warn("Clip cleanup pending:", cleanupError); }
         }
-        alert(published ? "Reel post ho gayi. Feed reload karein." : "Reel post status check karein: " + (error.message || error));
+        alert(published ? "Clip post ho gayi. Feed reload karein." : "Clip post status check karein: " + (error.message || error));
     } finally {
         button.disabled = false;
-        button.textContent = "Share reel";
+        button.textContent = "Share clip";
     }
 }
 
 async function deleteRajanReel(reelId, button) {
     if (!auth.currentUser) return;
-    if (!confirm("Kya aap apni Reel delete karna chahte hain?")) return;
+    if (!confirm("Kya aap apni Clip delete karna chahte hain?")) return;
     button.disabled = true;
     try {
         const user = auth.currentUser;
@@ -1144,8 +1145,8 @@ async function deleteRajanReel(reelId, button) {
         if (path) {
             try { await cleanupRajanReelFile(user, reelId, path); }
             catch (error) {
-                console.warn("Reel cleanup pending:", error);
-                alert("Reel delete ho gayi. Storage cleanup baad mein retry hoga.");
+                console.warn("Clip cleanup pending:", error);
+                alert("Clip delete ho gayi. Storage cleanup baad mein retry hoga.");
             }
         }
     } catch (error) {
@@ -1278,7 +1279,6 @@ function rajanReelCard(doc) {
     const info = element("div", null, "reel-info");
     if (d.poll && d.poll.question) addRajanPoll(info, doc.id, d);
     const head = rajanCardHead("reels", doc, "♫ " + (d.audioName || "Original Audio"), deleteRajanReel);
-    card.querySelector(".action-bar").append(head.querySelector(".more"));
     const text = element("button", null, "reel-text");
     text.type = "button";
     const details = [d.hashtags, d.location, d.aiLabel ? "AI-generated label" : ""].filter(Boolean).join(" · ");
@@ -1287,8 +1287,8 @@ function rajanReelCard(doc) {
     text.hidden = !text.children.length;
     text.setAttribute("aria-expanded", "false");
     text.onclick = () => text.setAttribute("aria-expanded", String(card.classList.toggle("text-open")));
-    info.append(head, text);
-    card.append(info, card.querySelector(".views"), seek);
+    info.append(card.querySelector(".views"), text);
+    card.append(head, info, seek);
     watchVideo(video);
     return markRajanContent(card, d.userId, [d.caption, d.hashtags].join(" "));
 }
@@ -1324,7 +1324,7 @@ async function loadRajanReels() {
     if (!list) return;
     const tab = rajanReelsTab;
     const note = text => list.replaceChildren(element("p", text, "empty"));
-    note("Loading Reels...");
+    note("Loading Clips...");
 
     let friends = null;
     if (tab === "friends") {
@@ -1338,7 +1338,7 @@ async function loadRajanReels() {
 
     if (friends) {
         if (!friends.size) {
-            note("Jinhe aap follow karte hain unki Reels yahan dikhengi.");
+            note("Jinhe aap follow karte hain unki Clips yahan dikhengi.");
             return;
         }
         loadRajanFriendsPages(list, friends);
@@ -1362,7 +1362,7 @@ async function loadRajanReels() {
             });
 
             if (!list.children.length) {
-                note("No Reels Yet! Apni pehli Reel post karein.");
+                note("No Clips Yet! Apni pehli Clip post karein.");
                 return;
             }
             const card = watching && [...list.children].find(node => node.dataset.id === watching);
@@ -1397,9 +1397,9 @@ function loadRajanFriendsPages(list, friends) {
             if (card) list.append(card);
         }
         if (!list.children.length) list.append(element("p", more
-            ? "Abhi is page par friends ki Reels nahi mili." : "Jinhe aap follow karte hain unki Reels yahan dikhengi.", "empty"));
+            ? "Abhi is page par friends ki Clips nahi mili." : "Jinhe aap follow karte hain unki Clips yahan dikhengi.", "empty"));
         if (more) {
-            const next = element("button", loading ? "Loading..." : "Load older reels", "reel-more");
+            const next = element("button", loading ? "Loading..." : "Load older clips", "reel-more");
             next.type = "button";
             next.disabled = loading;
             next.onclick = loadNext;
@@ -1420,7 +1420,7 @@ function loadRajanFriendsPages(list, friends) {
             if (page.docs.length) cursor = page.docs.at(-1);
             more = page.docs.length === pageSize;
         } catch (error) {
-            if (current() && version === generation) alert("Older reels load nahi hui: " + error.message);
+            if (current() && version === generation) alert("Older clips load nahi hui: " + error.message);
         } finally {
             if (version === generation) { loading = false; paint(); }
         }
@@ -1447,7 +1447,7 @@ function loadRajanFriendsPages(list, friends) {
 const RAJAN_SITE = "https://0xr4jan.github.io/RAJAN-SOCIAL/";
 
 function shareRajanReel(reelId, data) {
-    return shareRajanLink("Reel by " + (data.username || data.displayName || "User"), RAJAN_SITE + "#reel=" + reelId);
+    return shareRajanLink("Clip by " + (data.username || data.displayName || "User"), RAJAN_SITE + "#reel=" + reelId);
 }
 
 async function shareRajanLink(title, url) {
@@ -1466,7 +1466,7 @@ async function shareRajanLink(title, url) {
 async function openRajanLink(kind, id) {
     if (kind === "story") return viewRajanStory(db.collection("stories").doc(id));
     const doc = await db.collection("reels").doc(id).get();
-    if (!doc.exists) throw new Error("Yeh Reel ab nahi hai.");
+    if (!doc.exists) throw new Error("Yeh Clip ab nahi hai.");
     return openProfileMedia("reels", doc);
 }
 
@@ -1488,16 +1488,15 @@ function showReels() {
     document.body.className = "home-page reels-page";
     document.body.innerHTML = `
       <header class="top-bar">
-        <button type="button" aria-label="Create reel" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1 class="reel-tabs">
-          <button type="button" data-tab="all" aria-pressed="true" onclick="switchRajanReels('all')">Reels</button>
+          <button type="button" data-tab="all" aria-pressed="true" onclick="switchRajanReels('all')">Clips</button>
           <button type="button" data-tab="friends" aria-pressed="false" onclick="switchRajanReels('friends')">Friends<span id="reelFriends"></span></button>
         </h1>
-        <span></span>
+        <button type="button" aria-label="Search" onclick="showSearch()">${rajanIcon('search')}</button>
       </header>
 
       <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause()">
-        <header><h2>New reel</h2>
+        <header><h2>New clip</h2>
           <button type="button" onclick="this.closest('dialog').close()">Close</button></header>
         <section class="reel-upload-box">
 
@@ -1515,7 +1514,7 @@ function showReels() {
           </button>
         </div>
 
-        <p class="reel-note">Gallery video private cloud storage mein upload hoga. Login users Reel dekh sakte hain.</p>
+        <p class="reel-note">Gallery video private cloud storage mein upload hoga. Login users Clip dekh sakte hain.</p>
 
         <label>Ya direct HTTPS video URL</label>
         <input id="rajanReelUrl" type="url" maxlength="2000"
@@ -1527,7 +1526,7 @@ function showReels() {
 
         <label>Hashtags</label>
         <input id="rajanReelTags" maxlength="300"
-          placeholder="#Social #Reels">
+          placeholder="#Social #Clips">
 
         <label>Tag people (usernames)</label>
         <input id="rajanReelPeople" maxlength="300"
@@ -1560,22 +1559,22 @@ function showReels() {
         <select disabled>
           <option>Everyone</option>
         </select>
-        <p class="reel-note">Everyone can see this Reel.</p>
+        <p class="reel-note">Everyone can see this Clip.</p>
 
         <label class="reel-check">
           <input id="rajanReelStory" type="checkbox">
-          Add this Reel to my story for 24h
+          Add this Clip to my story for 24h
         </label>
 
         <button type="button" onclick="saveRajanReelDraft()">
           Save draft
         </button>
         <button type="button" id="rajanReelShareBtn" class="primary"
-          onclick="uploadRajanReel()">Share reel</button>
+          onclick="uploadRajanReel()">Share clip</button>
       </section></dialog>
       <main id="reelsList" class="reels-container"></main>
 
-      ${rajanNav('Reels')}
+      ${rajanNav('Clips')}
     `;
 
     loadRajanMe();
@@ -1614,38 +1613,37 @@ async function showProfile() {
     document.body.className = "home-page";
     document.body.innerHTML = `
       <header class="top-bar">
-        <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()">${rajanEscapeProfileText(username || user)}${rajanIcon('down')}</button></h1>
-        <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('menu')}</button>
+        <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
-      <main class="instagram-profile">
+      <main class="member-profile">
+        <div class="profile-cover" aria-hidden="true"></div>
         <div class="profile-main">
           <div class="profile-avatar-wrap">
-            <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
-            <span class="story-ring none">${rajanMyAvatar()}</span>
+            ${rajanMyAvatar()}
             <label class="plus-badge" for="profilePhotoInput" aria-label="Change profile photo">+</label>
             <input id="profilePhotoInput" type="file" accept="image/*"
               onchange="changeRajanProfilePhoto(this)" hidden>
           </div>
-          <div class="profile-summary">
-            <strong id="profileDisplayName">${rajanEscapeProfileText(user)}</strong>
-            <div class="profile-stats">
-              <div><strong id="profilePostCount">—</strong>posts</div>
-              <button onclick="peopleList(auth.currentUser.uid,'followingId')"><strong id="profileFollowersCount">—</strong>followers</button>
-              <button onclick="peopleList(auth.currentUser.uid,'followerId')"><strong id="profileFollowingCount">—</strong>following</button>
-            </div>
-          </div>
+          <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
         </div>
 
         <div class="profile-bio">
+          <strong id="profileDisplayName">${rajanEscapeProfileText(user)}</strong>
           <p id="bioText">${rajanEscapeProfileText(data.bio)}</p>
           ${website ? `<a href="${rajanEscapeProfileText(website)}" target="_blank" rel="noopener noreferrer">${rajanIcon('link')}${rajanEscapeProfileText(website.replace(/^https:\/\//, ''))}</a>` : ''}
         </div>
 
+        <div class="profile-stats">
+          <div><strong id="profilePostCount">—</strong>posts</div>
+          <button onclick="peopleList(auth.currentUser.uid,'followingId')"><strong id="profileFollowersCount">—</strong>followers</button>
+          <button onclick="peopleList(auth.currentUser.uid,'followerId')"><strong id="profileFollowingCount">—</strong>following</button>
+        </div>
+
         <div class="profile-action-row">
-          <button onclick="openRajanProfileEditor()">Edit profile</button>
-          <button onclick="shareRajanProfile()">Share profile</button>
+          <button class="primary" onclick="openRajanProfileEditor()">Edit profile</button>
+          <button onclick="shareRajanProfile()">Share</button>
           <button aria-label="Find people" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('addPerson')}</button>
         </div>
 
@@ -1672,17 +1670,17 @@ async function showProfile() {
         </div>
 
         <div class="profile-tabs">
-          <button class="active" aria-label="My posts" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">${rajanIcon('grid', true)}</button>
-          <button aria-label="My reels" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">${rajanIcon('reels')}</button>
-          <button aria-label="My reposts" aria-pressed="false" onclick="switchRajanProfileTab('reposts',this)">${rajanIcon('repost')}</button>
-          <button aria-label="Tagged reels" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">${rajanIcon('tagged')}</button>
+          <button class="active" aria-label="My photos" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">Photos</button>
+          <button aria-label="My clips" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">Clips</button>
+          <button aria-label="My reposts" aria-pressed="false" onclick="switchRajanProfileTab('reposts',this)">Reposts</button>
+          <button aria-label="Tagged clips" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">Tagged</button>
         </div>
 
-        <div id="profileGrid" class="profile-grid" aria-live="polite"></div>
+        <div id="profileGrid" class="profile-grid mosaic" aria-live="polite"></div>
         <section id="profileSteps" class="profile-steps" hidden></section>
       </main>
 
-      ${rajanNav('Profile')}
+      ${rajanNav('You')}
     `;
 
     loadRajanFollowCounts().then(following => renderRajanProfileSteps(data, following));
@@ -1831,7 +1829,7 @@ function switchRajanProfileTab(tab, button) {
 async function openProfileMedia(kind, doc) {
     const user = rajanSocialUser();
     const data = doc.data();
-    const view = panel(kind === "posts" ? "Photo" : "Reel");
+    const view = panel(kind === "posts" ? "Photo" : "Clip");
     if (kind === "posts") {
         const image = element("img");
         image.alt = data.caption || "My photo";
@@ -1912,10 +1910,10 @@ async function renderRajanProfileGrid(kind) {
                 grid.insertBefore(tile, more);
             }
             cursor = page.at(-1);
-            if (hasMore) more.textContent = tagged ? "Check older reels" : "Show more";
+            if (hasMore) more.textContent = tagged ? "Check older clips" : "Show more";
             else more.remove();
             if (!grid.children.length) {
-                grid.append(element("div", photos ? "No photos yet." : tagged ? "No tagged reels yet." : reposts ? "No reposts yet." : "No reels yet.", "profile-empty"));
+                grid.append(element("div", photos ? "No photos yet." : tagged ? "No tagged clips yet." : reposts ? "No reposts yet." : "No clips yet.", "profile-empty"));
             }
         } catch {
             more.textContent = "Could not load " + kind + ". Retry";
@@ -2041,7 +2039,7 @@ function showSearch() {
         <button type="button" aria-label="Saved" onclick="savedPanel()">${rajanIcon('bookmark')}</button>
       </header>
       <div id="searchResults" aria-live="polite"></div>
-      <main id="exploreGrid" class="profile-grid"></main>
+      <main id="exploreGrid" class="profile-grid mosaic"></main>
       ${rajanNav('Search')}
     `;
     loadRajanMe();
@@ -2212,8 +2210,7 @@ function showMessages() {
     document.body.className = "home-page";
     document.body.innerHTML = `
       <header class="top-bar">
-        <span></span>
-        <h1>${rajanEscapeProfileText(localStorage.getItem('rajan_username') || 'Messages')}</h1>
+        <h1>Chats</h1>
         <button type="button" aria-label="New message" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('compose')}</button>
       </header>
       <label class="search-pill">${rajanIcon('search')}
@@ -2223,7 +2220,7 @@ function showMessages() {
       <div class="section-title"><h2 id="chatListTitle">Messages</h2><button type="button" id="requestsButton">Requests</button></div>
       <p id="requestsHint" class="muted" hidden>Aap in logon ko follow nahi karte. Accept karne tak unhe "Seen" nahi dikhega.</p>
       <main id="chatList"><p class="empty">Chats load ho rahe hain...</p></main>
-      ${rajanNav('Messages')}
+      ${rajanNav('Chats')}
     `;
     loadRajanMe();
     renderRajanNotes();
@@ -2383,7 +2380,7 @@ async function showChat(chatId, otherUsername) {
 function appendRajanText(line, text) {
     const link = /https:\/\/0xr4jan\.github\.io\/RAJAN-SOCIAL\/#(reel|story)=([A-Za-z0-9_-]{1,128})/.exec(text);
     if (!link) { line.textContent = text; return; }
-    const open = rajanSocialButton(link[1] === "reel" ? "Open reel" : "Open story", () => openRajanLink(link[1], link[2]));
+    const open = rajanSocialButton(link[1] === "reel" ? "Open clip" : "Open story", () => openRajanLink(link[1], link[2]));
     open.className = "chat-link";
     line.append(text.slice(0, link.index), open, text.slice(link.index + link[0].length));
 }
@@ -2653,7 +2650,7 @@ async function activityInbox(){
             const feed=await db.collection(kind).orderBy('createdAt','desc').limit(20).get();
             const mine=feed.docs.filter(doc=>doc.data().userId===uid).slice(0,5);
             await Promise.all(mine.map(async doc=>{
-                const label=kind==='posts'?'photo':'reel';
+                const label=kind==='posts'?'photo':'clip';
                 const reposts=await db.collection('reposts').where('contentId','==',doc.id).limit(5).get().catch(()=>[]);
                 reposts.forEach(r=>add(r.data().userId,'reposted your '+label,r.data()));
                 await Promise.all(['likes','comments'].map(async action=>{
@@ -2779,22 +2776,22 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActiv
 // Browser and Android system bars follow the dark Reels screen.
 if(window.MutationObserver)new window.MutationObserver(()=>{
     const dark=['reels-page','story-open','story-editing'].some(name=>document.body.classList.contains(name));
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#0c1014':'#ffffff');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#06282c':'#e6efed');
     window.SocialAndroid?.setDarkBars(dark);
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
 
 function rajanNav(active) {
     const items = [
         ['Home', 'showHome()', 'home'],
-        ['Reels', 'showReels()', 'reels'],
-        ['Messages', 'showMessages()', 'send'],
-        ['Search', 'showSearch()', 'search'],
-        ['Profile', 'showProfile()']
+        ['Clips', 'showReels()', 'reels'],
+        ['Create', 'rajanCreate()', 'plus'],
+        ['Chats', 'showMessages()', 'chats'],
+        ['You', 'showProfile()']
     ];
     return '<nav class="bottom-nav" aria-label="Main">' + items.map(([name, action, icon]) =>
-        '<button type="button" aria-label="' + name + '" ' +
+        '<button type="button" ' + (name === 'Create' ? 'class="create" aria-label="Create" ' : '') +
         (name === active ? 'aria-current="page"' : 'onclick="' + action + '"') + '>' +
-        (icon ? rajanIcon(icon, name === active) : rajanMyAvatar()) + '</button>'
+        '<span>' + (icon ? rajanIcon(icon) : rajanMyAvatar()) + '</span>' + (name === 'Create' ? '' : name) + '</button>'
     ).join('') + '</nav>';
 }
 
@@ -2806,15 +2803,24 @@ function rajanCreate() {
 
 // ================= SHARED SCREEN PARTS =================
 
+// Two speech bubbles that overlap: the Social logo. The same leaf shape is used for photos and cards.
+const RAJAN_MARK = '<svg class="mark" aria-hidden="true" viewBox="0 0 64 56">' +
+    '<path fill="#ffb627" d="M2 46V23a21 21 0 1 1 21 21H4a2 2 0 0 1-2-2Z"/>' +
+    '<path fill="#0b5c63" d="M62 54V33a21 21 0 1 0-21 21h19a2 2 0 0 0 2-2Z"/>' +
+    '<path fill="#e8501f" d="M41 12a21 21 0 0 0-18 31.900A21 21 0 0 0 41 12Z"/></svg>';
+
 const RAJAN_ICONS = {
-    home: '<path d="M3.5 10.2 12 3l8.5 7.2V19a2 2 0 0 1-2 2H15v-5.5a3 3 0 0 0-6 0V21H5.5a2 2 0 0 1-2-2Z"/>',
-    reels: '<rect x="3.5" y="2.8" width="17" height="18.4" rx="5"/><path d="m10 8.7 5.2 3.3L10 15.3Z"/>',
-    send: '<path d="M4.5 4h15a1.5 1.5 0 0 1 1.3 2.2l-7.3 13.6a1.5 1.5 0 0 1-2.7-.2L9 11.7 3.5 6.5A1.5 1.5 0 0 1 4.5 4Z"/><path d="m9 11.7 6-3.2"/>',
+    chats: '<path d="M2.500 15.500V9a6 6 0 0 1 6-6h2a6 6 0 0 1 0 12.500Z"/><path d="M19 9.500a5.500 5.500 0 0 1 2.500 4.600V21H14a5.500 5.500 0 0 1-4.500-2.300"/>',
+    gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.800"/><circle cx="8" cy="17" r="2.800"/>',
+    bell: '<path d="M12 2.500a6.500 6.500 0 0 0-6.500 6.500c0 4-2.500 5.500-2.500 8 0 .8.6 1.200 1.300 1.200h15.400c.7 0 1.300-.4 1.300-1.200 0-2.500-2.500-4-2.500-8A6.500 6.500 0 0 0 12 2.500ZM9 18.500a3 3 0 0 0 6 0"/>',
+    home: '<path d="M3.500 11.500 10.700 4.600a1.900 1.900 0 0 1 2.600 0l7.200 6.900V18a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3Z"/><path d="M9 16.200c1.800 1.300 4.200 1.300 6 0"/>',
+    reels: '<path d="M3 20.500V12a9 9 0 1 1 9 9H3.500a.5.5 0 0 1-.5-.5Z"/><path d="m10.200 8.500 5.300 3.500-5.300 3.500Z"/>',
+    send: '<path d="M13.500 5.500 20.500 12l-7 6.500V14.500C8.500 14.500 5.500 16 3.500 19c0-6 3.500-9.500 10-9.500Z"/>',
     search: '<circle cx="10.8" cy="10.8" r="7.8"/><path d="m16.5 16.5 5 5"/>',
     plus: '<path d="M12 3v18M3 12h18"/>',
-    heart: '<path d="M12 20.5C6 16 2.5 12.7 2.5 8.7A5.2 5.2 0 0 1 7.7 3.5c1.8 0 3.3.9 4.3 2.5 1-1.6 2.5-2.5 4.3-2.5a5.2 5.2 0 0 1 5.2 5.2c0 4-3.5 7.3-9.5 11.8Z"/>',
-    comment: '<path d="M20.6 17A10 10 0 1 0 17 20.6L22 22Z"/>',
-    bookmark: '<path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-6-7 6Z"/>',
+    heart: '<path d="M15.1 7.7A4 4 0 1 1 17.0 13.6A4 4 0 1 1 12.0 17.3A4 4 0 1 1 7.0 13.6A4 4 0 1 1 8.9 7.7A4 4 0 1 1 15.1 7.7Z"/><circle cx="12" cy="12" r="2.200"/>',
+    comment: '<path d="M3 20.500V12a9 9 0 1 1 9 9H3.500a.5.5 0 0 1-.5-.5Z"/><path d="M8.500 12h.01M12 12h.01M15.500 12h.01"/>',
+    bookmark: '<path d="M6 3h12a2 2 0 0 1 2 2v14.500a1.500 1.500 0 0 1-2.400 1.200L12 16.500l-5.600 4.200A1.500 1.500 0 0 1 4 19.500V5a2 2 0 0 1 2-2Z"/>',
     close: '<path d="m5 5 14 14M19 5 5 19"/>',
     dots: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
     mention: '<circle cx="12" cy="12" r="3.8"/><path d="M15.8 8.2v5a2.6 2.6 0 0 0 5.2 0V12a9 9 0 1 0-3.5 7.1"/>',
@@ -2824,13 +2830,13 @@ const RAJAN_ICONS = {
     menu: '<path d="M3 5h18M3 12h18M3 19h18"/>',
     eye: '<path d="M1.8 12S5.5 5.5 12 5.5 22.2 12 22.2 12 18.5 18.5 12 18.5 1.8 12 1.8 12Z"/><circle cx="12" cy="12" r="3"/>',
     repost: '<path d="M5 14V9a3.5 3.5 0 0 1 3.5-3.5H17M14 2.5l3 3-3 3M19 10v5a3.5 3.5 0 0 1-3.5 3.5H7M10 21.5l-3-3 3-3"/>',
-    more: '<path d="M4 8.5h17M4 15.5h11"/>',
+    more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.400"/>',
     text: '<path d="M2.5 19 8 5l5.5 14M4.5 14.5h7"/><circle cx="18" cy="15.5" r="3.5"/><path d="M21.5 12v7"/>',
     sticker: '<path d="M13.5 21H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5v5.5Z"/><path d="M21 13.5h-3a4.5 4.5 0 0 0-4.5 4.5v3M8.5 8.5v1M15 8.5v1M7.5 13c1 1.600 2.400 2.300 4 2.200"/>',
     music: '<path d="M9 18V5.500l11-2.500v12.500M9 10l11-2.500"/><circle cx="6.300" cy="18" r="2.700"/><circle cx="17.300" cy="15.500" r="2.700"/>',
     brush: '<path d="M20.500 3.500c-4 1.500-8 5.500-10 9.500l2.500 2.500c4-2 6.500-7 7.500-12ZM10 13.500c-3 0-4 2-4 4 0 1.500-1 2.500-2.500 3 4 1.500 9 0 9-4.500M5 3v5M2.500 5.500h5"/>',
     effects: '<path d="M12.500 4H8a4.500 4.500 0 0 0-4.500 4.500V16A4.500 4.500 0 0 0 8 20.500h7.500A4.500 4.500 0 0 0 20 16v-4.500M18 2.500l1 2.800 2.800 1-2.800 1-1 2.800-1-2.800-2.800-1 2.800-1Z"/>',
-    highlight: '<circle cx="12" cy="12" r="9"/><path d="M12 16.500c-3-2.200-4.500-3.700-4.500-5.500a2.400 2.400 0 0 1 4.500-1.200A2.400 2.400 0 0 1 16.500 11c0 1.800-1.500 3.300-4.500 5.500Z"/>',
+    highlight: '<path d="M3 20.500V12a9 9 0 1 1 9 9H3.500a.5.5 0 0 1-.5-.5Z"/><path d="M12 8v8M8 12h8"/>',
     star: '<path d="m12 3 2.700 5.800 6.300.8-4.600 4.300 1.200 6.300L12 17.100l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8Z"/>',
     next: '<path d="m9 5 7 7-7 7"/>',
     down: '<path d="m5 9 7 7 7-7"/>',
@@ -2840,7 +2846,7 @@ const RAJAN_ICONS = {
     person: '<circle cx="12" cy="8" r="4"/><path d="M5 20.5c0-4 2.8-6 7-6s7 2 7 6"/>',
     camera: '<path d="M3 8.5a2 2 0 0 1 2-2h2.5L9.5 4h5l2 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3.7"/>',
     link: '<path d="M9.5 14.5 14.5 9.5M10.5 6.5l2-2a5 5 0 0 1 7 7l-2 2M13.5 17.5l-2 2a5 5 0 0 1-7-7l2-2"/>',
-    grid: '<path d="M3.5 3h4v4h-4ZM10 3h4v4h-4ZM16.5 3h4v4h-4ZM3.5 10h4v4h-4ZM10 10h4v4h-4ZM16.5 10h4v4h-4ZM3.5 17h4v4h-4ZM10 17h4v4h-4ZM16.5 17h4v4h-4Z"/>',
+    grid: '<rect x="3.500" y="3.500" width="7" height="9.500" rx="2"/><rect x="13.500" y="3.500" width="7" height="6" rx="2"/><rect x="3.500" y="16" width="7" height="4.500" rx="2"/><rect x="13.500" y="12.500" width="7" height="8" rx="2"/>',
     tagged: '<path d="M8.5 5 12 2l3.5 3H18a2.5 2.5 0 0 1 2.5 2.5v11A2.5 2.5 0 0 1 18 21H6a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 6 5Z"/><circle cx="12" cy="11" r="2.8"/><path d="M7 20.5c.5-3 2.3-4 5-4s4.5 1 5 4"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>'
 };
@@ -2965,8 +2971,8 @@ function rajanAvatar(name, uid) {
         node.dataset.myAvatar = '';
         node.innerHTML = rajanMyAvatarContent();
     } else {
-        const hue = [...(name || '')].reduce((sum, ch) => (sum * 31 + ch.codePointAt(0)) % 360, 7);
-        node.style.background = 'hsl(' + hue + ' 55% 42%)';
+        const pick = [...(name || '')].reduce((sum, ch) => (sum * 31 + ch.codePointAt(0)) % 360, 7);
+        node.style.background = ['#0b5c63', '#b23c12', '#2f6b3a', '#8a5a00', '#3b4f8f', '#8c2f4b'][pick % 6];
         node.style.color = 'white';
         if (uid) rajanAvatarPhoto(uid).then(photo => {
             if (!photo) return;
@@ -3015,7 +3021,7 @@ function rajanCardHead(kind, doc, subtitle, remove) {
         if (data.userId !== auth.currentUser?.uid) {
             option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
         } else {
-            option(kind === 'posts' ? 'Delete post' : 'Delete reel', () => remove(doc.id, more));
+            option(kind === 'posts' ? 'Delete post' : 'Delete clip', () => remove(doc.id, more));
             options.lastChild.classList.add('danger');
         }
         menu.append(options);
@@ -3055,7 +3061,7 @@ function rajanMediaTile(kind, doc) {
         const badge = element('span', null, 'reel-badge');
         badge.innerHTML = rajanIcon('reels');
         tile.classList.add('reel-tile');
-        tile.append(badge, element("small", data.caption || "Play reel"));
+        tile.append(badge, element("small", data.caption || "Play clip"));
     }
     const views = element('span', null, 'views');
     views.hidden = true;
@@ -3186,7 +3192,7 @@ function loadRajanReposts(kind, feed, buildCard) {
             label.append(names[0] + (names.length > 1 ? ' and ' + (names.length - 1) + ' more' : '') + ' reposted');
             const info = card.querySelector('.reel-info');
             if (info) info.prepend(label);
-            else card.querySelector('.social-actions').after(label);
+            else card.prepend(label);
         }
     };
     (async () => {
@@ -3440,7 +3446,7 @@ async function renderRajanNotes() {
         if (doc.id === uid || others.some(note => note.id === doc.id)) continue;
         const item = rajanStoryItem(doc);
         item.classList.replace('story', 'note');
-        item.prepend(element('span', doc.data().photo ? 'New story' : 'New reel', 'bubble'));
+        item.prepend(element('span', doc.data().photo ? 'New story' : 'New clip', 'bubble'));
         item.append(element('span', doc.data().username));
         list.append(markRajanContent(item, doc.id, doc.data().caption));
     }
