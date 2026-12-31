@@ -50,7 +50,8 @@ const until = async (what, test) => {
     throw new Error('Not seen: ' + what);
 };
 const nativeShown = () => shown().some(ad => ad.includes('id/ad_headline'));
-const bannerShown = () => shown().some(ad => ad.includes('.WebView') && !ad.includes('id/ad_headline'));
+// Google puts the banner's own views in its AdView once an ad is there.
+const bannerShown = () => shown().some(ad => /banner\.AdView\{.*\n\s+\S/.test(ad));
 
 const openFeed = () => run(`showHome();
     document.getElementById('feed').replaceChildren(...rajanFeedAds()(Array.from({length: 6}, (_, i) => {
