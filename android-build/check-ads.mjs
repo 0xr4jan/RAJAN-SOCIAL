@@ -50,7 +50,7 @@ const alive = () => {
 const until = async (what, test) => {
     for (let i = 0; i < 20; i++) {
         alive();
-        if (await test()) return console.log('ok   ' + what, adb('shell', 'dumpsys', 'meminfo', APP).toString().match(/TOTAL PSS:\s+\d+/)?.[0], adb('shell', 'grep', 'MemAvailable', '/proc/meminfo').toString().trim());
+        if (await test()) return console.log('ok   ' + what);
         await sleep(2000);
     }
     picture('failed');

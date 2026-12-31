@@ -16,8 +16,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # TEMPORARY: is it the memory?
-    strategy: {fail-fast: false, matrix: {ram: [3072, 6144], n: [1, 2]}}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,7 +49,7 @@ jobs:
           echo no | avdmanager create avd --name test --package "$image"
           # This makes the key that the emulator accepts when it starts.
           adb start-server
-          printf 'hw.lcd.width=540\nhw.lcd.height=1080\nhw.lcd.density=240\nhw.ramSize=${{ matrix.ram }}\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
+          printf 'hw.lcd.width=540\nhw.lcd.height=1080\nhw.lcd.density=240\nhw.ramSize=3072\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
           emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           trap 'tail -n 30 emulator.log' ERR
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ]; do sleep 2; done'
@@ -78,20 +76,25 @@ jobs:
       - name: Show Google's test ads
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          trap 'bash android-build/why.sh' ERR
-          node android-build/check-ads.mjs
+          trap 'adb logcat -d -b crash; adb shell dumpsys activity exit-info com.rajan.social.test | head -12; adb logcat -d -s SocialAds' ERR
+          # Google Play services updates itself on a new emulator, and Android then closes
+          # every app that uses it. Only in that case the whole check starts again, once.
+          if ! node android-build/check-ads.mjs; then
+            adb logcat -d -s ActivityManager:I | grep "Force stopping com.google.android.gms .*installPackageLI"
+            if adb shell pidof com.rajan.social.test; then false; fi
+            if adb logcat -d -b crash | grep "FATAL EXCEPTION"; then false; fi
+            adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
+            sleep 25
+            node android-build/check-ads.mjs
+          fi
           adb logcat -d -b crash > crash.log
           if grep -q "FATAL EXCEPTION" crash.log; then cat crash.log; exit 1; fi
-
-      - name: TEMPORARY pictures
-        if: always()
-        run: for f in ad-*.png failed.png; do if [ -f $f ]; then echo "PIC $f"; base64 -w 4000 $f; echo ENDPIC; fi; done
 
       - name: Upload the test app
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: social-android-test-${{ matrix.ram }}-${{ matrix.n }}
+          name: social-android-test
           path: |
             android-build/build/outputs/apk/debug/*.apk
             screen.png
