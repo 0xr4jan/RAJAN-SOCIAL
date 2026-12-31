@@ -80,6 +80,7 @@ async function blockRajanMember(uid, name) {
     found.filter(link => link?.exists).forEach(link => batch.delete(link.ref));
     await batch.commit();
     rajanSafety.mine.add(uid);
+    dropRajanList('shorts');
     rajanFollowing.set(me + '_' + uid, Promise.resolve(false));
     document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     applyRajanSettings();
