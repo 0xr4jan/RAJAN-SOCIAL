@@ -196,9 +196,10 @@ async function yourActivityPanel() {
     const picked = new Set();
     const mine = kind => async () => {
         const snap = await db.collection(kind).where('userId', '==', uid).limit(48).get();
-        if (kind === 'reposts') return rajanRepostTiles(snap.docs);
+        const docs = rajanNewestFirst(snap.docs);
+        if (kind === 'reposts') return rajanRepostTiles(docs);
         const found = new Map();
-        const tiles = snap.docs.map(doc => {
+        const tiles = docs.map(doc => {
             const tile = rajanMediaTile(kind, doc);
             if (tile) found.set(tile, () => kind === 'posts' ? doc.ref.delete().then(() => forgetRajanPhoto(doc.id)) : removeRajanReel(rajanSocialUser(), doc.id));
             return tile;

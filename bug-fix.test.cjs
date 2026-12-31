@@ -207,6 +207,20 @@ test('a message that is still saving stays last, and new messages do not move a 
  show({docs:[...old,message('z','a',3),message('c','a',4),message('m5','b',5)]});
  assert.deepEqual(texts(),['m1','m2','z','c','m5']);assert.equal(page.scrollY,100);
 });
+test('a chat that looks missing for a moment keeps its messages',()=>{
+ const {window}=new JSDOM('<main id="chatMessages"></main>');let chat,show;
+ const stamp=n=>({toMillis:()=>n}),message=(id,at)=>({id,data:()=>({senderId:'a',text:id,createdAt:stamp(at)})});
+ const ref={onSnapshot:cb=>{chat=cb;return ()=>{}},collection:()=>({orderBy:()=>({limitToLast:()=>({onSnapshot:cb=>{show=cb;return ()=>{}}})})}),update:async()=>{}};
+ const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{innerHeight:800,scrollY:0,scrollTo(){}},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),env,'loadChatMessages')('a_b',false);
+ const texts=()=>[...window.document.querySelectorAll('p,small')].map(node=>node.textContent);
+ // Firestore reports this when the read receipt is saved before the chat itself has arrived.
+ show({docs:[message('m1',1)]});chat({exists:false,metadata:{fromCache:false},data:()=>undefined});
+ assert.deepEqual(texts(),['m1']);
+ chat({exists:true,data:()=>({members:['a','b'],lastReadAt:{b:stamp(5)}})});show({docs:[message('m1',1),message('m2',2)]});
+ assert.deepEqual(texts(),['m1','m2','Seen']);
+ chat({exists:true,data:()=>({members:['b','c']})});assert.deepEqual(texts(),[]);
+});
 test('log out removes chat and Shorts drafts but keeps pending video cleanup',()=>{
  const {window}=new JSDOM('',{url:'https://example.test/'}),{localStorage}=window;
  for(const key of ['rajan_draft:a:photo','rajan_reel_draft:a','rajan_reel_cleanup:a'])localStorage.setItem(key,'x');
@@ -215,4 +229,23 @@ test('log out removes chat and Shorts drafts but keeps pending video cleanup',()
  // Object.keys of jsdom storage lists the stored keys, as in a browser.
  run(essentials.slice(at,essentials.indexOf("document.addEventListener('input'",at)),{localStorage},'clearRajanDrafts')();
  assert.deepEqual(Object.keys(localStorage),['rajan_reel_cleanup:a']);
+});
+test('a start without a connection keeps the member logged in and offers a retry',async()=>{
+ for(const [code,signOuts] of [['unavailable',0],['permission-denied',1]]){
+  const {window}=new JSDOM('<div class="login-form"></div>',{url:'https://example.test/'}),{document}=window,user={uid:'a',emailVerified:true};
+  let start,left=0,reloads=0;
+  const env={rajanPersistenceReady:Promise.resolve(),auth:{currentUser:user,onAuthStateChanged:cb=>start=cb,signOut:async()=>{left++}},document,window,localStorage:window.localStorage,location:{reload:()=>reloads++},rajanAuthActionInProgress:false,openRajanFeed(){},rajanAuthBusy(){},continueRajanAccount:async()=>{throw Object.assign(Error('no answer'),{code})},rajanAuthError:error=>error.code,element:(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node},alert(){},console:quiet};
+  await run(snippet('function showRajanRetry(','\ninitializeRajanAuth();'),env,'initializeRajanAuth')();await start(user);
+  const retry=[...document.querySelectorAll('button')].find(button=>button.textContent==='Dobara try karein');
+  assert.equal(left,signOuts);assert.equal(!!retry,!signOuts);
+  if(retry){retry.click();assert.equal(reloads,1);window.dispatchEvent(new window.Event('online'));assert.equal(reloads,2)}
+ }
+});
+test('followers that come after a page of blocked accounts are found',async()=>{
+ const {document}=new JSDOM('').window,node=(tag,text)=>{const made=document.createElement(tag);made.textContent=text??'';return made};
+ const follows=[...Array.from({length:15},(_,i)=>'blocked'+i),'friend'].map(followerId=>({data:()=>({followerId})}));
+ const from=start=>({limit:n=>({get:async()=>{const docs=follows.slice(start,start+n);return {docs,size:docs.length}},startAfter:last=>from(follows.indexOf(last)+1).limit(n)})});
+ const env={db:{collection:()=>({where:()=>from(0)})},panel:()=>document.body,element:node,rajanSocialButton:text=>node('button',text),rajanAvatar:()=>node('span'),handleFor:async id=>id,rajanBlocked:id=>id.startsWith('blocked'),publicCard(){},addRajanFollow(){}};
+ await run(snippet('async function peopleList(','// Read existing activity'),env,'peopleList')('a','followingId');
+ assert.match(document.body.textContent,/@friend/);assert.doesNotMatch(document.body.textContent,/No accounts yet/);
 });

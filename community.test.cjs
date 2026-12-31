@@ -71,7 +71,9 @@ const setup = async (handle, withCode) => {
   const alerts = [],
     media = [],
     watchers = [],
+    painted = [],
     errors = [];
+  let links = 0;
   const fakeFetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
     if (url.startsWith('https://firestore.googleapis.com/') && /:run(Aggregation)?Query$/.test(url)) {
@@ -91,7 +93,7 @@ const setup = async (handle, withCode) => {
         ok: true,
         json: async () => ({
           signedUrl:
-            new URL(url).origin + '/storage/v1/object/sign/rajan-reels/' + r.storagePath + '?token=mock',
+            new URL(url).origin + '/storage/v1/object/sign/rajan-reels/' + r.storagePath + '?token=mock' + ++links,
         }),
       };
     }
@@ -135,7 +137,7 @@ const setup = async (handle, withCode) => {
       setTimeout(() => this.onload(), 0);
     }
   }
-  w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {}, drawImage() {} });
+  w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() { painted.push(this.fillStyle); }, drawImage() { painted.push('photo'); } });
   w.HTMLCanvasElement.prototype.toDataURL = () => photo;
   const ctx = {
     Image: FakeImage,
@@ -154,14 +156,15 @@ const setup = async (handle, withCode) => {
     setTimeout: w.setTimeout.bind(w),
     clearTimeout: w.clearTimeout.bind(w),
     IntersectionObserver: IO,
+    Event: w.Event,
     matchMedia: () => ({ matches: !!w.standalone }),
   };
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deliverRajanMessage,rajanBack};',
   )(...Object.values(ctx));
-  const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
+  const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle };
   clients.push(c);
   const email = handle + '@example.test',
     pw = randomUUID();
@@ -358,6 +361,17 @@ async function run() {
   );
   obs.fn([{ target: v, intersectionRatio: 0.1 }]);
   check(b.media.at(-1)[0] === 'pause', 'autoplay pauses on scroll');
+  // The link of a video that was prepared ahead can expire before the member gets to it.
+  b.api.showReels();
+  await wait(() => b.el('.reel-card video:not([src])'));
+  const early = b.el('.reel-card video:not([src])');
+  await early.closest('.reel-card').prepareVideo();
+  const expired = early.src;
+  Object.defineProperty(early, 'error', { value: { code: 4 } });
+  early.dispatchEvent(new b.w.Event('error'));
+  early.parentNode.querySelector('.load-reel').click();
+  await wait(() => early.parentNode.querySelector('.load-reel').textContent === 'REFRESH VIDEO');
+  check(early.src.includes('token=') && early.src !== expired, 'a retry asks for a new video link');
   const poll = () => b.el('.reel-poll'),
     [voteA, voteB] = b.d.querySelectorAll('.reel-poll-option');
   check(!poll().textContent.includes('%'), 'poll results stay hidden before voting');
@@ -449,6 +463,16 @@ async function run() {
   await b.api.sendChatMessage(chatId);
   await wait(() => a.el('#chatMessages').textContent.includes('Reply'));
   check(a.el('#chatMessages').textContent.includes('Seen'), 'two-way live chat and read receipts');
+  const enter = (keyCode) => b.el('#chatText').dispatchEvent(new b.w.KeyboardEvent('keydown', { key: 'Enter', keyCode, isComposing: true }));
+  b.el('#chatText').value = 'Namaste ji';
+  enter(229);
+  check(b.el('#chatText').value === 'Namaste ji', 'Enter that confirms a typed word does not send the message');
+  enter(13);
+  check(b.el('#chatText').value === '', 'Enter on an Android keyboard sends it');
+  await wait(() => a.el('#chatMessages').textContent.includes('Namaste ji') && !b.el('#sendChatBtn').disabled);
+  b.find('Chat options').onclick();
+  check(b.api.rajanBack() && !b.el('dialog[open]') && !!b.el('#chatText'), 'Back in the Android app closes the open panel first');
+  check(b.api.rajanBack() && !!b.el('#chatList') && b.api.rajanBack() && !!b.el('#feed') && !b.api.rajanBack(), 'then it goes back screen by screen, and leaves the app on Home');
   a.api.showHome();
   b.api.showHome();
   await wait(() => a.el('#storiesList small'));
@@ -593,6 +617,8 @@ async function run() {
       !!a.find('Show more'),
     'bounded first page shows a lower bound on total',
   );
+  const numbers = [...a.d.querySelectorAll('#profileGrid img')].map((img) => Number(/^Photo (\d+)$/.exec(img.alt)?.[1] || 0));
+  check(numbers.filter(Boolean).length > 8 && numbers.join() === [...numbers].sort((x, y) => y - x).join(), 'the loaded photos are shown newest first');
   await a.find('Show more').onclick();
   check(
     a.el('#profilePostCount').textContent === '14' &&
@@ -695,7 +721,15 @@ async function run() {
     value: '',
   });
   check(a.alerts.at(-1).includes('Profile Photo Firebase mein save'), 'profile photo saved');
+  // The small copy for other members is made from the photo that was painted here.
+  check(a.painted.slice(-3).join() === '#ffffff,photo,photo', 'clear parts of a profile photo become white, not black');
   const c = await setup('carol', true);
+  await c.db.disableNetwork();
+  c.api.showMessages();
+  await wait(() => c.el('#chatList').textContent.includes('load nahi hua'));
+  await c.db.enableNetwork();
+  await wait(() => c.el('#chatList').textContent.includes('koi chat nahi'));
+  check(true, 'a list says that it is empty only after the server has answered');
   c.api.showSearch();
   c.el('#searchInput').value = 'alpha';
   await c.api.searchUsers();
@@ -743,6 +777,24 @@ async function run() {
   a.api.showMessages();
   await wait(() => a.el('#chatList').textContent.includes('carol'));
   check(a.el('#requestsButton').textContent === 'Requests', 'an accepted request moves to messages');
+  const chatOrder = () => [...a.d.querySelectorAll('#chatList .chat-row')].map((node) => (node.textContent.includes('bravo') ? 'bravo' : 'carol')).join();
+  check(chatOrder() === 'carol,bravo', 'the chat with the newest message is first');
+  await a.db.disableNetwork();
+  const delivery = a.api.deliverRajanMessage(a.db.collection('chats').doc(chatId), 'Abhi aata hoon');
+  await wait(() => a.el('#chatList').textContent.includes('Abhi aata hoon'));
+  check(chatOrder() === 'bravo,carol', 'also while that message is still being saved');
+  await a.db.enableNetwork();
+  await delivery;
+  a.el('#chatList .chat-row').dataset.before = 'redraw';
+  await c.api.openChatWithUser(a.uid, 'alpha');
+  await wait(() => a.el('#chatList .chat-row') && !a.el('#chatList [data-before]'));
+  check(chatOrder() === 'bravo,carol', 'a member who only opens a chat does not move it up');
+  await b.api.openChatWithUser(c.uid, 'carol');
+  b.api.showMessages();
+  await wait(() => b.el('#chatList').textContent.includes('carolNo messages yet'));
+  c.api.showMessages();
+  await wait(() => c.el('#chatList').textContent.includes('alpha'));
+  check(!c.el('#chatList').textContent.includes('bravo'), 'and an empty chat is listed only for the member who opened it');
   // Settings and activity.
   await b.api.showProfile();
   check(b.find('Settings').getAttribute('onclick') === 'showSettings()', 'the three-line button opens settings');

@@ -156,12 +156,23 @@ public class MainActivity extends Activity {
         fileCallback = null;
     }
 
+    // The page's screens are not in the browser history, so the page is asked to go back first.
+    // It answers false on its first screen.
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
+        webView.evaluateJavascript(
+            "typeof rajanBack === 'function' && rajanBack()",
+            new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String handled) {
+                    if ("true".equals(handled)) return;
+                    if (webView.canGoBack()) {
+                        webView.goBack();
+                    } else {
+                        MainActivity.super.onBackPressed();
+                    }
+                }
+            }
+        );
     }
 }

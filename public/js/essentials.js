@@ -128,11 +128,13 @@ const rajanScreens = () => ({shorts: showReels, search: showSearch, chats: showM
 
 // Every screen names itself, so a reload or a link opens it again. up is where Back leads.
 let rajanBackWatcher = null;
+let rajanUp = null;
 let rajanScreen = null;
 function rajanAt(name, up) {
     // A screen that is drawn at once would otherwise keep the scroll position of the one before.
     if (name !== rajanScreen) window.scrollTo(0, 0);
     rajanScreen = name;
+    rajanUp = up;
     window.history.replaceState(null, '', window.location.pathname + (name && '#' + name));
     rajanBackWatcher?.destroy();
     rajanBackWatcher = null;
@@ -141,6 +143,18 @@ function rajanAt(name, up) {
     if (!up || !window.CloseWatcher || !matchMedia('(pointer: coarse)').matches) return;
     rajanBackWatcher = new window.CloseWatcher();
     rajanBackWatcher.onclose = () => { rajanBackWatcher = null; up(); };
+}
+
+// The Android app calls this for its Back button, because the screens are not in the browser's history.
+// Returns false on the first screen, where Back leaves the app.
+function rajanBack() {
+    const open = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (open) {
+        // As in Chrome, a dialog can ask first, for example before an unfinished story is lost.
+        if (open.dispatchEvent(new Event('cancel', {cancelable: true}))) open.close();
+    } else if (rajanUp) rajanUp();
+    else return false;
+    return true;
 }
 
 function openRajanAddress(hash) {
