@@ -1,18 +1,19 @@
-const CACHE_NAME = "rajan-social-social-v39";
+const CACHE_NAME = "rajan-social-social-v43";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=39",
-  "./js/essentials.js?v=social-v39",
-  "./js/docs-worker.js?v=social-v39",
-  "./js/app.js?v=social-v39",
-  "./js/settings.js?v=social-v39",
-  "./js/safety.js?v=social-v39",
-  "./js/account-delete.js?v=social-v39",
-  "./js/stories.js?v=social-v39",
-  "./js/story-audio.js?v=social-v39",
-  "./js/story-editor.js?v=social-v39",
-  "./js/install.js?v=social-v39",
+  "./privacy.html",
+  "./css/style.css?v=43",
+  "./js/essentials.js?v=social-v43",
+  "./js/docs-worker.js?v=social-v43",
+  "./js/app.js?v=social-v43",
+  "./js/settings.js?v=social-v43",
+  "./js/safety.js?v=social-v43",
+  "./js/account-delete.js?v=social-v43",
+  "./js/stories.js?v=social-v43",
+  "./js/story-audio.js?v=social-v43",
+  "./js/story-editor.js?v=social-v43",
+  "./js/install.js?v=social-v43",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -52,7 +53,7 @@ self.addEventListener("fetch", event => {
     event.respondWith(app
       ? Promise.race([page.catch(() => null), new Promise(resolve => setTimeout(resolve, 1000, null))])
           .then(async response => response || await saved() || page)
-      : page.catch(saved));
+      : page.catch(async () => await caches.match(request) || saved()));
     return;
   }
 

@@ -300,3 +300,39 @@ test('the device list keeps a newer request to log out',async()=>{
   assert.equal('devices.d1' in change,false);assert.equal(change['devices.d1.name'],'Phone');assert.equal('devices.d1.out' in change,cleared);
  }
 });
+
+test('OTP verification prevents a competing resend or link request', async () => {
+ const replies=[{wait:0},{error:'wrong',left:4},{wait:0}];
+ const f=otpFixture(replies);
+ await f.api.startRajanOtp(f.user,'');
+ const [verify,resend,link]=f.document.querySelectorAll('.otp button');
+ const input=f.document.querySelector('#otpCode');
+ input.value='123456';
+ const pending=input.oninput();
+ const locked=[verify,resend,link,input].every(el=>el.disabled);
+ await Promise.all([pending,resend.onclick()]);
+ assert.equal(locked,true);
+ assert.equal(replies.length,1);
+ assert.match(f.document.querySelector('.otp-status').textContent,/4 mauke/);
+ assert.equal(resend.disabled,false);
+});
+test('OTP resend recovers when refreshing a verified session fails', async () => {
+ const f=otpFixture([{wait:0},{verified:true},{wait:0}]);
+ f.user.reload=async()=>{throw Object.assign(Error('offline'),{code:'auth/network-request-failed'})};
+ await f.api.startRajanOtp(f.user,'');
+ const resend=f.document.querySelectorAll('.otp button')[1];
+ await resend.onclick();
+ assert.equal(resend.disabled,false);
+ assert.match(f.document.querySelector('.otp-status').textContent,/Internet/);
+ await resend.onclick();
+ assert.match(f.document.querySelector('.otp-status').textContent,/Naya code bhej diya/);
+});
+test('pasting six Hindi digits with spaces verifies once without truncation', async () => {
+ const replies=[{wait:0},{error:'wrong',left:4}];
+ const f=otpFixture(replies);
+ await f.api.startRajanOtp(f.user,'');
+ const input=f.document.querySelector('#otpCode');
+ input.value='१२३ ४५६'.slice(0,input.maxLength);
+ await input.oninput();
+ assert.equal(replies.length,0);
+});

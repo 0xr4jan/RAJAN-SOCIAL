@@ -368,6 +368,21 @@ async function run() {
     v.muted && b.media.some(([s, t]) => s === 'play' && t === v),
     'private reel autoplay request uses mock signed playback URL',
   );
+  const hide = (hidden) => {
+    Object.defineProperty(b.d, 'hidden', { value: hidden, configurable: true });
+    b.d.dispatchEvent(new b.w.Event('visibilitychange'));
+  };
+  const plays = () => b.media.filter(([s, t]) => s === 'play' && t === v).length;
+  let playsBefore = plays();
+  hide(true);
+  hide(false);
+  check(plays() === playsBefore + 1, 'a short goes on when the app is in front again');
+  // The phone's own data saver does not stop autoplay; the switch in Social's settings does.
+  Object.defineProperty(b.w.navigator, 'connection', { value: { saveData: true }, configurable: true });
+  playsBefore = plays();
+  obs.fn([{ target: v, intersectionRatio: 0.95 }]);
+  check(plays() === playsBefore + 1, 'a short plays by itself with the data saver of the phone on');
+  delete b.w.navigator.connection;
   obs.fn([{ target: v, intersectionRatio: 0.1 }]);
   check(b.media.at(-1)[0] === 'pause', 'autoplay pauses on scroll');
   // The link of a video that was prepared ahead can expire before the member gets to it.

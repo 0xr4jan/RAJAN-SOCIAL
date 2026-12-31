@@ -263,7 +263,8 @@ function showRajanOtp(user, first) {
   input.id = "otpCode";
   input.inputMode = "numeric";
   input.autocomplete = "one-time-code";
-  input.maxLength = 6;
+  // Accept formatted paste (e.g. "123 456") before normalizing the digits.
+  input.maxLength = 32;
   input.placeholder = "000000";
   input.setAttribute("aria-label", "6 digit code");
   const status = element("p", null, "otp-status");
@@ -274,31 +275,37 @@ function showRajanOtp(user, first) {
   const submit = element("button", "Verify", "primary");
   const resend = element("button", "Naya code bhejein");
   resend.type = "button";
-  let timer;
+  let timer, busy = false, cooling = false;
+  function setBusy(value) {
+    busy = value;
+    input.disabled = submit.disabled = link.disabled = value;
+    resend.disabled = value || cooling;
+  }
+  const active = () => box.isConnected && auth.currentUser?.uid === user.uid;
   const countdown = seconds => {
     clearInterval(timer);
     const until = Date.now() + seconds * 1000;
     const tick = () => {
       const left = Math.ceil((until - Date.now()) / 1000);
       if (left <= 0 || !box.isConnected) clearInterval(timer);
-      resend.disabled = left > 0;
+      cooling = left > 0;
+      resend.disabled = busy || cooling;
       resend.textContent = "Naya code bhejein" + (left > 0 ? " (" + left + "s)" : "");
     };
     timer = setInterval(tick, 1000);
     tick();
   };
 
-  let checking = false;
   const check = async () => {
     const code = input.value;
-    if (checking) return;
+    if (busy || !active()) return;
     if (code.length !== 6) { status.textContent = "Email mein aaya 6 digit ka code likhein."; return; }
-    checking = submit.disabled = true;
+    setBusy(true);
     status.textContent = "Code check ho raha hai...";
     try {
       const result = await rajanOtpRequest(user, { action: "verify", code });
+      if (!active()) return;
       if (result.verified) {
-        clearInterval(timer);
         await finishRajanOtp(user);
         return;
       }
@@ -307,7 +314,7 @@ function showRajanOtp(user, first) {
     } catch (error) {
       status.textContent = rajanAuthError(error);
     } finally {
-      checking = submit.disabled = false;
+      setBusy(false);
     }
   };
   box.onsubmit = event => { event.preventDefault(); return check(); };
@@ -317,22 +324,37 @@ function showRajanOtp(user, first) {
     if (input.value.length === 6) return check();
   };
   resend.onclick = async () => {
-    resend.disabled = true;
+    if (busy || cooling || !active()) return;
+    setBusy(true);
     status.textContent = "Code bheja ja raha hai...";
-    const result = await rajanOtpRequest(user, { action: "resend" });
-    if (result.verified) return finishRajanOtp(user);
-    status.textContent = result.error ? rajanOtpMessage(result) : "Naya code bhej diya gaya hai.";
-    countdown(result.wait || 0);
+    try {
+      const result = await rajanOtpRequest(user, { action: "resend" });
+      if (!active()) return;
+      if (result.verified) return await finishRajanOtp(user);
+      if (!result.error) input.value = "";
+      status.textContent = result.error ? rajanOtpMessage(result) : "Naya code bhej diya gaya hai.";
+      countdown(result.wait || 0);
+    } catch (error) {
+      status.textContent = rajanAuthError(error);
+    } finally {
+      setBusy(false);
+    }
   };
   // A way in when the code never arrives.
   const link = element("button", "Code nahi aaya? Link se verify karein", "quiet");
   link.type = "button";
-  link.onclick = () => {
-    link.disabled = true;
-    // Keeps the sign-out below from reloading the page before its message is read.
+  link.onclick = async () => {
+    if (busy || !active()) return;
+    setBusy(true);
     rajanAuthActionInProgress = true;
-    clearInterval(timer);
-    return sendRajanVerificationLink(user, "");
+    try {
+      await sendRajanVerificationLink(user, "");
+    } catch (error) {
+      status.textContent = rajanAuthError(error);
+    } finally {
+      rajanAuthActionInProgress = false;
+      setBusy(false);
+    }
   };
   const leave = element("button", "Doosre account se login karein", "quiet");
   leave.type = "button";
@@ -1459,9 +1481,10 @@ async function uploadRajanReel() {
     }
 }
 
-// Returns false when the short is gone but its video file still has to be removed later.
 // Deleted while the app was open. A repost of one of them must not bring it back.
 const rajanGoneShorts = new Set();
+
+// Returns false when the short is gone but its video file still has to be removed later.
 async function removeRajanReel(user, reelId) {
     const ref = db.collection("reels").doc(reelId);
     const snapshot = await ref.get();
@@ -1582,7 +1605,7 @@ function rajanReelCard(doc) {
     tap.onclick = () => {
         if (!video.getAttribute("src")) load.click();
         else if (video.paused) video.play().catch(() => {});
-        else video.pause();
+        else { card.stoppedByTap = true; video.pause(); }
     };
     const paintPlaying = playing => {
         card.classList.toggle("playing", playing);
@@ -1623,7 +1646,7 @@ function rajanReelCard(doc) {
         card.classList.toggle("wide", video.videoWidth > video.videoHeight * .8);
     });
     video.addEventListener("waiting", () => message("Buffering..."));
-    video.addEventListener("play", () => paintPlaying(true));
+    video.addEventListener("play", () => { card.stoppedByTap = false; paintPlaying(true); });
     video.addEventListener("pause", () => paintPlaying(false));
     video.addEventListener("playing", () => { message(""); load.hidden = true; });
     video.addEventListener("error", () => {
@@ -1707,6 +1730,8 @@ async function loadRajanReels() {
     if (!list) return;
     list.drawing = null;
     const tab = rajanReelsTab;
+    // Going to the other tab and back starts again. Only the last start may draw.
+    const asked = list.asked = {};
     const note = text => list.replaceChildren(element("p", text, "empty"));
     note("Loading Shorts...");
 
@@ -1714,7 +1739,7 @@ async function loadRajanReels() {
     if (tab === "friends") {
         try { friends = new Set(await rajanFollowedIds()); }
         catch (error) {
-            const here = () => list.isConnected && tab === rajanReelsTab;
+            const here = () => list.isConnected && list.asked === asked;
             if (!here()) return;
             note(rajanLoadError("Friends", error));
             if (error.code !== "unavailable") return;
@@ -1722,7 +1747,7 @@ async function loadRajanReels() {
             rajanServerDoc(db.collection("users").doc(auth.currentUser.uid)).then(() => { if (here()) loadRajanReels(); }).catch(() => {});
             return;
         }
-        if (!list.isConnected || tab !== rajanReelsTab) return;
+        if (!list.isConnected || list.asked !== asked) return;
     }
 
     if (friends) {
@@ -1740,7 +1765,7 @@ async function loadRajanReels() {
     rajanReelsUnsub = watchRajanList(db.collection("reels")
         .orderBy("createdAt", "desc")
         .limit(30), snapshot => {
-            if (!list.isConnected || tab !== rajanReelsTab) return;
+            if (!list.isConnected || list.asked !== asked) return;
             const docs = snapshot.docs, full = docs.length === 30;
             for (const {type, doc} of snapshot.docChanges()) {
                 if (type !== "removed" || !cards.has(doc.id)) continue;
@@ -1930,7 +1955,7 @@ function showReels() {
         <span></span>
       </header>
 
-      <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause()">
+      <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause();resumeCinema()">
         <header><h2>New short</h2>
           <button type="button" onclick="this.closest('dialog').close()">Close</button></header>
         <section class="reel-upload-box">
@@ -2314,6 +2339,7 @@ async function openProfileMedia(kind, doc) {
             video.controls = true;
             video.playsInline = true;
             video.muted = true;
+            video.loop = true;
             video.src = src;
             video.onerror = () => {
                 if (view.open) video.replaceWith(element("p", "Video unavailable. Reopen to retry."));
@@ -3403,6 +3429,21 @@ function playRajanShort(video){
     });
 }
 let cinemaObserver,cinemaActive;
+// Shorts play by themselves unless Data saver is on in Social's own settings. The phone's data saver only stops
+// loading ahead, and its "remove animations" (which battery savers also turn on) is about effects, not videos.
+function startRajanShort(video){
+    if(rajanSettings().dataSaver)return;
+    if(video.getAttribute('src')&&!video.error){playRajanShort(video);return}
+    // Nothing is loaded yet, or the link that was prepared ahead no longer works.
+    const load=video.closest('article').querySelector('.load-reel');
+    if(load&&!load.disabled)load.click();
+}
+// Goes on with the short on screen after the app or the upload sheet was in front of it.
+function resumeCinema(){
+    const video=cinemaActive;
+    if(!video?.isConnected||!video.paused||document.hidden||document.querySelector('#reelSheet[open]'))return;
+    if(!video.closest('article').stoppedByTap)startRajanShort(video);
+}
 function stopCinema(){
     cinemaObserver?.disconnect();cinemaObserver=null;
     cinemaActive?.pause();cinemaActive=null;
@@ -3422,20 +3463,20 @@ function watchVideo(video){
     cinemaObserver??=new IntersectionObserver(entries=>{
         for(const e of entries){
             const v=e.target;
-            if(!v.isConnected||e.intersectionRatio<0.6||document.hidden){
+            if(!v.isConnected||e.intersectionRatio<0.6){
                 v.pause();if(cinemaActive===v)cinemaActive=null;continue;
             }
             if(cinemaActive!==v)cinemaActive?.pause();
             cinemaActive=v;
+            // It starts when the app is in front again.
+            if(document.hidden){v.pause();continue}
             tidyRajanVideos(v);
-            if(rajanSettings().dataSaver||matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
-            if(v.getAttribute('src'))playRajanShort(v);
-            else {const b=v.closest('article').querySelector('.load-reel');if(b&&!b.disabled&&b.textContent==='LOAD VIDEO')b.click()}
+            startRajanShort(v);
         }
     },{threshold:[0,.6]});
     cinemaObserver.observe(video);
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActive?.pause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActive?.pause();else resumeCinema()});
 
 // Every screen is black, so the Android system bars stay dark.
 window.SocialAndroid?.setDarkBars(true);
