@@ -612,3 +612,12 @@ body:has(.rs-cinema){overflow:hidden}
 .rs-cinema .reel-card>button{margin-left:14px}
 .rs-cinema .rs-exit{top:calc(10px + env(safe-area-inset-top));right:14px;margin:0;min-height:44px;border-radius:24px;background:#111d;border:1px solid #ffffff55}
 @media(orientation:landscape) and (max-height:500px){.rs-cinema .reel-card video{height:100dvh}}
+
+/* Reel polls */
+div.reel-poll{display:grid;gap:8px;margin:12px 0}
+.reel-poll strong{color:white;font-size:15px;overflow-wrap:anywhere}
+.reel-poll p{margin:0;font-size:12px}
+.reel-poll .reel-poll-option{display:flex;justify-content:space-between;gap:12px;width:100%;min-height:44px;margin:0;text-align:left;overflow-wrap:anywhere;color:white;border:1px solid var(--edge);background:linear-gradient(90deg,#ffcf5740 var(--share,0%),#24262e var(--share,0%))}
+.reel-poll-option[aria-pressed=true]{border-color:var(--accent)}
+.reel-poll-option span:last-child{flex-shrink:0}
+.rs-cinema .reel-poll{padding-inline:14px}

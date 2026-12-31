@@ -230,6 +230,20 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // One changeable vote per member, only on reels that have a poll.
+    match /reels/{reelId}/votes/{uid} {
+      allow get: if verified() && visibleContent('reels', reelId);
+      allow list: if verified() && visibleContent('reels', reelId)
+        && request.query.limit <= 101;
+      allow create, update: if verified() && visibleContent('reels', reelId)
+        && request.auth.uid == uid
+        && get(/databases/$(database)/documents/reels/$(reelId)).data.poll != null
+        && request.resource.data.keys().hasOnly(['option', 'createdAt'])
+        && request.resource.data.option in ['A', 'B']
+        && request.resource.data.createdAt == request.time;
+      allow delete: if false;
+    }
+
     match /{kind}/{contentId}/comments/{commentId} {
       allow get: if verified() && visibleContent(kind, contentId);
       allow list: if verified() && visibleContent(kind, contentId)

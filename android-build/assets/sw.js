@@ -1,9 +1,9 @@
-const CACHE_NAME = "rajan-social-pwa-v1";
+const CACHE_NAME = "rajan-social-social-v15";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css",
-  "./js/app.js",
+  "./css/style.css?v=15",
+  "./js/app.js?v=social-v15",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png"
@@ -20,7 +20,7 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(key => key !== CACHE_NAME)
+      Promise.all(keys.filter(key => key.startsWith("rajan-social-") && key !== CACHE_NAME)
         .map(key => caches.delete(key)))
     ).then(() => self.clients.claim())
   );

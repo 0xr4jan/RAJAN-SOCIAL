@@ -132,6 +132,23 @@ test('path types, extensions and owner checks survive malformed input',async()=>
  await assertFails(setDoc(doc(anon,'reels','bad'),reel('alice')));
 });
 
+test('poll votes are one per verified member and only on reels with a poll',async()=>{
+ const vote=(db,reelId,uid)=>doc(db,'reels',reelId,'votes',uid), data={option:'A',createdAt:serverTimestamp()};
+ await assertSucceeds(setDoc(doc(alice,'reels','poll'),reel('alice',{poll:{question:'Q?',optionA:'Yes',optionB:'No'}})));
+ await assertSucceeds(setDoc(doc(alice,'reels','no-poll'),reel('alice')));
+ await assertSucceeds(setDoc(vote(bob,'poll','bob'),data));
+ await assertSucceeds(setDoc(vote(bob,'poll','bob'),{...data,option:'B'}));
+ await assertFails(setDoc(vote(bob,'poll','carol'),data));
+ await assertFails(setDoc(vote(bob,'poll','bob'),{...data,option:'C'}));
+ await assertFails(setDoc(vote(bob,'poll','bob'),{...data,extra:1}));
+ await assertFails(setDoc(vote(bob,'no-poll','bob'),data));
+ await assertFails(setDoc(vote(bob,'missing','bob'),data));
+ await assertFails(setDoc(vote(anon,'poll','bob'),data));
+ const votes=(db)=>collection(db,'reels','poll','votes');
+ await assertSucceeds(getDocs(query(votes(alice),where('option','==','B'),limit(101))));
+ await assertFails(getDocs(votes(alice)));
+ await assertFails(getDocs(query(votes(anon),limit(101))));
+});
 test('social activity is scoped to existing posts/reels and verified users', async()=>{
  const postId='social-post';
  const post=db=>doc(db,'posts',postId);

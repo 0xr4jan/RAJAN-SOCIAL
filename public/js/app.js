@@ -990,11 +990,7 @@ function loadRajanReels() {
                 }
 
                 if (d.poll && d.poll.question) {
-                    const poll = document.createElement("p");
-                    poll.className = "reel-poll";
-                    poll.textContent = "Poll: " + d.poll.question +
-                        " | " + d.poll.optionA + " / " + d.poll.optionB;
-                    card.appendChild(poll);
+                    addRajanPoll(card, doc.id, d);
                 }
 
                 if (auth.currentUser && d.userId === auth.currentUser.uid) {
@@ -1202,7 +1198,7 @@ async function showProfile() {
         <div class="profile-tabs">
           <button class="active" aria-label="My posts" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">▦</button>
           <button aria-label="My reels" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">▷</button>
-          <button aria-label="Tagged posts" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">♧</button>
+          <button aria-label="Tagged reels" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">♧</button>
         </div>
 
         <div id="profileGrid" class="profile-grid" aria-live="polite"></div>
@@ -1333,11 +1329,10 @@ function switchRajanProfileTab(tab, button) {
     return renderRajanProfileGrid(tab);
 }
 
-// Only request a signed URL when the owner actually opens a private reel.
+// Only request a signed URL when the member actually opens a private reel.
 async function openProfileMedia(kind, doc) {
     const user = rajanSocialUser();
     const data = doc.data();
-    if (data.userId !== user.uid) return;
     const view = panel(kind === "posts" ? "Photo" : "Reel");
     if (kind === "posts") {
         const image = element("img");
@@ -1377,12 +1372,11 @@ async function renderRajanProfileGrid(kind) {
     const uid = auth.currentUser?.uid;
     if (!grid || !uid) return;
     const version = ++profileGridVersion;
-    if (kind !== "posts" && kind !== "reels") {
-        grid.replaceChildren(element("div", "No tagged posts yet.", "profile-empty"));
-        return;
-    }
     const photos = kind === "posts";
-    const pageSize = 12;
+    const tagged = kind === "tagged";
+    // Tags are saved as text and cannot be queried, so scan the newest reels in larger pages.
+    const pageSize = tagged ? 50 : 12;
+    let handle = "";
     const more = rajanSocialButton("Show more", loadPage);
     more.className = "profile-more";
     grid.replaceChildren(more);
@@ -1393,7 +1387,10 @@ async function renderRajanProfileGrid(kind) {
         more.disabled = true;
         more.textContent = "Loading…";
         try {
-            let query = db.collection(kind).where("userId", "==", uid).limit(pageSize + 1);
+            if (tagged && !handle) handle = await handleFor(uid);
+            let query = tagged
+                ? db.collection("reels").orderBy("createdAt", "desc").limit(pageSize + 1)
+                : db.collection(kind).where("userId", "==", uid).limit(pageSize + 1);
             if (cursor) query = query.startAfter(cursor);
             const snap = await query.get();
             if (!grid.isConnected || auth.currentUser?.uid !== uid) return;
@@ -1406,20 +1403,20 @@ async function renderRajanProfileGrid(kind) {
             if (version !== profileGridVersion) return;
             for (const doc of page) {
                 const data = doc.data();
-                if (data.userId !== uid) continue;
+                if (tagged ? !handle || !rajanTagsMember(data.taggedPeople, handle) : data.userId !== uid) continue;
                 if (photos) {
                     if (typeof data.mediaData !== "string" ||
                         !data.mediaData.startsWith("data:image/jpeg;base64,") ||
                         data.mediaData.length > 710 * 1024) continue;
                 } else if (data.storagePath != null) {
-                    if (!validRajanStoragePath(data.storagePath, uid)) continue;
+                    if (!validRajanStoragePath(data.storagePath, data.userId)) continue;
                 } else {
                     try {
                         const link = new URL(data.videoUrl);
                         if (link.protocol !== "https:" || link.username || link.password) continue;
                     } catch { continue; }
                 }
-                const tile = rajanSocialButton("", () => openProfileMedia(kind, doc));
+                const tile = rajanSocialButton("", () => openProfileMedia(photos ? "posts" : "reels", doc));
                 tile.className = "profile-grid-item";
                 if (photos) {
                     const image = element("img");
@@ -1433,10 +1430,10 @@ async function renderRajanProfileGrid(kind) {
                 grid.insertBefore(tile, more);
             }
             cursor = page.at(-1);
-            if (hasMore) more.textContent = "Show more";
+            if (hasMore) more.textContent = tagged ? "Check older reels" : "Show more";
             else more.remove();
             if (!grid.children.length) {
-                grid.append(element("div", photos ? "No photos yet." : "No reels yet.", "profile-empty"));
+                grid.append(element("div", photos ? "No photos yet." : tagged ? "No tagged reels yet." : "No reels yet.", "profile-empty"));
             }
         } catch {
             more.textContent = "Could not load " + kind + ". Retry";
@@ -2156,4 +2153,54 @@ function rajanCreate() {
     const input = document.getElementById('media');
     input?.scrollIntoView({block:'center'});
     input?.click();
+}
+
+// Poll votes live beside the reel, one document per member, so a vote can be changed but not repeated.
+function addRajanPoll(card, reelId, data) {
+    const votes = db.collection('reels').doc(reelId).collection('votes');
+    const box = element('div', null, 'reel-poll');
+    const status = element('p');
+    status.setAttribute('role', 'status');
+    const options = [['A', data.poll.optionA], ['B', data.poll.optionB]].map(([key, label]) => {
+        const result = element('span');
+        const button = rajanSocialButton('', async () => {
+            const user = rajanSocialUser();
+            await votes.doc(user.uid).set({option: key, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            await showResults(user, key);
+        });
+        button.className = 'reel-poll-option';
+        button.setAttribute('aria-pressed', 'false');
+        button.append(element('span', label), result);
+        return {key, button, result};
+    });
+    async function showResults(user, chosen) {
+        const [a, b] = await Promise.all(options.map(o =>
+            votes.where('option', '==', o.key).limit(101).get()));
+        if (!box.isConnected || auth.currentUser?.uid !== user.uid) return;
+        const total = a.size + b.size;
+        const exact = a.size <= 100 && b.size <= 100;
+        [a.size, b.size].forEach((size, i) => {
+            const {key, button, result} = options[i];
+            const share = total ? Math.round(100 * size / total) : 0;
+            // Counts stop at 100, so a percentage would be wrong beyond that.
+            result.textContent = rajanCountLabel(size) + (exact ? ' · ' + share + '%' : '');
+            button.style.setProperty('--share', exact ? share + '%' : '0%');
+            button.setAttribute('aria-pressed', String(key === chosen));
+        });
+        status.textContent = chosen ? 'Vote ho gaya. Badalne ke liye dusra option dabayein.' : 'Abhi tak ke votes.';
+    }
+    box.append(element('strong', data.poll.question), ...options.map(o => o.button), status);
+    card.append(box);
+    // Members see results after voting; the reel's owner always sees them.
+    const user = auth.currentUser;
+    if (!user) return;
+    votes.doc(user.uid).get().then(mine => {
+        const chosen = mine.exists ? mine.data().option : null;
+        if (chosen || data.userId === user.uid) return showResults(user, chosen);
+    }).catch(() => { status.textContent = 'Poll results abhi load nahi hue.'; });
+}
+
+function rajanTagsMember(taggedPeople, handle) {
+    return String(taggedPeople || '').toLowerCase().split(/[\s,]+/)
+        .some(name => name.replace(/^@/, '') === handle);
 }

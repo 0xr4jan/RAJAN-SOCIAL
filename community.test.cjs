@@ -241,12 +241,13 @@ async function run() {
   a.el('#rajanReelPollA').value = 'A';
   a.el('#rajanReelPollB').value = 'B';
   a.el('#rajanReelTags').value = '#demo';
+  a.el('#rajanReelPeople').value = '@Bravo, @bravo2';
   a.el('#rajanReelAI').checked = true;
   await a.api.uploadRajanReel();
   await wait(() => a.el('#reelsList .reel-card'));
   check(
     a.alerts.at(-1).includes('Shared to your story') &&
-      a.el('.reel-poll').textContent.includes('A / B') &&
+      a.d.querySelectorAll('.reel-poll-option').length === 2 &&
       a.el('.reel-details').textContent.includes('AI-generated'),
     'publish direct reel with poll, AI label, tags and story',
   );
@@ -278,6 +279,24 @@ async function run() {
   );
   obs.fn([{ target: v, intersectionRatio: 0.1 }]);
   check(b.media.at(-1)[0] === 'pause', 'autoplay pauses on scroll');
+  const poll = () => b.el('.reel-poll'),
+    [voteA, voteB] = b.d.querySelectorAll('.reel-poll-option');
+  check(!poll().textContent.includes('%'), 'poll results stay hidden before voting');
+  await voteA.onclick();
+  check(
+    voteA.textContent === 'A1 · 100%' && voteA.getAttribute('aria-pressed') === 'true',
+    'member votes in a reel poll',
+  );
+  await voteB.onclick();
+  check(
+    voteA.textContent === 'A0 · 0%' &&
+      voteB.textContent === 'B1 · 100%' &&
+      voteA.getAttribute('aria-pressed') === 'false',
+    'changed vote replaces the first one',
+  );
+  a.api.showReels();
+  await wait(() => a.el('.reel-poll')?.textContent.includes('B1 · 100%'));
+  check(true, 'reel owner sees results without voting');
   b.api.openCinema();
   const full = b.el('#reelsList').classList.contains('rs-cinema');
   await b.find('Exit').onclick();
@@ -290,7 +309,17 @@ async function run() {
     !!b.find('UNLIKE · 1') && b.el('.social-actions').textContent.includes('@bravo: Nice demo'),
     'like and comment on reel',
   );
+  await b.api.showProfile();
+  await b.api.switchRajanProfileTab('tagged', b.el('.profile-tabs button:nth-child(3)'));
+  check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tagged tab lists reels that tag the member');
+  await b.el('#profileGrid .profile-grid-item').onclick();
+  check(!!b.el('dialog video'), 'tagged reel from another member opens');
+  b.el('dialog').close();
+  b.api.showReels();
+  await wait(() => b.el('.load-reel'));
   await a.api.showProfile();
+  await a.api.switchRajanProfileTab('tagged', a.el('.profile-tabs button:nth-child(3)'));
+  check(a.el('#profileGrid').textContent === 'No tagged reels yet.', 'tagged tab is empty for an untagged member');
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(
     !a.el('#profileGrid').textContent.includes('Your reels will appear here.') &&
