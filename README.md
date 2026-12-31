@@ -76,7 +76,20 @@ RAJAN-SOCIAL/
 └── .github/workflows/static.yml
 ```
 
-The live `reel-upload` Edge Function is managed in Supabase. See [REEL_UPLOAD.md](REEL_UPLOAD.md) for its integration and release checks. The Android directory contains Android wrapper/build assets; the primary deployed application is the web/PWA.
+The live `reel-upload` Edge Function is managed in Supabase. See [REEL_UPLOAD.md](REEL_UPLOAD.md) for its integration and release checks. The Android directory contains the Android wrapper app; the primary deployed application is the web/PWA.
+
+### Android app
+
+With JDK 17 or later and the Android SDK:
+
+```sh
+cd android-build
+./gradlew assembleDebug
+```
+
+This makes `android-build/build/outputs/apk/debug/`, a test app that installs next to the real one. The app takes its pages straight from `public/`; the older copy in `android-build/assets/` is no longer used. Raise `versionCode` in `build.gradle.kts` for each version you hand out. `assembleRelease` makes an unsigned APK, which has to be signed with the release key outside the repository.
+
+Pull requests that change the Android directory build the app and open it once on an emulator. The test APK and a screenshot are attached to the run.
 
 ## Getting started
 

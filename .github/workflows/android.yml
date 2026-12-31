@@ -1,0 +1,62 @@
+# Builds the Android app and opens it once on an emulator.
+name: Android build
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["android-build/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android-build/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Build
+        working-directory: android-build
+        run: ./gradlew --no-daemon assembleDebug assembleRelease
+
+      - name: Open the app on an emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-34;google_apis;x86_64"
+          (yes || true) | sdkmanager --install emulator "$image" > /dev/null
+          echo no | avdmanager create avd --name test --package "$image"
+          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          adb install android-build/build/outputs/apk/debug/*.apk
+          adb logcat -c
+          adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
+          sleep 25
+          adb exec-out screencap -p > screen.png
+          adb logcat -d -s AndroidRuntime:E chromium:I > app.log
+          cat app.log
+          adb shell pidof com.rajan.social.test
+          ! grep -q "FATAL EXCEPTION" app.log
+
+      - name: Upload the test app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-android-test
+          path: |
+            android-build/build/outputs/apk/debug/*.apk
+            screen.png
+            app.log
+            emulator.log
