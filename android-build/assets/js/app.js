@@ -6,7 +6,7 @@ function rajanAuthError(error) {
     "auth/invalid-email": "Email address sahi nahi hai.",
     "auth/user-not-found": "Is Email se account nahi mila.",
     "auth/wrong-password": "Password galat hai.",
-    "auth/invalid-credential": "Email ya Password galat hai.",
+    "auth/invalid-credential": "Email ya Password galat hai. Password yaad na ho to Forgot password dabayein. Naye hain to Create account karein.",
     "auth/email-already-in-use": "Is Email se account pehle se bana hai.",
     "auth/weak-password": "Password kam se kam 6 characters ka rakhein.",
     "auth/too-many-requests": "Bahut attempts hue. Thodi der baad try karein.",
@@ -18,137 +18,162 @@ function rajanAuthError(error) {
   return messages[error.code] || error.message || "Kuch galat hua. Dobara try karein.";
 }
 
+// Shows that the login screen is working, so that a slow network does not look like a dead button.
+function rajanAuthBusy(text) {
+  const form = document.querySelector(".login-form");
+  if (!form) return;
+  for (const button of form.querySelectorAll("button")) button.disabled = !!text;
+  let status = form.querySelector(".otp-status");
+  if (!status) {
+    status = document.createElement("p");
+    status.className = "otp-status";
+    status.setAttribute("role", "status");
+    form.append(status);
+  }
+  status.textContent = text;
+}
+
+// Auth and Firestore are separate services. A failed signup must be resumable, not
+// automatically delete a Firebase account (the database commit may actually have succeeded).
+async function ensureRajanSignupProfile(user, displayName, username) {
+  if (auth.currentUser?.uid !== user.uid) throw Error("Login changed.");
+  if (!displayName || !/^[a-z0-9_]{3,20}$/.test(username)) throw Error("Valid name aur username bhariye.");
+  const uid = user.uid;
+  const userRef = db.collection("users").doc(uid);
+  const usernameRef = db.collection("usernames").doc(username);
+  return db.runTransaction(async tx => {
+    const existing = await tx.get(userRef);
+    // Never change an existing member's identity or profile during a repeat signup.
+    if (existing.exists) return { existing: true, legacy: !existing.data()?.username };
+    const claimed = await tx.get(usernameRef);
+    if (claimed.exists && claimed.data()?.uid !== uid) throw Error("RAJAN_USERNAME_TAKEN");
+    if (!claimed.exists) tx.set(usernameRef, { uid, username });
+    tx.set(userRef, { uid, email: user.email, displayName, username,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    return { existing: false, legacy: false };
+  });
+}
+
 async function signup() {
+  if (rajanAuthActionInProgress) return;
   const email = document.getElementById("username").value.trim().toLowerCase();
   const password = document.getElementById("password").value;
   const displayName = document.getElementById("displayName").value.trim();
   const username = document.getElementById("newUsername").value.trim().toLowerCase();
 
-  if (!email || !password || !displayName || !username) {
-    alert("Sabhi fields bhariye.");
-    return;
-  }
+  if (!email || !password || !displayName || !username) return alert("Sabhi fields bhariye.");
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) return alert("Username 3-20 characters ka hona chahiye. Sirf a-z, 0-9 aur _ use karein.");
+  if (password.length < 6) return alert("Password kam se kam 6 characters ka rakhein.");
 
-  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
-    alert("Username 3-20 characters ka hona chahiye. Sirf a-z, 0-9 aur _ use karein.");
-    return;
-  }
-
-  if (password.length < 6) {
-    alert("Password kam se kam 6 characters ka hona chahiye.");
-    return;
-  }
-
-  let newUser = null;
-  let accountSaved = false;
+  let user = null;
+  let saved = false;
   rajanAuthActionInProgress = true;
-
+  rajanAuthBusy("Account ban raha hai...");
   try {
     await rajanPersistenceReady;
-
-    const result = await auth.createUserWithEmailAndPassword(email, password);
-    newUser = result.user;
-
-    const uid = newUser.uid;
-    const usernameRef = db.collection("usernames").doc(username);
-    const userRef = db.collection("users").doc(uid);
-
-    await db.runTransaction(async transaction => {
-      const usernameDoc = await transaction.get(usernameRef);
-
-      if (usernameDoc.exists) {
-        throw new Error("RAJAN_USERNAME_TAKEN");
-      }
-
-      transaction.set(usernameRef, { uid, username });
-      transaction.set(userRef, {
-        uid,
-        email,
-        displayName,
-        username,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-    });
-
-    accountSaved = true;
-
-    await startRajanOtp(newUser, "Account ban gaya! ");
-
-  } catch (error) {
-    if (newUser && !accountSaved) {
-      try {
-        await newUser.delete();
-      } catch (cleanupError) {
-        console.error("Incomplete account cleanup:", cleanupError);
+    try {
+      user = (await auth.createUserWithEmailAndPassword(email, password)).user;
+    } catch (error) {
+      if (error.code !== "auth/email-already-in-use") throw error;
+      // Only resume the account if Firebase authenticates the same email and password.
+      try { user = (await auth.signInWithEmailAndPassword(email, password)).user; }
+      catch (loginError) {
+        if (["auth/wrong-password", "auth/invalid-credential", "auth/user-not-found"].includes(loginError.code)) {
+          alert("Is Email par account pehle se hai. Sahi password se Login karein ya Forgot Password use karein.");
+          return;
+        }
+        throw loginError;
       }
     }
-
+    const profile = await ensureRajanSignupProfile(user, displayName, username);
+    saved = true;
+    if (profile.legacy) alert("Existing account mil gaya. Purana profile surakshit hai; username ke liye support se sampark karein.");
+    else if (profile.existing && user.emailVerified) alert("Account pehle se bana hai. Login ho raha hai.");
+    await continueRajanAccount(user, profile.existing ? "Account mil gaya! " : "Account ban gaya! ");
+  } catch (error) {
     if (error.message === "RAJAN_USERNAME_TAKEN") {
-      alert("Yeh Username pehle se liya ja chuka hai. Dusra Username chunein.");
+      alert("Yeh Username pehle se liya ja chuka hai. Isi Email aur Password ke saath dusra Username chunein.");
+    } else if (user && !saved) {
+      alert("Account setup poora nahi hua: " + rajanAuthError(error) + ". Isi Email aur Password se dobara Create account karein.");
+    } else if (saved) {
+      alert("Account save ho gaya. Email verification ya Login dobara try karein: " + rajanAuthError(error));
     } else {
       alert("Signup Error: " + rajanAuthError(error));
     }
-  } finally {
-    rajanAuthActionInProgress = false;
-  }
+    // Leave the email account intact for a safe retry. Never delete an existing or ambiguous account.
+    if (user && auth.currentUser?.uid === user.uid) {
+      try { await auth.signOut(); } catch (cleanupError) { console.warn("Signup sign-out:", cleanupError); }
+    }
+  } finally { rajanAuthActionInProgress = false; rajanAuthBusy(""); }
 }
 
 async function login() {
+  if (rajanAuthActionInProgress) return;
   const email = document.getElementById("username").value.trim();
   const password = document.getElementById("password").value;
-
-  if (!email || !password) {
-    alert("Email aur Password bhariye.");
-    return;
-  }
-
+  if (!email || !password) return alert("Email aur Password bhariye.");
   rajanAuthActionInProgress = true;
-
+  rajanAuthBusy("Login ho raha hai...");
   try {
     await rajanPersistenceReady;
-
-    const result = await auth.signInWithEmailAndPassword(email, password);
-    const user = result.user;
-
-    if (!user.emailVerified) {
-      await startRajanOtp(user, "Email abhi verify nahi hua hai. ");
-      return;
-    }
-
-    await openRajanAccount(user);
-
-  } catch (error) {
-    alert("Login Error: " + rajanAuthError(error));
-  } finally {
-    rajanAuthActionInProgress = false;
-  }
+    const {user} = await auth.signInWithEmailAndPassword(email, password);
+    await continueRajanAccount(user, "Email abhi verify nahi hua hai. ");
+  } catch (error) { alert("Login Error: " + rajanAuthError(error)); }
+  finally { rajanAuthActionInProgress = false; rajanAuthBusy(""); }
 }
 
-async function openRajanAccount(user) {
-  const userRef = db.collection("users").doc(user.uid);
-  const userDoc = await userRef.get();
+async function continueRajanAccount(user, intro) {
+  const snapshot = await db.collection("users").doc(user.uid).get();
+  if (auth.currentUser?.uid !== user.uid) return;
+  if (!snapshot.exists) return showRajanCompleteSignup(user);
+  if (!user.emailVerified) return startRajanOtp(user, intro);
+  return openRajanAccount(user, snapshot);
+}
 
-  if (!userDoc.exists) {
-    await userRef.set({
-      uid: user.uid,
-      email: user.email,
-      createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
-  }
+function showRajanCompleteSignup(user) {
+  if (auth.currentUser?.uid !== user.uid) return;
+  document.body.className = "";
+  const form = element("form", null, "login");
+  const name = element("input");
+  name.placeholder = "Full name"; name.autocomplete = "name";
+  name.required = true; name.maxLength = 80;
+  const handle = element("input");
+  handle.placeholder = "Username"; handle.autocapitalize = "none";
+  handle.autocomplete = "username"; handle.required = true; handle.maxLength = 20;
+  const status = element("p", null, "otp-status");
+  status.setAttribute("role", "status");
+  const submit = element("button", "Complete registration", "primary");
+  submit.type = "submit";
+  const leave = element("button", "Doosre account se login karein", "quiet");
+  leave.type = "button";
+  leave.onclick = async () => { await auth.signOut(); location.reload(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || auth.currentUser?.uid !== user.uid) return;
+    submit.disabled = true;
+    rajanAuthActionInProgress = true;
+    try {
+      await ensureRajanSignupProfile(user, name.value.trim(), handle.value.trim().toLowerCase());
+      await continueRajanAccount(user, "Account ban gaya! ");
+    } catch (error) {
+      status.textContent = error.message === "RAJAN_USERNAME_TAKEN" ? "Yeh username liya ja chuka hai. Dusra chunein." : rajanAuthError(error);
+    } finally { submit.disabled = false; rajanAuthActionInProgress = false; }
+  };
+  form.append(element("h1", "Complete your account"),
+    element("p", "Email: " + user.email + ". Registration poora karne ke liye naam aur username chunein."),
+    name, handle, status, submit, leave);
+  document.body.replaceChildren(form);
+}
 
-  const data = userDoc.exists ? userDoc.data() : {};
-
-  localStorage.setItem(
-    "rajan_user",
-    data.displayName || data.username || user.email || "User"
-  );
-
-  if (data.username) {
-    localStorage.setItem("rajan_username", data.username);
-  } else {
-    localStorage.removeItem("rajan_username");
-  }
-
+async function openRajanAccount(user, snapshot) {
+  const userDoc = snapshot || await db.collection("users").doc(user.uid).get();
+  if (auth.currentUser?.uid !== user.uid) return;
+  if (!userDoc.exists) return showRajanCompleteSignup(user);
+  if (!user.emailVerified) return startRajanOtp(user, "Email verify karein. ");
+  const data = userDoc.data() || {};
+  localStorage.setItem("rajan_user", data.displayName || data.username || user.email || "User");
+  if (data.username) localStorage.setItem("rajan_username", data.username);
+  else localStorage.removeItem("rajan_username");
   showHome();
   openSharedLink();
 }
@@ -178,24 +203,30 @@ async function rajanOtpRequest(user, payload) {
 async function startRajanOtp(user, intro) {
   const result = await rajanOtpRequest(user, { action: "start" });
   if (result.verified) return finishRajanOtp(user);
-  if (result.error === "unavailable") return sendRajanVerificationLink(user, intro);
+  // "limit" here means that there is no working code and none can be sent today. The function also
+  // counts emails that failed, so a code screen would lock the member out for a day.
+  if (["unavailable", "limit"].includes(result.error)) return sendRajanVerificationLink(user, intro);
   showRajanOtp(user, result);
 }
 
 async function sendRajanVerificationLink(user, intro) {
-  let sent = true;
+  let sent = true, recent = false;
   try {
     await user.sendEmailVerification();
   } catch (error) {
     sent = false;
+    // Firebase refuses another link soon after the last one.
+    recent = error.code === "auth/too-many-requests";
     console.warn("Verification email:", error);
   }
   await auth.signOut();
   localStorage.removeItem("rajan_user");
   localStorage.removeItem("rajan_username");
   alert(intro + (sent
-    ? "Email par verification link bheja gaya hai. Email verify karke Login karein."
+    ? "Email par verification link bheja gaya hai. Inbox aur Spam folder dekhein, link kholein, phir Login karein."
+    : recent ? "Verification link pehle hi bheja ja chuka hai. Inbox aur Spam folder dekhein, link kholein, phir Login karein. Na mile to thodi der baad Login karein."
     : "Verification email abhi nahi gaya. Thodi der baad Login karein."));
+  if (!document.getElementById("username") || !document.getElementById("password")) location.reload();
 }
 
 async function finishRajanOtp(user) {
@@ -208,12 +239,12 @@ async function finishRajanOtp(user) {
 function rajanOtpMessage(result) {
   return {
     wait: "Naya code thodi der baad bhej sakte hain.",
-    limit: "Aaj ke liye code ki limit poori ho gayi. Kal dobara try karein.",
+    limit: "Aaj ke liye code ki limit poori ho gayi. Neeche se link mangwayein.",
     wrong: "Code galat hai." + (result.left ? " " + result.left + " mauke bache hain." : ""),
     expired: "Code purana ho gaya. Naya code bhejein.",
     locked: "Bahut baar galat code dala gaya. Naya code bhejein.",
     busy: "Ek request chal rahi hai. Dobara try karein.",
-    unavailable: "Internet check karke dobara try karein."
+    unavailable: "Abhi nahi ho paya. Internet check karein ya neeche se link mangwayein."
   }[result.error];
 }
 
@@ -285,11 +316,21 @@ function showRajanOtp(user, first) {
     status.textContent = result.error ? rajanOtpMessage(result) : "Naya code bhej diya gaya hai.";
     countdown(result.wait || 0);
   };
+  // A way in when the code never arrives.
+  const link = element("button", "Code nahi aaya? Link se verify karein", "quiet");
+  link.type = "button";
+  link.onclick = () => {
+    link.disabled = true;
+    // Keeps the sign-out below from reloading the page before its message is read.
+    rajanAuthActionInProgress = true;
+    clearInterval(timer);
+    return sendRajanVerificationLink(user, "");
+  };
   const leave = element("button", "Doosre account se login karein", "quiet");
   leave.type = "button";
   leave.onclick = async () => { await auth.signOut(); location.reload(); };
 
-  box.append(element("h1", "Email verify karein"), text, input, status, submit, resend, leave);
+  box.append(element("h1", "Email verify karein"), text, input, status, submit, resend, link, leave);
   document.body.replaceChildren(box);
   countdown(first.wait || 0);
   if (first.error) status.textContent = rajanOtpMessage(first);
@@ -372,7 +413,7 @@ function showHome() {
       <header><h2>New post</h2>
         <button type="button" onclick="this.closest('dialog').close()">Close</button></header>
       <div class="create-kinds">
-        <button type="button" onclick="showReels();rajanCreate()">${rajanIcon('reels')}Clip</button>
+        <button type="button" onclick="showReels();rajanCreate()">${rajanIcon('reels')}Short</button>
         <button type="button" onclick="this.closest('dialog').close();pickRajanStory()">${rajanIcon('plus')}Story</button>
       </div>
       <div class="upload-box">
@@ -553,7 +594,7 @@ function addRajanActivity(card, kind, contentId, data) {
         if (size) toggle.append(element('span', size < 30 ? String(size) : '30+'));
     };
     const paintLike = (liked, size) => {
-        like.innerHTML = rajanIcon('heart', liked);
+        like.innerHTML = rajanIcon('like', liked);
         if (size != null) like.append(element('span', rajanCountLabel(size)));
         like.classList.toggle('liked', liked);
         like.setAttribute('aria-label', liked ? 'Unlike' : 'Like');
@@ -938,7 +979,7 @@ async function rajanReelRequest(user, payload) {
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
         body: JSON.stringify(payload)
     });
-    if (!response.ok) throw new Error("Clip service error (" + response.status + ")");
+    if (!response.ok) throw new Error("Short service error (" + response.status + ")");
     return response.json();
 }
 
@@ -1019,7 +1060,7 @@ async function retryRajanReelCleanup(user) {
     for (const entry of rajanReelCleanupEntries(user.uid)) {
         if (auth.currentUser?.uid !== user.uid) return;
         try { await cleanupRajanReelFile(user, entry.reelId, entry.path); }
-        catch (error) { console.warn("Clip cleanup retry:", error); }
+        catch (error) { console.warn("Short cleanup retry:", error); }
     }
 }
 
@@ -1115,23 +1156,23 @@ async function uploadRajanReel() {
         }
         try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
         if (button.isConnected) showReels();
-        alert("Clip successfully post ho gayi! " + storyMessage);
+        alert("Short successfully post ho gayi! " + storyMessage);
     } catch (error) {
-        console.error("Clip upload error:", error);
+        console.error("Short upload error:", error);
         if (!published && storagePath && reelRef) {
             try { await cleanupRajanReelFile(user, reelRef.id, storagePath); }
-            catch (cleanupError) { console.warn("Clip cleanup pending:", cleanupError); }
+            catch (cleanupError) { console.warn("Short cleanup pending:", cleanupError); }
         }
-        alert(published ? "Clip post ho gayi. Feed reload karein." : "Clip post status check karein: " + (error.message || error));
+        alert(published ? "Short post ho gayi. Feed reload karein." : "Short post status check karein: " + (error.message || error));
     } finally {
         button.disabled = false;
-        button.textContent = "Share clip";
+        button.textContent = "Share short";
     }
 }
 
 async function deleteRajanReel(reelId, button) {
     if (!auth.currentUser) return;
-    if (!confirm("Kya aap apni Clip delete karna chahte hain?")) return;
+    if (!confirm("Kya aap apni Short delete karna chahte hain?")) return;
     button.disabled = true;
     try {
         const user = auth.currentUser;
@@ -1145,8 +1186,8 @@ async function deleteRajanReel(reelId, button) {
         if (path) {
             try { await cleanupRajanReelFile(user, reelId, path); }
             catch (error) {
-                console.warn("Clip cleanup pending:", error);
-                alert("Clip delete ho gayi. Storage cleanup baad mein retry hoga.");
+                console.warn("Short cleanup pending:", error);
+                alert("Short delete ho gayi. Storage cleanup baad mein retry hoga.");
             }
         }
     } catch (error) {
@@ -1324,7 +1365,7 @@ async function loadRajanReels() {
     if (!list) return;
     const tab = rajanReelsTab;
     const note = text => list.replaceChildren(element("p", text, "empty"));
-    note("Loading Clips...");
+    note("Loading Shorts...");
 
     let friends = null;
     if (tab === "friends") {
@@ -1338,7 +1379,7 @@ async function loadRajanReels() {
 
     if (friends) {
         if (!friends.size) {
-            note("Jinhe aap follow karte hain unki Clips yahan dikhengi.");
+            note("Jinhe aap follow karte hain unki Shorts yahan dikhengi.");
             return;
         }
         loadRajanFriendsPages(list, friends);
@@ -1362,7 +1403,7 @@ async function loadRajanReels() {
             });
 
             if (!list.children.length) {
-                note("No Clips Yet! Apni pehli Clip post karein.");
+                note("No Shorts Yet! Apni pehli Short post karein.");
                 return;
             }
             const card = watching && [...list.children].find(node => node.dataset.id === watching);
@@ -1397,9 +1438,9 @@ function loadRajanFriendsPages(list, friends) {
             if (card) list.append(card);
         }
         if (!list.children.length) list.append(element("p", more
-            ? "Abhi is page par friends ki Clips nahi mili." : "Jinhe aap follow karte hain unki Clips yahan dikhengi.", "empty"));
+            ? "Abhi is page par friends ki Shorts nahi mili." : "Jinhe aap follow karte hain unki Shorts yahan dikhengi.", "empty"));
         if (more) {
-            const next = element("button", loading ? "Loading..." : "Load older clips", "reel-more");
+            const next = element("button", loading ? "Loading..." : "Load older shorts", "reel-more");
             next.type = "button";
             next.disabled = loading;
             next.onclick = loadNext;
@@ -1420,7 +1461,7 @@ function loadRajanFriendsPages(list, friends) {
             if (page.docs.length) cursor = page.docs.at(-1);
             more = page.docs.length === pageSize;
         } catch (error) {
-            if (current() && version === generation) alert("Older clips load nahi hui: " + error.message);
+            if (current() && version === generation) alert("Older shorts load nahi hui: " + error.message);
         } finally {
             if (version === generation) { loading = false; paint(); }
         }
@@ -1447,7 +1488,7 @@ function loadRajanFriendsPages(list, friends) {
 const RAJAN_SITE = "https://0xr4jan.github.io/RAJAN-SOCIAL/";
 
 function shareRajanReel(reelId, data) {
-    return shareRajanLink("Clip by " + (data.username || data.displayName || "User"), RAJAN_SITE + "#reel=" + reelId);
+    return shareRajanLink("Short by " + (data.username || data.displayName || "User"), RAJAN_SITE + "#reel=" + reelId);
 }
 
 async function shareRajanLink(title, url) {
@@ -1466,7 +1507,7 @@ async function shareRajanLink(title, url) {
 async function openRajanLink(kind, id) {
     if (kind === "story") return viewRajanStory(db.collection("stories").doc(id));
     const doc = await db.collection("reels").doc(id).get();
-    if (!doc.exists) throw new Error("Yeh Clip ab nahi hai.");
+    if (!doc.exists) throw new Error("Yeh Short ab nahi hai.");
     return openProfileMedia("reels", doc);
 }
 
@@ -1489,14 +1530,14 @@ function showReels() {
     document.body.innerHTML = `
       <header class="top-bar">
         <h1 class="reel-tabs">
-          <button type="button" data-tab="all" aria-pressed="true" onclick="switchRajanReels('all')">Clips</button>
+          <button type="button" data-tab="all" aria-pressed="true" onclick="switchRajanReels('all')">Shorts</button>
           <button type="button" data-tab="friends" aria-pressed="false" onclick="switchRajanReels('friends')">Friends<span id="reelFriends"></span></button>
         </h1>
         <button type="button" aria-label="Search" onclick="showSearch()">${rajanIcon('search')}</button>
       </header>
 
       <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause()">
-        <header><h2>New clip</h2>
+        <header><h2>New short</h2>
           <button type="button" onclick="this.closest('dialog').close()">Close</button></header>
         <section class="reel-upload-box">
 
@@ -1514,7 +1555,7 @@ function showReels() {
           </button>
         </div>
 
-        <p class="reel-note">Gallery video private cloud storage mein upload hoga. Login users Clip dekh sakte hain.</p>
+        <p class="reel-note">Gallery video private cloud storage mein upload hoga. Login users Short dekh sakte hain.</p>
 
         <label>Ya direct HTTPS video URL</label>
         <input id="rajanReelUrl" type="url" maxlength="2000"
@@ -1526,7 +1567,7 @@ function showReels() {
 
         <label>Hashtags</label>
         <input id="rajanReelTags" maxlength="300"
-          placeholder="#Social #Clips">
+          placeholder="#Social #Shorts">
 
         <label>Tag people (usernames)</label>
         <input id="rajanReelPeople" maxlength="300"
@@ -1559,22 +1600,22 @@ function showReels() {
         <select disabled>
           <option>Everyone</option>
         </select>
-        <p class="reel-note">Everyone can see this Clip.</p>
+        <p class="reel-note">Everyone can see this Short.</p>
 
         <label class="reel-check">
           <input id="rajanReelStory" type="checkbox">
-          Add this Clip to my story for 24h
+          Add this Short to my story for 24h
         </label>
 
         <button type="button" onclick="saveRajanReelDraft()">
           Save draft
         </button>
         <button type="button" id="rajanReelShareBtn" class="primary"
-          onclick="uploadRajanReel()">Share clip</button>
+          onclick="uploadRajanReel()">Share short</button>
       </section></dialog>
       <main id="reelsList" class="reels-container"></main>
 
-      ${rajanNav('Clips')}
+      ${rajanNav('Shorts')}
     `;
 
     loadRajanMe();
@@ -1671,9 +1712,9 @@ async function showProfile() {
 
         <div class="profile-tabs">
           <button class="active" aria-label="My photos" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">Photos</button>
-          <button aria-label="My clips" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">Clips</button>
+          <button aria-label="My shorts" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">Shorts</button>
           <button aria-label="My reposts" aria-pressed="false" onclick="switchRajanProfileTab('reposts',this)">Reposts</button>
-          <button aria-label="Tagged clips" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">Tagged</button>
+          <button aria-label="Tagged shorts" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">Tagged</button>
         </div>
 
         <div id="profileGrid" class="profile-grid mosaic" aria-live="polite"></div>
@@ -1829,7 +1870,7 @@ function switchRajanProfileTab(tab, button) {
 async function openProfileMedia(kind, doc) {
     const user = rajanSocialUser();
     const data = doc.data();
-    const view = panel(kind === "posts" ? "Photo" : "Clip");
+    const view = panel(kind === "posts" ? "Photo" : "Short");
     if (kind === "posts") {
         const image = element("img");
         image.alt = data.caption || "My photo";
@@ -1910,10 +1951,10 @@ async function renderRajanProfileGrid(kind) {
                 grid.insertBefore(tile, more);
             }
             cursor = page.at(-1);
-            if (hasMore) more.textContent = tagged ? "Check older clips" : "Show more";
+            if (hasMore) more.textContent = tagged ? "Check older shorts" : "Show more";
             else more.remove();
             if (!grid.children.length) {
-                grid.append(element("div", photos ? "No photos yet." : tagged ? "No tagged clips yet." : reposts ? "No reposts yet." : "No clips yet.", "profile-empty"));
+                grid.append(element("div", photos ? "No photos yet." : tagged ? "No tagged shorts yet." : reposts ? "No reposts yet." : "No shorts yet.", "profile-empty"));
             }
         } catch {
             more.textContent = "Could not load " + kind + ". Retry";
@@ -1970,49 +2011,23 @@ async function initializeRajanAuth() {
       }
 
       if (!user.emailVerified) {
-        // The address may have been verified since this login was saved.
         try {
           await user.reload();
           await user.getIdToken(true);
-        } catch (error) {
-          console.warn("Account refresh:", error);
-        }
-        if (rajanAuthActionInProgress || auth.currentUser?.uid !== user.uid) return;
-        if (!auth.currentUser.emailVerified) {
-          try {
-            await startRajanOtp(auth.currentUser, "Aapka Email verify nahi hai. ");
-          } catch (error) {
-            alert("Login Error: " + rajanAuthError(error));
-          }
-          return;
-        }
+        } catch (error) { console.warn("Account refresh:", error); }
       }
-
-      try {
-        const userDoc = await db.collection("users").doc(user.uid).get();
-        if (auth.currentUser?.uid !== user.uid) return;
-        const data = userDoc.exists ? userDoc.data() : {};
-
-        localStorage.setItem(
-          "rajan_user",
-          data.displayName || data.username || user.email || "User"
-        );
-
-        if (data.username) {
-          localStorage.setItem("rajan_username", data.username);
-        } else {
-          localStorage.removeItem("rajan_username");
+      if (rajanAuthActionInProgress || auth.currentUser?.uid !== user.uid) return;
+      rajanAuthActionInProgress = true;
+      rajanAuthBusy("Account khul raha hai...");
+      try { await continueRajanAccount(auth.currentUser, "Aapka Email verify nahi hai. "); }
+      catch (error) {
+        if (auth.currentUser?.uid === user.uid) {
+          console.error("Auto login profile error:", error);
+          alert("Account load nahi hua. Internet check karke Login karein: " + rajanAuthError(error));
+          // Reload on successful sign-out; do not expose the app if its profile failed to load.
+          try { await auth.signOut(); } catch (logoutError) { console.warn(logoutError); }
         }
-
-        if (!rajanAuthActionInProgress) { showHome(); openSharedLink(); }
-
-      } catch (error) {
-        if (auth.currentUser?.uid !== user.uid) return;
-        console.error("Auto login profile error:", error);
-        localStorage.setItem("rajan_user", user.email || "User");
-
-        if (!rajanAuthActionInProgress) showHome();
-      }
+      } finally { rajanAuthActionInProgress = false; rajanAuthBusy(""); }
     });
 
   } catch (error) {
@@ -2380,7 +2395,7 @@ async function showChat(chatId, otherUsername) {
 function appendRajanText(line, text) {
     const link = /https:\/\/0xr4jan\.github\.io\/RAJAN-SOCIAL\/#(reel|story)=([A-Za-z0-9_-]{1,128})/.exec(text);
     if (!link) { line.textContent = text; return; }
-    const open = rajanSocialButton(link[1] === "reel" ? "Open clip" : "Open story", () => openRajanLink(link[1], link[2]));
+    const open = rajanSocialButton(link[1] === "reel" ? "Open short" : "Open story", () => openRajanLink(link[1], link[2]));
     open.className = "chat-link";
     line.append(text.slice(0, link.index), open, text.slice(link.index + link[0].length));
 }
@@ -2650,7 +2665,7 @@ async function activityInbox(){
             const feed=await db.collection(kind).orderBy('createdAt','desc').limit(20).get();
             const mine=feed.docs.filter(doc=>doc.data().userId===uid).slice(0,5);
             await Promise.all(mine.map(async doc=>{
-                const label=kind==='posts'?'photo':'clip';
+                const label=kind==='posts'?'photo':'short';
                 const reposts=await db.collection('reposts').where('contentId','==',doc.id).limit(5).get().catch(()=>[]);
                 reposts.forEach(r=>add(r.data().userId,'reposted your '+label,r.data()));
                 await Promise.all(['likes','comments'].map(async action=>{
@@ -2783,7 +2798,7 @@ if(window.MutationObserver)new window.MutationObserver(()=>{
 function rajanNav(active) {
     const items = [
         ['Home', 'showHome()', 'home'],
-        ['Clips', 'showReels()', 'reels'],
+        ['Shorts', 'showReels()', 'reels'],
         ['Create', 'rajanCreate()', 'plus'],
         ['Chats', 'showMessages()', 'chats'],
         ['You', 'showProfile()']
@@ -2818,7 +2833,7 @@ const RAJAN_ICONS = {
     send: '<path d="M13.500 5.500 20.500 12l-7 6.500V14.500C8.500 14.500 5.500 16 3.500 19c0-6 3.500-9.500 10-9.500Z"/>',
     search: '<circle cx="10.8" cy="10.8" r="7.8"/><path d="m16.5 16.5 5 5"/>',
     plus: '<path d="M12 3v18M3 12h18"/>',
-    heart: '<path d="M15.1 7.7A4 4 0 1 1 17.0 13.6A4 4 0 1 1 12.0 17.3A4 4 0 1 1 7.0 13.6A4 4 0 1 1 8.9 7.7A4 4 0 1 1 15.1 7.7Z"/><circle cx="12" cy="12" r="2.200"/>',
+    like: '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.300a2 2 0 0 0 2-1.700l1.400-9a2 2 0 0 0-2-2.300ZM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Z"/>',
     comment: '<path d="M3 20.500V12a9 9 0 1 1 9 9H3.500a.5.5 0 0 1-.5-.5Z"/><path d="M8.500 12h.01M12 12h.01M15.500 12h.01"/>',
     bookmark: '<path d="M6 3h12a2 2 0 0 1 2 2v14.500a1.500 1.500 0 0 1-2.400 1.200L12 16.500l-5.600 4.200A1.500 1.500 0 0 1 4 19.500V5a2 2 0 0 1 2-2Z"/>',
     close: '<path d="m5 5 14 14M19 5 5 19"/>',
@@ -3021,7 +3036,7 @@ function rajanCardHead(kind, doc, subtitle, remove) {
         if (data.userId !== auth.currentUser?.uid) {
             option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
         } else {
-            option(kind === 'posts' ? 'Delete post' : 'Delete clip', () => remove(doc.id, more));
+            option(kind === 'posts' ? 'Delete post' : 'Delete short', () => remove(doc.id, more));
             options.lastChild.classList.add('danger');
         }
         menu.append(options);
@@ -3061,7 +3076,7 @@ function rajanMediaTile(kind, doc) {
         const badge = element('span', null, 'reel-badge');
         badge.innerHTML = rajanIcon('reels');
         tile.classList.add('reel-tile');
-        tile.append(badge, element("small", data.caption || "Play clip"));
+        tile.append(badge, element("small", data.caption || "Play short"));
     }
     const views = element('span', null, 'views');
     views.hidden = true;
@@ -3446,7 +3461,7 @@ async function renderRajanNotes() {
         if (doc.id === uid || others.some(note => note.id === doc.id)) continue;
         const item = rajanStoryItem(doc);
         item.classList.replace('story', 'note');
-        item.prepend(element('span', doc.data().photo ? 'New story' : 'New clip', 'bubble'));
+        item.prepend(element('span', doc.data().photo ? 'New story' : 'New short', 'bubble'));
         item.append(element('span', doc.data().username));
         list.append(markRajanContent(item, doc.id, doc.data().caption));
     }

@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
-    // Light screens get a light status bar with dark icons, the Clips and story screens a dark one.
+    // Light screens get a light status bar with dark icons, the Shorts and story screens a dark one.
     private void setDarkBars(boolean dark) {
         getWindow().setStatusBarColor(dark ? Color.rgb(6, 40, 44) : Color.rgb(230, 239, 237));
         getWindow().getDecorView().setSystemUiVisibility(
