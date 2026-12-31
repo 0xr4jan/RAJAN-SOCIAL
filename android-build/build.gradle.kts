@@ -34,8 +34,8 @@ android {
         // Unchanged from the hand-made build. Google Play needs 36, which also changes how
         // the status bar and the Back button work, so raise it together with those.
         targetSdk = 28
-        versionCode = 15
-        versionName = "38"
+        versionCode = 16
+        versionName = "39"
         manifestPlaceholders["appLabel"] = "Social"
     }
 

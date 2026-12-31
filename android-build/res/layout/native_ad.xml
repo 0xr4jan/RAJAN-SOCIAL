@@ -39,7 +39,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textColor="#0D2019"
+                    android:textColor="#F2F6F8"
                     android:textSize="15sp"
                     android:textStyle="bold"/>
 
@@ -57,7 +57,7 @@
                         android:paddingStart="5dp"
                         android:paddingEnd="5dp"
                         android:text="@string/ad"
-                        android:textColor="#0D2019"
+                        android:textColor="#00171C"
                         android:textSize="12sp"
                         android:textStyle="bold"/>
 
@@ -68,7 +68,7 @@
                         android:layout_weight="1"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:textColor="#52675D"
+                        android:textColor="#9AA8AF"
                         android:textSize="13sp"/>
                 </LinearLayout>
             </LinearLayout>
@@ -81,7 +81,7 @@
             android:layout_marginTop="8dp"
             android:ellipsize="end"
             android:maxLines="2"
-            android:textColor="#0D2019"
+            android:textColor="#F2F6F8"
             android:textSize="14sp"/>
 
         <com.google.android.libraries.ads.mobile.sdk.nativead.MediaView
@@ -100,7 +100,7 @@
             android:stateListAnimator="@null"
             android:maxLines="1"
             android:textAllCaps="false"
-            android:textColor="#FFFFFF"
+            android:textColor="#00171C"
             android:textSize="15sp"/>
     </LinearLayout>
 </com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdView>
