@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V39**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V46**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -153,6 +153,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V26 ([PR #22](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/22)) | Multiple stories, video stories and highlights |
 | V27 ([PR #27](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/27)) | Live Seen status, older messages, transactional saved items, independent view/repost counts and navigation guards |
 | V39 | Chats no longer open empty; the last message decides the chat order, also while it is saving; no jump while reading old messages; no duplicate from a restored draft; Hindi keyboard Enter; empty chats are listed only for the member who opened them; a weak connection keeps the member logged in and is no longer shown as "nothing here"; photos, Shorts and reposts of a member newest first across all pages, with all photos on every profile; every chat is listed, not only 50; the Friends tab knows more than 101 followed accounts; uploads and codes work on iOS 15; profile photo background; video retry; Shorts draft removed on log out; the saved copy for offline use matches the new version; Back button in the Android app; Follow and Like do what the button shows; open comments on a Short survive new Shorts; Home fills itself after a start without a connection; deleted reposted photos leave no gap; long captions are cut; a photo being prepared survives the upload before it |
+| V46 | A moment without a connection no longer empties the profile and settings, and a chat, profile or story that loads late no longer opens over another screen; the block list is loaded again after a start without a connection; a refused message leaves the chat and one written without a connection survives a restart; Seen only while the app is in front; notifications know every follower; a request to log out another device is not undone; two quick changes in settings both count; saving the profile writes only what was changed; deleted photos and Shorts stay gone; more than ten new photos leave no gap; stories: removal, highlight covers, archive with older and Close Friends stories, music, replies and phones with a slow clock; layout on small phones, with larger text and sideways; privacy page without a connection; Android: links, file picker and dark mode; rules: a profile is deleted only together with its username |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

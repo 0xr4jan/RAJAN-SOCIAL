@@ -724,6 +724,8 @@ test('leaving: wider deletes only after leavingAt, which cannot be forged, moved
  await assertFails(updateDoc(doc(gina,pair),{...leave,lastSenderId:'hari'}));
  for(const path of own)await assertSucceeds(deleteDoc(doc(gina,path)));
  await assertSucceeds(updateDoc(doc(gina,pair),leave));
+ // The profile goes only together with its public name: without it nobody could block or report the member.
+ await assertFails(deleteDoc(profile(gina,'gina')));
  const batch=writeBatch(gina);
  for(const path of ['usernames/gina','limits/gina','users/gina'])batch.delete(doc(gina,path));
  await assertSucceeds(batch.commit());

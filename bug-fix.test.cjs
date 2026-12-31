@@ -234,7 +234,7 @@ test('a start without a connection keeps the member logged in and offers a retry
  for(const [code,signOuts] of [['unavailable',0],['permission-denied',1]]){
   const {window}=new JSDOM('<div class="login-form"></div>',{url:'https://example.test/'}),{document}=window,user={uid:'a',emailVerified:true};
   let start,left=0,reloads=0;
-  const env={rajanPersistenceReady:Promise.resolve(),auth:{currentUser:user,onAuthStateChanged:cb=>start=cb,signOut:async()=>{left++}},document,window,localStorage:window.localStorage,location:{reload:()=>reloads++},rajanAuthActionInProgress:false,rajanStart:null,readRajanStart:async()=>null,clearRajanStart(){},openRajanFeed(){},rajanAuthBusy(){},continueRajanAccount:async()=>{throw Object.assign(Error('no answer'),{code})},rajanAuthError:error=>error.code,element:(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node},alert(){},console:quiet};
+  const env={rajanPersistenceReady:Promise.resolve(),auth:{currentUser:user,onAuthStateChanged:cb=>start=cb,signOut:async()=>{left++}},document,window,localStorage:window.localStorage,location:{reload:()=>reloads++},rajanAuthActionInProgress:false,rajanStart:null,readRajanStart:async()=>null,clearRajanStart(){},loadRajanSafety(){},openRajanFeed(){},rajanAuthBusy(){},continueRajanAccount:async()=>{throw Object.assign(Error('no answer'),{code})},rajanAuthError:error=>error.code,element:(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node},alert(){},console:quiet};
   await run(snippet('function showRajanRetry(','\ninitializeRajanAuth();'),env,'initializeRajanAuth')();await start(user);
   const retry=[...document.querySelectorAll('button')].find(button=>button.textContent==='Dobara try karein');
   assert.equal(left,signOuts);assert.equal(!!retry,!signOuts);
@@ -267,6 +267,38 @@ test('the account check waits for the server, not for the copy in memory',async(
  const answer=read({onSnapshot:(options,next)=>{send=next;return ()=>stopped++}});
  send({metadata:{fromCache:true},exists:false});assert.equal(stopped,0);
  send({metadata:{fromCache:false},exists:true});assert.equal((await answer).exists,true);assert.equal(stopped,1);
+});
+test('a chat that is ready late does not open over another screen',async()=>{
+ for(const moved of [false,true]){
+  const {document}=new JSDOM('<main id="search"></main>').window;let ready,opened=0;
+  const env={auth:{currentUser:{uid:'a'}},document,console:quiet,alert:assert.fail,ensureRajanChat:()=>new Promise(resolve=>ready=resolve),showChat:async()=>{opened++}};
+  const asked=run(snippet('async function openChatWithUser(','// A first message from someone'),env,'openChatWithUser')('b','bravo');
+  if(moved)document.body.innerHTML='<main id="home"></main>';
+  ready({id:'a_b'});await asked;assert.equal(opened,moved?0:1);
+ }
+});
+test('all followers are read, and the newest is in the notifications',async()=>{
+ const follows=Array.from({length:250},(_,i)=>({data:()=>({followerId:'m'+i})})),sizes=[];
+ const from=start=>({limit:n=>({get:async()=>{sizes.push(n);const docs=follows.slice(start,start+n);return {docs,size:docs.length}},startAfter:last=>from(follows.indexOf(last)+1).limit(n)})});
+ const all=await run(snippet('async function rajanAllFollows(','async function rajanFollowedIds('),{db:{collection:()=>({where:()=>from(0)})}},'rajanAllFollows')('followingId','a');
+ assert.equal(all.at(-1).data().followerId,'m249');assert.equal(all.length,250);assert.ok(sizes.every(n=>n<=101));
+});
+test('reposts by blocked members are left out once the block list is here',async()=>{
+ const blocked=new Set();let ready;
+ const entry=(userId,contentId)=>({data:()=>({userId,username:userId,kind:'posts',contentId,createdAt:null})});
+ const db={collection:()=>({orderBy:()=>({limit:()=>({get:async()=>[entry('carol','p1'),entry('dave','p2')]})})})};
+ const asked=run(snippet('async function rajanRepostGroups(','function labelRajanRepost('),{auth:{currentUser:{uid:'a'}},db,rajanSafety:{ready:new Promise(resolve=>ready=resolve)},rajanBlocked:uid=>blocked.has(uid),rajanTimeValue:()=>0},'rajanRepostGroups')('posts');
+ blocked.add('carol');ready();assert.deepEqual((await asked).map(group=>group.id),['p2']);
+});
+test('the device list keeps a newer request to log out',async()=>{
+ const essentials=fs.readFileSync(__dirname+'/public/js/essentials.js','utf8'),at=essentials.indexOf('let rajanDeviceChecked');
+ const source=essentials.slice(at,essentials.indexOf('async function forgetRajanDevice(',at));
+ const user={uid:'a',getIdTokenResult:async()=>({authTime:new Date(5000).toISOString()})};
+ for(const [devices,cleared] of [[{},false],[{d1:{out:{toMillis:()=>1000}}},true]]){
+  let change;const env={db:{collection:()=>({doc:()=>({update:async value=>{change=value}})})},firebase:{firestore:{FieldValue:{serverTimestamp:()=>123,delete:()=>null}}},rajanDeviceId:()=>'d1',rajanDeviceName:()=>'Phone',rajanTimeValue:v=>v?.toMillis?.()||0,console:quiet};
+  assert.equal(await run(source,env,'checkRajanDevice')(user,devices),false);
+  assert.equal('devices.d1' in change,false);assert.equal(change['devices.d1.name'],'Phone');assert.equal('devices.d1.out' in change,cleared);
+ }
 });
 test('a shared video is kept for the page; other files and big videos are refused',async()=>{
  const store=new Map(), handlers={}, site='https://example.test/RAJAN-SOCIAL/';
