@@ -12,7 +12,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/app.js') + read('js/settings.js') + read('js/install.js');
+  js = read('js/app.js') + read('js/settings.js') + read('js/stories.js') + read('js/install.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -251,7 +251,19 @@ async function run() {
   await wait(() => b.el('#storiesList small'));
   check(b.el('#storiesList').textContent.includes('@alpha'), '24h story appears for a second verified user');
   await b.el('#storiesList .story:nth-child(2)').onclick();
-  check(!!b.el('dialog[open] img') && !b.find('Remove story'), 'photo story is viewable with owner-only removal');
+  check(
+    !!b.el('.story-view[open] .story-photo') && !b.find('More') && !!b.find('Send a heart'),
+    'photo story opens full screen without owner controls',
+  );
+  b.el('.story-bar input').value = 'Nice view';
+  await b.find('Send').onclick();
+  await b.find('Send a heart').onclick();
+  await b.find('Send a heart').onclick();
+  const replies = await b.db.collection('chats').doc([a.uid, b.uid].sort().join('_')).collection('messages').orderBy('createdAt').get();
+  check(
+    replies.docs.map((m) => m.data().text).join('|') === 'Replied to your story: Nice view|Reacted to your story: ❤️',
+    'story reply and a single heart arrive as messages',
+  );
   b.el('dialog[open]').close();
   await a.api.showProfile();
   await wait(() => a.el('#profileFollowersCount').textContent !== '—');
@@ -300,6 +312,7 @@ async function run() {
   b.api.showHome();
   await wait(() => b.el('#storiesList .story:nth-child(2) strong'));
   await b.el('#storiesList .story:nth-child(2)').onclick();
+  await wait(() => b.el('dialog[open] video')?.src);
   check(
     b.el('dialog[open] video')?.src === 'https://example.test/film.mp4',
     'replacement reel story loads for viewer',
@@ -400,9 +413,11 @@ async function run() {
       a.d.querySelectorAll('#profileGrid button').length === 1,
     'rapid switches keep only the selected tab',
   );
+  const chatId = [a.uid, b.uid].sort().join('_');
+  // The story reply above reached alpha as a message request, so accept it first.
+  await a.db.collection('chats').doc(chatId).update({ ['lastReadAt.' + a.uid]: stamp() });
   await a.api.openChatWithUser(b.uid, 'bravo');
   await wait(() => a.el('#chatText'));
-  const chatId = [a.uid, b.uid].sort().join('_');
   a.el('#chatText').value = 'Hello test';
   await a.api.sendChatMessage(chatId);
   b.api.showMessages();
@@ -418,6 +433,10 @@ async function run() {
   b.api.showHome();
   await wait(() => a.el('#storiesList small'));
   await a.el('#storiesList .story:nth-child(2)').onclick();
+  await a.find('Mention').onclick();
+  await wait(() => a.el('.rs-panel .empty')?.textContent.includes('Follow someone'));
+  a.el('.rs-panel').close();
+  await a.find('More').onclick();
   await a.find('Remove story').onclick();
   await wait(() => !a.el('#storiesList small'));
   await b.api.renderRajanStories();

@@ -150,7 +150,7 @@ async function openRajanAccount(user) {
   }
 
   showHome();
-  openSharedReel();
+  openSharedLink();
 }
 
 // ================= EMAIL CODE =================
@@ -1323,9 +1323,11 @@ async function loadRajanReels() {
 
 const RAJAN_SITE = "https://0xr4jan.github.io/RAJAN-SOCIAL/";
 
-async function shareRajanReel(reelId, data) {
-    const url = RAJAN_SITE + "#reel=" + reelId;
-    const title = "Reel by " + (data.username || data.displayName || "User");
+function shareRajanReel(reelId, data) {
+    return shareRajanLink("Reel by " + (data.username || data.displayName || "User"), RAJAN_SITE + "#reel=" + reelId);
+}
+
+async function shareRajanLink(title, url) {
     if (navigator.share) {
         await navigator.share({title, url}).catch(error => {
             if (error.name !== "AbortError") throw error;
@@ -1334,20 +1336,24 @@ async function shareRajanReel(reelId, data) {
     }
     try {
         await navigator.clipboard.writeText(url);
-        alert("Reel ka link copy ho gaya.");
+        alert("Link copy ho gaya.");
     } catch { alert(url); }
 }
 
-// Opens the reel from a shared link once the member is logged in.
-async function openSharedReel() {
-    const id = /^#reel=([A-Za-z0-9_-]{1,128})$/.exec(window.location.hash)?.[1];
-    if (!id) return;
+async function openRajanLink(kind, id) {
+    if (kind === "story") return viewRajanStory(db.collection("stories").doc(id));
+    const doc = await db.collection("reels").doc(id).get();
+    if (!doc.exists) throw new Error("Yeh Reel ab nahi hai.");
+    return openProfileMedia("reels", doc);
+}
+
+// Opens the reel or story from a shared link once the member is logged in.
+async function openSharedLink() {
+    const link = /^#(reel|story)=([A-Za-z0-9_-]{1,128})$/.exec(window.location.hash);
+    if (!link) return;
     window.history.replaceState(null, "", window.location.pathname);
-    try {
-        const doc = await db.collection("reels").doc(id).get();
-        if (!doc.exists) throw new Error("Yeh Reel ab nahi hai.");
-        await openProfileMedia("reels", doc);
-    } catch (error) { alert("Reel nahi khuli: " + error.message); }
+    try { await openRajanLink(link[1], link[2]); }
+    catch (error) { alert("Link nahi khula: " + error.message); }
 }
 
 function showReels() {
@@ -1867,7 +1873,7 @@ async function initializeRajanAuth() {
           localStorage.removeItem("rajan_username");
         }
 
-        if (!rajanAuthActionInProgress) { showHome(); openSharedReel(); }
+        if (!rajanAuthActionInProgress) { showHome(); openSharedLink(); }
 
       } catch (error) {
         console.error("Auto login profile error:", error);
@@ -1991,6 +1997,20 @@ function rajanMakeChatId(uid1, uid2) {
     return [uid1, uid2].sort().join("_");
 }
 
+async function ensureRajanChat(otherUid, otherUsername) {
+    const uid = rajanSocialUser().uid;
+    const chatRef = db.collection("chats").doc(rajanMakeChatId(uid, otherUid));
+    await chatRef.set({
+        members: [uid, otherUid].sort(),
+        usernames: {
+            [uid]: localStorage.getItem("rajan_username") || "You",
+            [otherUid]: otherUsername || "User"
+        },
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    return chatRef;
+}
+
 async function openChatWithUser(otherUid, otherUsername) {
     const current = auth.currentUser;
 
@@ -2004,20 +2024,8 @@ async function openChatWithUser(otherUid, otherUsername) {
         return;
     }
 
-    const members = [current.uid, otherUid].sort();
-    const chatId = rajanMakeChatId(current.uid, otherUid);
-    const chatRef = db.collection("chats").doc(chatId);
-
     try {
-        await chatRef.set({
-            members,
-            usernames: {
-                [current.uid]: localStorage.getItem("rajan_username") || "You",
-                [otherUid]: otherUsername || "User"
-            },
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-
+        const chatId = (await ensureRajanChat(otherUid, otherUsername)).id;
         await showChat(chatId, otherUsername || "User");
     } catch (error) {
         console.error("Chat error:", error);
@@ -2231,6 +2239,15 @@ async function showChat(chatId, otherUsername) {
     }
 }
 
+// Links to a story or reel in this app open in place; all other text stays plain.
+function appendRajanText(line, text) {
+    const link = /https:\/\/0xr4jan\.github\.io\/RAJAN-SOCIAL\/#(reel|story)=([A-Za-z0-9_-]{1,128})/.exec(text);
+    if (!link) { line.textContent = text; return; }
+    const open = rajanSocialButton(link[1] === "reel" ? "Open reel" : "Open story", () => openRajanLink(link[1], link[2]));
+    open.className = "chat-link";
+    line.append(text.slice(0, link.index), open, text.slice(link.index + link[0].length));
+}
+
 function loadChatMessages(chatId, request) {
     const current = auth.currentUser;
     if (!current) return;
@@ -2244,6 +2261,7 @@ function loadChatMessages(chatId, request) {
     }
 
     const chatRef = db.collection("chats").doc(chatId);
+    let drawing = 0;
 
     rajanMessagesUnsub = chatRef.collection("messages")
         .orderBy("createdAt")
@@ -2254,14 +2272,16 @@ function loadChatMessages(chatId, request) {
             const currentArea = document.getElementById("chatMessages");
             if (!currentArea) return;
 
-            currentArea.replaceChildren();
-
+            const mine = ++drawing;
             if (snapshot.empty) {
                 currentArea.textContent = "Abhi koi message nahi hai.";
                 return;
             }
 
             const chatSnap = await chatRef.get();
+            // A newer snapshot may have arrived while this one waited.
+            if (mine !== drawing || !currentArea.isConnected) return;
+            currentArea.replaceChildren();
             const chatData = chatSnap.exists ? chatSnap.data() : {};
             const otherUid = (chatData.members || []).find(id => id !== current.uid);
             const otherReadAt = rajanTimeValue(
@@ -2275,7 +2295,7 @@ function loadChatMessages(chatId, request) {
                 const ownMessage = data.senderId === current.uid;
 
                 line.className = ownMessage ? "own" : "";
-                line.textContent = data.text || "";
+                appendRajanText(line, data.text || "");
 
                 if (ownMessage && rajanTimeValue(data.createdAt) &&
                     otherReadAt >= rajanTimeValue(data.createdAt)) {
@@ -2306,6 +2326,22 @@ function loadChatMessages(chatId, request) {
         });
 }
 
+async function deliverRajanMessage(chatRef, text) {
+    const uid = rajanSocialUser().uid;
+    await chatRef.collection("messages").add({
+        senderId: uid,
+        text: text,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    await chatRef.update({
+        lastMessage: text,
+        lastSenderId: uid,
+        lastMessageAt: firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+}
+
 async function sendChatMessage(chatId) {
     const input = document.getElementById("chatText");
     const current = auth.currentUser;
@@ -2334,18 +2370,7 @@ async function sendChatMessage(chatId) {
             throw new Error("Aap is chat ke member nahi hain.");
         }
 
-        await chatRef.collection("messages").add({
-            senderId: current.uid,
-            text: messageText,
-            createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-
-        await chatRef.update({
-            lastMessage: messageText,
-            lastSenderId: current.uid,
-            lastMessageAt: firebase.firestore.FieldValue.serverTimestamp(),
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
+        await deliverRajanMessage(chatRef, messageText);
 
         input.value = "";
     } catch (error) {
@@ -2503,32 +2528,6 @@ async function renderRajanStories(){
         }
     }catch(err){list.append(element('small','Stories unavailable. Refresh to try again.'))}
 }
-async function viewRajanStory(ref){
-    const snap=await ref.get({source:'server'});
-    const data=snap.data();
-    if(!data||Date.now()>=data.createdAt.toMillis()+storyDay)throw Error('Story expired.');
-    const d=panel('@'+data.username);
-    const timer=setTimeout(()=>d.close(),data.createdAt.toMillis()+storyDay-Date.now());
-    d.addEventListener('close',()=>clearTimeout(timer));
-    if(data.photo){
-        const img=element('img');img.src=data.photo;img.alt='Story';d.append(img);
-    }else{
-        const r=await db.collection('reels').doc(data.reelId).get();
-        if(!r.exists||r.data().userId!==ref.id){d.append(element('p','Reel unavailable'));return}
-        const x=r.data(),video=element('video');
-        const url=validRajanStoragePath(x.storagePath,x.userId)?await rajanReelViewUrl(auth.currentUser,r.id,x.storagePath):x.videoUrl;
-        if(!d.open||!/^https:\/\//.test(url))return;
-        video.controls=true;video.playsInline=true;video.muted=true;video.src=url;d.append(video);video.play().catch(()=>{});
-    }
-    if(ref.id===auth.currentUser.uid)d.append(rajanSocialButton('Remove story',async()=>{
-        if(!confirm('Remove your story?'))return;
-        await db.runTransaction(async tx=>{
-            const latest=await tx.get(ref);
-            if(!latest.data()?.createdAt.isEqual(data.createdAt))throw Error('Story changed. Refresh first.');
-            tx.delete(ref);
-        });d.close();renderRajanStories();
-    }));
-}
 let cinemaObserver,cinemaActive;
 function stopCinema(){
     cinemaObserver?.disconnect();cinemaObserver=null;
@@ -2555,7 +2554,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActiv
 
 // Browser and Android system bars follow the dark Reels screen.
 if(window.MutationObserver)new window.MutationObserver(()=>{
-    const dark=document.body.classList.contains('reels-page');
+    const dark=['reels-page','story-open'].some(name=>document.body.classList.contains(name));
     document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#0c1014':'#ffffff');
     window.SocialAndroid?.setDarkBars(dark);
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
@@ -2592,6 +2591,9 @@ const RAJAN_ICONS = {
     heart: '<path d="M12 20.5C6 16 2.5 12.7 2.5 8.7A5.2 5.2 0 0 1 7.7 3.5c1.8 0 3.3.9 4.3 2.5 1-1.6 2.5-2.5 4.3-2.5a5.2 5.2 0 0 1 5.2 5.2c0 4-3.5 7.3-9.5 11.8Z"/>',
     comment: '<path d="M20.6 17A10 10 0 1 0 17 20.6L22 22Z"/>',
     bookmark: '<path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-6-7 6Z"/>',
+    close: '<path d="m5 5 14 14M19 5 5 19"/>',
+    dots: '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    mention: '<circle cx="12" cy="12" r="3.8"/><path d="M15.8 8.2v5a2.6 2.6 0 0 0 5.2 0V12a9 9 0 1 0-3.5 7.1"/>',
     play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
     sound: '<path d="M4 9.5h3.5L12.5 5v14l-5-4.5H4ZM16 9a4.5 4.5 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12"/>',
     muted: '<path d="M4 9.5h3.5L12.5 5v14l-5-4.5H4ZM16.5 9.5l5 5m0-5-5 5"/>',
@@ -3066,6 +3068,7 @@ function rajanStoryItem(doc) {
     const data = doc.data();
     const item = rajanSocialButton('', () => viewRajanStory(doc.ref));
     item.className = 'story';
+    item.dataset.story = doc.id;
     const ring = element('span', null, 'story-ring');
     if (data.photo) {
         const thumb = element('img');
@@ -3144,6 +3147,7 @@ async function renderRajanNotes() {
         const data = doc.data();
         const item = rajanSocialButton('', async () => viewRajanNote(doc, stories.find(story => story.id === doc.id)));
         item.className = 'note';
+        if (stories.some(story => story.id === doc.id)) item.dataset.story = doc.id;
         const bubble = element('span', null, 'bubble filled');
         bubble.append(element('span', data.text));
         item.append(bubble, rajanAvatar(data.username, doc.id), element('span', data.username));

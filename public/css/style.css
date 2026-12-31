@@ -201,6 +201,47 @@ html:has(.reels-page) { background: #0c1014; }
 .reels-page .bottom-nav [aria-current] { background: #262c34; }
 .reels-page .bottom-nav .filled :is(rect, path) + path { fill: #262c34; stroke: #262c34; }
 
+/* Stories: dark full-screen viewer */
+.story-view { width: 100%; max-width: 600px; height: 100dvh; max-height: none; margin: auto; padding: max(6px, env(safe-area-inset-top)) 0 env(safe-area-inset-bottom); border: 0; background: #0c1014; color: white; overflow: hidden; }
+.story-view[open] { display: flex; flex-direction: column; }
+.story-view::backdrop { background: #0c1014; }
+.story-view :focus-visible { outline-color: white; }
+.story-frame { position: relative; flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; background: #1a2027; }
+.story-back { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(28px) brightness(.8); }
+.story-photo, .story-frame > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fitted > .story-photo { inset: 50% auto auto 50%; width: auto; height: auto; max-width: 84%; max-height: 68%; transform: translate(-50%, -50%); border-radius: 14px; }
+.fitted > video { object-fit: contain; }
+.story-frame::after { content: ""; position: absolute; inset: 0 0 auto; height: 130px; background: linear-gradient(#0c1014a6, #0c101400); pointer-events: none; }
+.story-zones { position: absolute; z-index: 1; inset: 0; display: grid; grid-template-columns: 1fr 2fr; }
+.story-zone { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.story-zone:active { opacity: 1; }
+.story-progress { position: absolute; z-index: 2; top: 8px; left: 8px; right: 8px; height: 2.5px; border-radius: 2px; background: #ffffff66; overflow: hidden; }
+.story-progress i { display: block; width: 0; height: 100%; background: white; }
+.story-progress .run { animation: story-run 6s linear forwards; }
+.held .story-progress .run { animation-play-state: paused; }
+@keyframes story-run { to { width: 100%; } }
+.story-head { position: absolute; z-index: 3; top: 16px; left: 12px; right: 4px; display: flex; align-items: center; pointer-events: none; text-shadow: 0 1px 3px #000a; }
+.story-head button { pointer-events: auto; }
+.story-head .person { flex: 0 1 auto; margin-right: auto; }
+.story-head .avatar { width: 36px; font-size: 15px; }
+.story-head time { margin-left: 8px; font-weight: 400; color: #e3e6ea; }
+.story-head button:not(.person) { display: grid; place-items: center; flex: none; width: 44px; height: 44px; }
+.story-status { position: absolute; z-index: 1; top: 50%; left: 0; right: 0; text-align: center; pointer-events: none; }
+.story-bar { position: relative; flex: none; display: flex; align-items: center; gap: 4px; min-height: 68px; padding: 10px 8px; }
+.story-bar input { flex: 1; min-width: 0; height: 48px; padding: 0 20px; border: 1.5px solid #7d8590; border-radius: 24px; background: none; color: white; }
+.story-bar input::placeholder { color: white; }
+.story-bar > button { display: grid; place-items: center; flex: none; min-width: 46px; min-height: 46px; font-weight: 600; }
+.story-bar .story-send { display: none; }
+.story-bar input:focus ~ .story-send, .story-bar input:not(:placeholder-shown) ~ .story-send { display: grid; padding: 0 8px; }
+.story-bar .liked { color: var(--red); }
+.story-sent { position: absolute; bottom: calc(100% + 12px); left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 18px; background: #0c1014d9; font-weight: 600; }
+.story-sent:empty { display: none; }
+.story-bar.own { justify-content: space-around; }
+.story-bar.own > button { gap: 4px; min-width: 64px; font-size: 13px; }
+.story-bar.own .icon { justify-self: center; }
+[data-story] { -webkit-touch-callout: none; }
+.chat-link { min-height: 32px; padding: 2px 12px; border-radius: 16px; background: white; color: var(--ink); font-weight: 600; }
+
 /* Search and explore */
 .search-bar { display: flex; align-items: center; gap: 4px; padding: calc(10px + env(safe-area-inset-top)) 6px 12px 10px; }
 .search-bar > button { display: grid; place-items: center; width: 44px; height: 44px; }
