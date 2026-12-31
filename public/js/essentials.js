@@ -262,10 +262,11 @@ async function readRajanStart(uid) {
     } catch { return null; }
 }
 let rajanStartTimer;
-function keepRajanStart(feed) {
+function keepRajanStart(feed, wait = 4000) {
     if (!window.caches) return;
     clearTimeout(rajanStartTimer);
-    // After the first screen is drawn, because writing photos takes a moment.
+    // After the first screen is drawn, because writing photos takes a moment. It is written again when a photo is
+    // deleted or a choice changes, so that the next start does not show what the member has removed or hidden.
     rajanStartTimer = setTimeout(async () => {
         try {
             const profile = await loadRajanMe();
@@ -274,10 +275,11 @@ function keepRajanStart(feed) {
             const photos = rajanFeedDocs(feed).filter(doc => doc.raw && !rajanBlocked(doc.data().userId)).slice(0, RAJAN_FIRST_PHOTOS).map(doc => doc.raw);
             const reposts = (feed.repostGroups || []).map(({id, names, time, recent}) => ({id, names, time, recent}));
             const cache = await window.caches.open(RAJAN_START);
-            await cache.put(rajanStartKey(feed.uid), new Response(JSON.stringify({uid: feed.uid, profile, photos, reposts})));
+            const blocks = {mine: [...rajanSafety.mine], by: [...rajanSafety.by]};
+            await cache.put(rajanStartKey(feed.uid), new Response(JSON.stringify({uid: feed.uid, profile, photos, reposts, blocks})));
             if (auth.currentUser?.uid !== feed.uid) await clearRajanStart();
         } catch (error) { console.warn('Saved start:', error); }
-    }, 4000);
+    }, wait);
 }
 async function clearRajanStart() {
     clearTimeout(rajanStartTimer);
@@ -354,7 +356,7 @@ function openRajanAddress(hash) {
 function openRajanStart(profile) {
     // Login has just read the profile, so the first screen does not read it again.
     if (profile) rajanMe = {uid: auth.currentUser.uid, data: profile, ready: Promise.resolve()};
-    loadRajanSafety();
+    if (rajanSafety.uid !== auth.currentUser.uid) loadRajanSafety();
     const hash = window.location.hash;
     if (openRajanAddress(hash)) return;
     showHome();
@@ -409,7 +411,10 @@ async function checkRajanDevice(user, devices = {}) {
             return true;
         }
         const {serverTimestamp, delete: remove} = firebase.firestore.FieldValue;
-        const change = {['devices.' + id]: {name: rajanDeviceName(), seen: serverTimestamp()}};
+        // Only the request that was seen here is cleared. This write can wait for a connection for hours,
+        // and a newer request to log out must not be lost with it.
+        const entry = 'devices.' + id, change = {[entry + '.name']: rajanDeviceName(), [entry + '.seen']: serverTimestamp()};
+        if (mine?.out) change[entry + '.out'] = remove();
         // Keep the list short: forget the ones that have not been used for the longest time.
         Object.entries(devices).filter(([key, device]) => key !== id && !device.out)
             .sort((a, b) => rajanTimeValue(b[1].seen) - rajanTimeValue(a[1].seen)).slice(14)
@@ -438,8 +443,12 @@ document.addEventListener('visibilitychange', async () => {
     const user = auth.currentUser;
     if (document.hidden || !user?.emailVerified || !rajanDeviceChecked || Date.now() - rajanDeviceChecked < 900000) return;
     rajanDeviceChecked = Date.now();
-    try { await checkRajanDevice(user, (await loadRajanMe(true)).devices); }
-    catch (error) { console.warn('Device check:', error); }
+    try {
+        // The phone may not have a connection yet. An old list would hide a request to log out.
+        const latest = await rajanServerDoc(db.collection('users').doc(user.uid));
+        if (auth.currentUser?.uid !== user.uid || !latest.exists) return;
+        if (!await checkRajanDevice(user, latest.data().devices)) refreshRajanMe(user.uid, latest.data());
+    } catch (error) { console.warn('Device check:', error); }
 });
 
 async function devicesPanel() {

@@ -50,7 +50,11 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read, delete: if ownUser(userId);
+      allow read: if ownUser(userId);
+      // The public name goes in the same step. Without this document nobody could block or report the member.
+      allow delete: if ownUser(userId)
+        && (resource.data.get('username', '') == ''
+          || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username)));
       // The signup transaction creates both the private profile and the public username.
       allow create: if ownUser(userId)
         && request.resource.data.uid == userId

@@ -80,7 +80,9 @@ const setup = async (handle, withCode) => {
     if (!opts.body) throw Error('no single reads in test');
     const body = JSON.parse(opts.body);
     if (url.startsWith('https://firestore.googleapis.com/') && /:run(Aggregation)?Query$/.test(url)) {
-      const answer = await fetch(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
+      // Asked twice at most, as a browser does when the emulator has closed the connection it kept open.
+      const send = (...args) => fetch(...args).catch(() => fetch(...args));
+      const answer = await send(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
         method: 'POST', headers: opts.headers, body: opts.body.replaceAll('rajan-social-73292', projectId),
       });
       if (answer.ok) totals.served++;
@@ -477,6 +479,20 @@ async function run() {
   enter(13);
   check(b.el('#chatText').value === '', 'Enter on an Android keyboard sends it');
   await wait(() => a.el('#chatMessages').textContent.includes('Namaste ji') && !b.el('#sendChatBtn').disabled);
+  // Seen only once the member is looking at the app again.
+  const seenByA = async () => (await b.db.collection('chats').doc(chatId).get({ source: 'server' })).data();
+  const readByA = async () => (await seenByA()).lastReadAt[a.uid].toMillis();
+  await wait(async () => (await readByA()) >= (await seenByA()).lastMessageAt.toMillis());
+  const readBefore = await readByA();
+  Object.defineProperty(a.d, 'hidden', { value: true, configurable: true });
+  b.el('#chatText').value = 'Kahan ho?';
+  await b.api.sendChatMessage(chatId);
+  await wait(() => a.el('#chatMessages').textContent.includes('Kahan ho?'));
+  const unseen = (await readByA()) === readBefore;
+  delete a.d.hidden;
+  a.d.dispatchEvent(new a.w.Event('visibilitychange'));
+  await wait(async () => (await readByA()) > readBefore);
+  check(unseen, 'a message that arrives in the background is marked as seen only when the member is back');
   b.find('Chat options').onclick();
   check(b.api.rajanBack() && !b.el('dialog[open]') && !!b.el('#chatText'), 'Back in the Android app closes the open panel first');
   check(b.api.rajanBack() && !!b.el('#chatList') && b.api.rajanBack() && !!b.el('#feed') && !b.api.rajanBack(), 'then it goes back screen by screen, and leaves the app on Home');
@@ -900,6 +916,23 @@ async function run() {
   await b.el('#sendChatBtn').onclick();
   await b.api.showChat(chatId, 'alpha');
   check(b.el('#chatText').value === '' && b.w.location.hash === '#chats', 'a sent message leaves no draft, and the screen has an address');
+  const onItsWay = 'rajan_draft:' + b.uid + ':sending:' + chatId;
+  await b.db.disableNetwork();
+  type(b, '#chatText', 'Pehla message');
+  const delivered = b.el('#sendChatBtn').onclick();
+  type(b, '#chatText', 'Doosra message');
+  await wait(() => b.el('#chatMessages .sending')?.textContent === 'Pehla message');
+  const waiting = b.w.localStorage.getItem(onItsWay);
+  await b.db.enableNetwork();
+  await delivered;
+  await wait(() => !b.el('#chatMessages .sending'));
+  check(waiting === 'Pehla message' && b.w.localStorage.getItem(onItsWay) === null && b.el('#chatText').value === 'Doosra message',
+    'a message without a connection is marked, and kept until it has been sent');
+  // As if the app had been closed while that message was still waiting.
+  b.w.localStorage.setItem(onItsWay, waiting);
+  await b.api.showChat(chatId, 'alpha');
+  check(b.el('#chatText').value === 'Pehla message Doosra message', 'after closing the app in between, both texts are in the box');
+  type(b, '#chatText', '');
   b.w.history.replaceState(null, '', '#settings');
   b.api.openRajanStart();
   check(!!b.el('#settingsList'), 'a reload opens the same screen again');
@@ -979,6 +1012,11 @@ async function run() {
   await a.db.collection('follows').doc(a.uid + '_' + b.uid).set({ followerId: a.uid, followingId: b.uid, createdAt: stamp() });
   await b.api.publicCard(a.uid);
   await b.find('Block', open(b)).onclick();
+  a.el('#chatText').value = 'Mana kiya hua message';
+  await a.api.sendChatMessage(chatId);
+  await wait(() => !a.el('#chatMessages').textContent.includes('Mana kiya hua'));
+  check(a.el('#chatText').value === 'Mana kiya hua message', 'a refused message goes back into the box and leaves the chat');
+  a.errors.pop();
   await a.api.loadRajanSafety();
   check(
     !b.el('dialog[open]') && !(await a.db.collection('follows').doc(a.uid + '_' + b.uid).get()).exists,

@@ -2,6 +2,7 @@ const CACHE_NAME = "rajan-social-social-v39";
 const APP_FILES = [
   "./",
   "./index.html",
+  "./privacy.html",
   "./css/style.css?v=39",
   "./js/essentials.js?v=social-v39",
   "./js/docs-worker.js?v=social-v39",
@@ -52,7 +53,7 @@ self.addEventListener("fetch", event => {
     event.respondWith(app
       ? Promise.race([page.catch(() => null), new Promise(resolve => setTimeout(resolve, 1000, null))])
           .then(async response => response || await saved() || page)
-      : page.catch(saved));
+      : page.catch(async () => await caches.match(request) || saved()));
     return;
   }
 
