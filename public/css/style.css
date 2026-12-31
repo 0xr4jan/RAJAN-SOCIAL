@@ -149,6 +149,9 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 #feed { display: grid; gap: 14px; padding: 0 12px; }
 .post { min-width: 0; padding: 8px 10px 10px; border-radius: 28px 28px 28px 8px; background: var(--surface); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 620px; }
 .feed-space { height: 540px; }
+/* Kept free for an ad that the Android app draws on top. */
+.ad-space { display: grid; place-items: center; border-radius: 28px 28px 28px 8px; background: var(--surface); color: var(--muted); font-size: 13px; }
+.ad-space[data-ad=banner] { margin: 12px; border-radius: 0; }
 .feed-more { min-height: 56px; color: var(--muted); }
 .post-photo { display: block; width: 100%; height: auto; min-height: 200px; max-height: 74dvh; object-fit: cover; border-radius: 20px 20px 20px 5px; background: var(--fill); }
 .card-head { display: flex; align-items: center; gap: 8px; padding: 2px 0 6px; }

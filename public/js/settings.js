@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v35';
+const RAJAN_VERSION = 'v36';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -480,6 +480,7 @@ async function showSettings() {
         ['More info and support', [
             ...(rajanSafety.moderator ? [['flag', 'Reports', reportsPanel, () => rajanCountLabel(rajanSafety.reports), 'moderator', 'Only moderators see this']] : []),
             ['help', 'Help', helpPanel],
+            ...(window.SocialAndroid?.adChoices?.() ? [['lock', 'Ad privacy choices', () => window.SocialAndroid.openAdChoices(), null, 'ads consent google']] : []),
             ['lock', 'Privacy Policy', () => { window.location.href = 'privacy.html'; }, null, 'data contact complaint delete account'],
             ['info', 'About', aboutPanel, null, 'version']
         ]],

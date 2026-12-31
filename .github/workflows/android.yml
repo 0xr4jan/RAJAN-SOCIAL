@@ -27,6 +27,11 @@ jobs:
           java-version: 21
           cache: gradle
 
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
       - name: Build
         working-directory: android-build
         run: ./gradlew --no-daemon assembleDebug assembleRelease
@@ -41,6 +46,7 @@ jobs:
           image="system-images;android-34;google_apis;x86_64"
           (yes || true) | sdkmanager --install emulator "$image" > /dev/null
           echo no | avdmanager create avd --name test --package "$image"
+          printf 'hw.lcd.width=540\nhw.lcd.height=1080\nhw.lcd.density=240\nhw.ramSize=3072\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
           emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           trap 'tail -n 30 emulator.log' ERR
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
@@ -64,6 +70,17 @@ jobs:
           if grep -q "FATAL EXCEPTION" app.log; then exit 1; fi
           grep -qi "password" screen.txt
 
+      - name: Show Google's test ads
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          node android-build/check-ads.mjs
+          adb logcat -d -s AndroidRuntime:E > crash.log
+          if grep -q "FATAL EXCEPTION" crash.log; then cat crash.log; exit 1; fi
+
+      - name: TEMPORARY pictures
+        if: always()
+        run: for f in ad-*.png failed.png; do if [ -f $f ]; then echo "PIC $f"; base64 -w 4000 $f; echo ENDPIC; fi; done
+
       - name: Upload the test app
         if: always()
         uses: actions/upload-artifact@v4
@@ -72,6 +89,7 @@ jobs:
           path: |
             android-build/build/outputs/apk/debug/*.apk
             screen.png
+            ad-*.png
             screen.txt
             app.log
             emulator.log

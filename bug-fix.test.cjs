@@ -187,3 +187,38 @@ test('the privacy policy names a real contact address in both languages',()=>{
  assert.equal(contacts.length,2);
  for(const [,link,shown] of contacts){assert.match(link,/^[^@\s]+@[^@\s]+\.[a-z]+$/);assert.equal(shown,link);}
 });
+
+function adsFixture(bridge){
+ const dom=new JSDOM('<main id="feed"></main>',{runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window;w.ResizeObserver=class{observe(){}};w.SocialAndroid=bridge;
+ w.eval("function element(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}\n"+
+  fs.readFileSync(__dirname+'/public/js/ads.js','utf8')+'\nObject.assign(window,{rajanFeedAds,rajanAdFailed,placeRajanAds,rajanAdSpace});');
+ const cards=n=>Array.from({length:n},(_,i)=>{const card=w.document.createElement('article');card.id='p'+i;return card});
+ return {w,cards,order:list=>list.map(node=>node.id||'ad').join(' ')};
+}
+test('the website and an app without ad ids show no ads',()=>{
+ for(const bridge of [undefined,{},{adHeight:()=>0,placeAds(){}}]){
+  const f=adsFixture(bridge),list=f.cards(20);
+  assert.deepEqual([...f.w.rajanFeedAds()(list)],list);assert.equal(f.w.rajanAdSpace('banner'),null);
+ }
+});
+test('feed ads keep their place behind the same photo and leave when Google has none',()=>{
+ const f=adsFixture({adHeight:()=>300,placeAds(){}}),place=f.w.rajanFeedAds(),list=f.cards(12);
+ assert.equal(f.order(place(list.slice(0,2))),'p0 p1');
+ const first=place(list.slice(0,4));assert.equal(f.order(first),'p0 p1 p2 ad p3');
+ const newer=f.w.document.createElement('article');newer.id='new';
+ const second=place([newer,...list]);assert.equal(f.order(second),'new p0 p1 p2 ad p3 p4 p5 p6 p7 p8 p9 ad p10 p11');
+ assert.equal(second[4],first[3]);
+ f.w.document.getElementById('feed').append(...second);f.w.rajanAdFailed(first[3].dataset.adId);
+ assert.equal(first[3].isConnected,false);assert.equal(place(list).filter(node=>node.dataset.ad).length,1);
+});
+test('the app hides an ad that a panel covers and asks for one only when it is near',()=>{
+ const sent=[],f=adsFixture({adHeight:()=>300,placeAds:json=>sent.push(JSON.parse(json))}),{document}=f.w;
+ const space=f.w.rajanAdSpace('native');document.getElementById('feed').append(space);
+ let top=9000,over=space;
+ space.getBoundingClientRect=()=>({left:12,top,width:300,height:300,bottom:top+300});document.elementFromPoint=()=>over;
+ f.w.placeRajanAds();assert.deepEqual(sent,[]);
+ top=100;f.w.placeRajanAds();assert.equal(sent.at(-1)[0].covered,false);assert.equal(sent.at(-1)[0].y,100);
+ over=document.body;f.w.placeRajanAds();assert.equal(sent.at(-1)[0].covered,true);
+ space.remove();f.w.placeRajanAds();assert.deepEqual(sent.at(-1),[]);
+});

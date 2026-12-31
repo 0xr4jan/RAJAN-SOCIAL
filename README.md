@@ -60,7 +60,8 @@ RAJAN-SOCIAL/
 │   │   ├── stories.js
 │   │   ├── story-editor.js
 │   │   ├── story-audio.js
-│   │   └── install.js
+│   │   ├── install.js
+│   │   └── ads.js
 │   ├── sw.js
 │   └── manifest.webmanifest
 ├── firestore.rules
@@ -90,7 +91,9 @@ cd android-build
 
 This makes `android-build/build/outputs/apk/debug/`, a test app that installs next to the real one. The app takes its pages straight from `public/`; the older copy in `android-build/assets/` is no longer used. Raise `versionCode` in `build.gradle.kts` for each version you hand out. `assembleRelease` makes an unsigned APK, which has to be signed with the release key outside the repository.
 
-Pull requests that change the Android directory build the app and open it once on an emulator. The test APK and a screenshot are attached to the run.
+Ads (Google AdMob) appear only in the Android app: a native ad in the home feed and a banner in search. `public/js/ads.js` keeps the space free and `AdSpaces.java` draws the ad there. The test app always shows Google's test ads. A release shows none until the three `admob.*` ids are in `android-build/gradle.properties`.
+
+Pull requests that change the Android directory build the app and open it once on an emulator, with the test ads. The test APK and a screenshot are attached to the run.
 
 ## Getting started
 

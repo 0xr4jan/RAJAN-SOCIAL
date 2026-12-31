@@ -936,6 +936,7 @@ function loadRajanPosts() {
     rajanFollowing.clear();
     const feed = openRajanFeed();
     const cards = new Map();
+    const withAds = rajanFeedAds();
     let reposts = null;
 
     const more = element("button", "Loading...", "feed-more");
@@ -1014,7 +1015,7 @@ function loadRajanPosts() {
             if (!placed.has(doc.id)) items.push({time: rajanPhotoTime(doc), card: cardFor(doc)});
         }
         items.sort((a, b) => a.time === b.time ? 0 : b.time > a.time ? 1 : -1);
-        const wanted = items.map(item => item.card).filter(Boolean);
+        const wanted = withAds(items.map(item => item.card).filter(Boolean));
         if (!feed.ended) wanted.push(more);
         const keep = new Set(wanted);
         for (const node of [...list.childNodes]) if (!keep.has(node)) node.remove();
@@ -2293,6 +2294,8 @@ function showSearch() {
       <main id="exploreGrid" class="profile-grid mosaic"></main>
       ${rajanNav('Search')}
     `;
+    const ad = rajanAdSpace('banner');
+    if (ad) document.getElementById('exploreGrid').before(ad);
     loadRajanMe();
     loadRajanExplore();
 }

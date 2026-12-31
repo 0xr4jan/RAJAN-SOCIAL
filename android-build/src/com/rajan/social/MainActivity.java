@@ -3,6 +3,7 @@ package com.rajan.social;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -23,6 +24,7 @@ public class MainActivity extends Activity {
     private static final int FILE_REQUEST = 1;
 
     private WebView webView;
+    private AdSpaces ads;
     private ValueCallback<Uri[]> fileCallback;
 
     private String readIndex() throws Exception {
@@ -57,7 +59,11 @@ public class MainActivity extends Activity {
         );
     }
 
-    private class PageBridge {
+    private class PageBridge extends AdSpaces.Bridge {
+        PageBridge(AdSpaces ads) {
+            ads.super();
+        }
+
         @JavascriptInterface
         public void setDarkBars(final boolean dark) {
             runOnUiThread(new Runnable() {
@@ -75,6 +81,8 @@ public class MainActivity extends Activity {
 
         setDarkBars(false);
 
+        // Lets check-ads.mjs open the screens of the test app.
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         webView = new WebView(this);
 
         WebSettings settings = webView.getSettings();
@@ -87,9 +95,15 @@ public class MainActivity extends Activity {
             WebSettings.MIXED_CONTENT_NEVER_ALLOW
         );
 
-        webView.addJavascriptInterface(new PageBridge(), "SocialAndroid");
+        ads = new AdSpaces(this, webView);
+        webView.addJavascriptInterface(new PageBridge(ads), "SocialAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap icon) {
+                ads.clear();
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(
                 WebView view, WebResourceRequest request
@@ -154,6 +168,12 @@ public class MainActivity extends Activity {
             WebChromeClient.FileChooserParams.parseResult(result, data)
         );
         fileCallback = null;
+    }
+
+    @Override
+    protected void onDestroy() {
+        ads.clear();
+        super.onDestroy();
     }
 
     @Override
