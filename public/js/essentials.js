@@ -110,7 +110,7 @@ function rajanWorkerFetch(url, init, time) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v36');
+            const worker = new Worker('js/docs-worker.js?v=social-v37');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -414,12 +414,12 @@ async function devicesPanel() {
 }
 
 // ================= FIRST TOUR =================
-// A card above the navigation that points at one button at a time. The app stays usable behind it.
+// A card above the navigation that points at one button of the screen at a time. The app stays usable behind it.
 
 const RAJAN_TOUR = [
     ['Home', 'Welcome to Social!', 'Home shows photos and stories from members.'],
     ['Shorts', 'Shorts', 'Watch short videos. Swipe up for the next one.'],
-    ['Create', 'Share something', 'Tap + to share a photo, a short or a story.'],
+    ['Create', 'Share something', 'Tap + at the top to share a photo, a short or a story.'],
     ['Chats', 'Chats', 'Private messages. People you do not follow wait under Requests.'],
     ['You', 'You', 'Your profile and settings. Add a photo so friends can find you.']
 ];
@@ -433,12 +433,13 @@ function startRajanTour(again) {
     document.querySelector('.tour')?.remove();
     const card = element('aside', null, 'tour');
     card.setAttribute('aria-label', 'Tour');
-    const spot = button => nav.querySelectorAll('button').forEach(node => node.classList.toggle('tour-spot', node === button));
+    const buttons = () => [...document.querySelectorAll('.top-bar > button, .bottom-nav button')];
+    const spot = button => buttons().forEach(node => node.classList.toggle('tour-spot', node === button));
     const end = () => { spot(null); card.remove(); };
     const show = step => {
         if (step === RAJAN_TOUR.length) return end();
         const [name, title, text] = RAJAN_TOUR[step];
-        spot([...nav.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') || node.textContent.trim()).endsWith(name)));
+        spot(buttons().find(node => (node.getAttribute('aria-label') || node.textContent.trim()).endsWith(name)));
         const body = element('div');
         body.setAttribute('role', 'status');
         body.append(element('strong', title), element('p', text));

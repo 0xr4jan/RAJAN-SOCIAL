@@ -399,9 +399,9 @@ function showHome() {
     document.body.className = "home-page";
     document.body.innerHTML = `
     <header class="top-bar">
+      <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
       <h1 class="wordmark">${RAJAN_MARK}Social</h1>
-      <button type="button" aria-label="Search" onclick="showSearch()">${rajanIcon('search')}</button>
-      <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('bell')}</button>
+      <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('like')}</button>
     </header>
 
     <div class="stories" id="storiesList">
@@ -816,10 +816,9 @@ function rajanPostCard(doc) {
     description.append(element("strong", data.username || data.displayName || "User"), " " + (data.caption || ""));
 
     const time = rajanTimeValue(data.createdAt);
-    post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost));
-    if (data.caption) post.append(description);
-    post.append(img);
+    post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
     addRajanActivity(post, "posts", doc.id, data);
+    if (data.caption) post.append(description);
     return markRajanContent(post, data.userId, data.caption);
 }
 
@@ -1555,8 +1554,9 @@ function rajanReelCard(doc) {
     text.hidden = !text.children.length;
     text.setAttribute("aria-expanded", "false");
     text.onclick = () => text.setAttribute("aria-expanded", String(card.classList.toggle("text-open")));
-    info.append(card.querySelector(".views"), text);
-    card.append(head, info, seek);
+    card.querySelector(".action-bar").append(head.querySelector(".more"));
+    info.append(head, text);
+    card.append(info, card.querySelector(".views"), seek);
     watchVideo(video);
     return markRajanContent(card, d.userId, [d.caption, d.hashtags].join(" "));
 }
@@ -1783,11 +1783,12 @@ function showReels() {
     document.body.className = "home-page reels-page";
     document.body.innerHTML = `
       <header class="top-bar">
+        <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1 class="reel-tabs">
           <button type="button" data-tab="all" aria-pressed="true" onclick="switchRajanReels('all')">Shorts</button>
           <button type="button" data-tab="friends" aria-pressed="false" onclick="switchRajanReels('friends')">Friends<span id="reelFriends"></span></button>
         </h1>
-        <button type="button" aria-label="Search" onclick="showSearch()">${rajanIcon('search')}</button>
+        <span></span>
       </header>
 
       <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause()">
@@ -1911,37 +1912,38 @@ async function showProfile() {
     document.body.className = "home-page";
     document.body.innerHTML = `
       <header class="top-bar">
+        <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()">${rajanEscapeProfileText(username || user)}${rajanIcon('down')}</button></h1>
         <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
       <main class="member-profile">
-        <div class="profile-cover" aria-hidden="true"></div>
         <div class="profile-main">
           <div class="profile-avatar-wrap">
-            ${rajanMyAvatar()}
+            <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
+            <span class="story-ring none">${rajanMyAvatar()}</span>
             <label class="plus-badge" for="profilePhotoInput" aria-label="Change profile photo">+</label>
             <input id="profilePhotoInput" type="file" accept="image/*"
               onchange="changeRajanProfilePhoto(this)" hidden>
           </div>
-          <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
+          <div class="profile-summary">
+            <strong id="profileDisplayName">${rajanEscapeProfileText(user)}</strong>
+            <div class="profile-stats">
+              <div><strong id="profilePostCount">—</strong>posts</div>
+              <button onclick="peopleList(auth.currentUser.uid,'followingId')"><strong id="profileFollowersCount">—</strong>followers</button>
+              <button onclick="peopleList(auth.currentUser.uid,'followerId')"><strong id="profileFollowingCount">—</strong>following</button>
+            </div>
+          </div>
         </div>
 
         <div class="profile-bio">
-          <strong id="profileDisplayName">${rajanEscapeProfileText(user)}</strong>
           <p id="bioText">${rajanEscapeProfileText(data.bio)}</p>
           ${website ? `<a href="${rajanEscapeProfileText(website)}" target="_blank" rel="noopener noreferrer">${rajanIcon('link')}${rajanEscapeProfileText(website.replace(/^https:\/\//, ''))}</a>` : ''}
         </div>
 
-        <div class="profile-stats">
-          <div><strong id="profilePostCount">—</strong>posts</div>
-          <button onclick="peopleList(auth.currentUser.uid,'followingId')"><strong id="profileFollowersCount">—</strong>followers</button>
-          <button onclick="peopleList(auth.currentUser.uid,'followerId')"><strong id="profileFollowingCount">—</strong>following</button>
-        </div>
-
         <div class="profile-action-row">
-          <button class="primary" onclick="openRajanProfileEditor()">Edit profile</button>
-          <button onclick="shareRajanProfile()">Share</button>
+          <button onclick="openRajanProfileEditor()">Edit profile</button>
+          <button onclick="shareRajanProfile()">Share profile</button>
           <button aria-label="Find people" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('addPerson')}</button>
         </div>
 
@@ -1968,13 +1970,13 @@ async function showProfile() {
         </div>
 
         <div class="profile-tabs">
-          <button class="active" aria-label="My photos" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">Photos</button>
-          <button aria-label="My shorts" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">Shorts</button>
-          <button aria-label="My reposts" aria-pressed="false" onclick="switchRajanProfileTab('reposts',this)">Reposts</button>
-          <button aria-label="Tagged shorts" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">Tagged</button>
+          <button class="active" aria-label="My photos" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">${rajanIcon('grid')}</button>
+          <button aria-label="My shorts" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">${rajanIcon('reels')}</button>
+          <button aria-label="My reposts" aria-pressed="false" onclick="switchRajanProfileTab('reposts',this)">${rajanIcon('repost')}</button>
+          <button aria-label="Tagged shorts" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">${rajanIcon('tagged')}</button>
         </div>
 
-        <div id="profileGrid" class="profile-grid mosaic" aria-live="polite"></div>
+        <div id="profileGrid" class="profile-grid" aria-live="polite"></div>
         <section id="profileSteps" class="profile-steps" hidden></section>
       </main>
 
@@ -2356,7 +2358,7 @@ function showSearch() {
         ${['All', 'People', 'Photos', 'Shorts'].map(kind => '<button type="button" aria-pressed="' + (kind === 'All') + '" onclick="filterRajanSearch(this)">' + kind + '</button>').join('')}
       </div>
       <div id="searchResults" aria-live="polite"></div>
-      <main id="exploreGrid" class="profile-grid mosaic"></main>
+      <main id="exploreGrid" class="profile-grid"></main>
       ${rajanNav('Search')}
     `;
     loadRajanMe();
@@ -2530,7 +2532,8 @@ function showMessages() {
     document.body.className = "home-page";
     document.body.innerHTML = `
       <header class="top-bar">
-        <h1>Chats</h1>
+        <span></span>
+        <h1>${rajanEscapeProfileText(localStorage.getItem('rajan_username') || 'Chats')}</h1>
         <button type="button" aria-label="New message" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('compose')}</button>
       </header>
       <label class="search-pill">${rajanIcon('search')}
@@ -3143,7 +3146,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActiv
 // Browser and Android system bars follow the dark Reels screen.
 if(window.MutationObserver)new window.MutationObserver(()=>{
     const dark=['reels-page','story-open','story-editing'].some(name=>document.body.classList.contains(name));
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#06282c':'#e6efed');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#06282c':'#ffffff');
     window.SocialAndroid?.setDarkBars(dark);
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
 
@@ -3151,14 +3154,14 @@ function rajanNav(active) {
     const items = [
         ['Home', 'showHome()', 'home'],
         ['Shorts', 'showReels()', 'reels'],
-        ['Create', 'rajanCreate()', 'plus'],
         ['Chats', 'showMessages()', 'chats'],
+        ['Search', 'showSearch()', 'search'],
         ['You', 'showProfile()']
     ];
     return '<nav class="bottom-nav" aria-label="Main">' + items.map(([name, action, icon]) =>
-        '<button type="button" ' + (name === 'Create' ? 'class="create" aria-label="Create" ' : '') +
+        '<button type="button" aria-label="' + name + '" ' +
         (name === active ? 'aria-current="page"' : 'onclick="' + action + '"') + '>' +
-        '<span>' + (icon ? rajanIcon(icon) : rajanMyAvatar()) + '</span>' + (name === 'Create' ? '' : name) + '</button>'
+        (icon ? rajanIcon(icon) : rajanMyAvatar()) + '</button>'
     ).join('') + '</nav>';
 }
 
@@ -3185,7 +3188,7 @@ const RAJAN_ICONS = {
     send: '<path d="M13.500 5.500 20.500 12l-7 6.500V14.500C8.500 14.500 5.500 16 3.500 19c0-6 3.500-9.500 10-9.500Z"/>',
     search: '<circle cx="10.8" cy="10.8" r="7.8"/><path d="m16.5 16.5 5 5"/>',
     plus: '<path d="M12 3v18M3 12h18"/>',
-    like: '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.300a2 2 0 0 0 2-1.700l1.400-9a2 2 0 0 0-2-2.300ZM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Z"/>',
+    like: '<path d="M12 20.8C5.800 16.200 2.600 12.900 2.600 8.900a5.100 5.100 0 0 1 9.400-2.700 5.100 5.100 0 0 1 9.400 2.700c0 4-3.200 7.300-9.400 11.900Z"/>',
     comment: '<path d="M3 20.500V12a9 9 0 1 1 9 9H3.500a.5.5 0 0 1-.5-.5Z"/><path d="M8.500 12h.01M12 12h.01M15.500 12h.01"/>',
     bookmark: '<path d="M6 3h12a2 2 0 0 1 2 2v14.500a1.500 1.500 0 0 1-2.400 1.200L12 16.500l-5.600 4.200A1.500 1.500 0 0 1 4 19.500V5a2 2 0 0 1 2-2Z"/>',
     close: '<path d="m5 5 14 14M19 5 5 19"/>',
@@ -3622,7 +3625,7 @@ function labelRajanRepost(card, names) {
     label.append(names[0] + (names.length > 1 ? ' and ' + (names.length - 1) + ' more' : '') + ' reposted');
     const info = card.querySelector('.reel-info');
     if (info) info.prepend(label);
-    else card.prepend(label);
+    else card.querySelector('.social-actions').after(label);
 }
 function loadRajanReposts(kind, feed, buildCard) {
     let groups = [];
