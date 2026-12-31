@@ -23,7 +23,7 @@ test('atomic failure writes neither message nor preview; retry sends just one',a
 test('cross-tab sign-out removes previous chat and reloads',async()=>{
  const {window}=new JSDOM('<main id="chatMessages">Private test conversation</main>',{url:'https://example.test/'});
  window.localStorage.setItem('rajan_user','A'); let handler, reloads=0, stops=0;
- const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
+ const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
  await init();await handler(null);
  assert.equal(window.localStorage.getItem('rajan_user'),null);assert.equal(window.document.querySelector('main'),null);assert.equal(reloads,1);assert.equal(stops,3);
 });
