@@ -23,7 +23,7 @@ test('atomic failure writes neither message nor preview; retry sends just one',a
 test('cross-tab sign-out removes previous chat and reloads',async()=>{
  const {window}=new JSDOM('<main id="chatMessages">Private test conversation</main>',{url:'https://example.test/'});
  window.localStorage.setItem('rajan_user','A'); let handler, reloads=0, stops=0;
- const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
+ const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
  await init();await handler(null);
  assert.equal(window.localStorage.getItem('rajan_user'),null);assert.equal(window.document.querySelector('main'),null);assert.equal(reloads,1);assert.equal(stops,3);
 });
@@ -234,7 +234,7 @@ test('a start without a connection keeps the member logged in and offers a retry
  for(const [code,signOuts] of [['unavailable',0],['permission-denied',1]]){
   const {window}=new JSDOM('<div class="login-form"></div>',{url:'https://example.test/'}),{document}=window,user={uid:'a',emailVerified:true};
   let start,left=0,reloads=0;
-  const env={rajanPersistenceReady:Promise.resolve(),auth:{currentUser:user,onAuthStateChanged:cb=>start=cb,signOut:async()=>{left++}},document,window,localStorage:window.localStorage,location:{reload:()=>reloads++},rajanAuthActionInProgress:false,openRajanFeed(){},rajanAuthBusy(){},continueRajanAccount:async()=>{throw Object.assign(Error('no answer'),{code})},rajanAuthError:error=>error.code,element:(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node},alert(){},console:quiet};
+  const env={rajanPersistenceReady:Promise.resolve(),auth:{currentUser:user,onAuthStateChanged:cb=>start=cb,signOut:async()=>{left++}},document,window,localStorage:window.localStorage,location:{reload:()=>reloads++},rajanAuthActionInProgress:false,rajanStart:null,readRajanStart:async()=>null,clearRajanStart(){},openRajanFeed(){},rajanAuthBusy(){},continueRajanAccount:async()=>{throw Object.assign(Error('no answer'),{code})},rajanAuthError:error=>error.code,element:(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node},alert(){},console:quiet};
   await run(snippet('function showRajanRetry(','\ninitializeRajanAuth();'),env,'initializeRajanAuth')();await start(user);
   const retry=[...document.querySelectorAll('button')].find(button=>button.textContent==='Dobara try karein');
   assert.equal(left,signOuts);assert.equal(!!retry,!signOuts);

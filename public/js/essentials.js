@@ -3,6 +3,14 @@
 // Loaded before app.js, so nothing here may use app.js until a function is called.
 
 // Phones that stopped at iOS 15 do not have this, and every request that uses it would fail there.
+// Firebase comes from another server. Without it nothing works, so this says why instead of showing the logo for ever.
+if (typeof firebase === 'undefined') {
+    document.documentElement.classList.remove('opening');
+    document.body.innerHTML = '<div class="login"><h1>Social</h1><p class="otp-status" role="status">Internet connection check karein.</p>' +
+        '<button class="primary" type="button" onclick="location.reload()">Dobara try karein</button></div>';
+    window.addEventListener('online', () => location.reload(), {once: true});
+}
+
 AbortSignal.timeout ||= time => {
     const stop = new AbortController();
     setTimeout(() => stop.abort(), time);
@@ -117,7 +125,7 @@ async function rajanOwnItems(kind, uid) {
 }
 // The whole documents of some of them. One that was deleted in the meantime is left out.
 async function rajanItemDocs(kind, items) {
-    const docs = await Promise.all(items.map(({id, doc}) => doc || db.collection(kind).doc(id).get()));
+    const docs = await Promise.all(items.map(({id, doc}) => doc || rajanContentDoc(kind, id)));
     return docs.filter(doc => doc.exists);
 }
 async function rajanNewestAuthors(kind, limit) {
@@ -134,6 +142,147 @@ async function rajanStoryKeys(since) {
     const list = await rajanFields('stories', 20, ['createdAt', 'itemId'],
         {fieldFilter: {field: {fieldPath: 'createdAt'}, op: 'GREATER_THAN', value: {timestampValue: since.toISOString()}}});
     return list.map(({id, fields}) => id + '@' + Date.parse(fields.createdAt.timestampValue) + '@' + (fields.itemId?.stringValue || ''));
+}
+
+// ================= DOCUMENTS WITH PICTURES =================
+// The Firebase library reads these slowly and on the same thread that draws the screen, so they are
+// fetched directly by a worker. The library is the fallback.
+
+let rajanWorker;
+let rajanWorkerCalls = 0;
+const rajanWorkerWaiting = new Map();
+function rajanWorkerFetch(url, init, time) {
+    if (rajanWorker === undefined) {
+        rajanWorker = null;
+        try {
+            const worker = new Worker('js/docs-worker.js?v=social-v37');
+            worker.onmessage = ({data: {id, answer, error}}) => {
+                const call = rajanWorkerWaiting.get(id);
+                rajanWorkerWaiting.delete(id);
+                if (error) call?.reject(new Error(error)); else call?.resolve(answer);
+            };
+            worker.onerror = () => {
+                rajanWorker = null;
+                rajanWorkerWaiting.forEach(call => call.reject(new Error('Worker stopped')));
+                rajanWorkerWaiting.clear();
+            };
+            rajanWorker = worker;
+        } catch { /* This browser has no workers. */ }
+    }
+    if (!rajanWorker) return fetch(url, {...init, signal: AbortSignal.timeout(time)}).then(response => {
+        if (!response.ok) throw new Error('Server answer ' + response.status);
+        return response.json();
+    });
+    return new Promise((resolve, reject) => {
+        rajanWorkerWaiting.set(++rajanWorkerCalls, {resolve, reject});
+        rajanWorker.postMessage({id: rajanWorkerCalls, url, init, time});
+    });
+}
+
+function rajanFieldValue(value) {
+    if ('stringValue' in value) return value.stringValue;
+    if ('integerValue' in value) return Number(value.integerValue);
+    if ('timestampValue' in value) {
+        const [, whole, part = ''] = /^([^.Z]+)(?:\.(\d+))?Z$/.exec(value.timestampValue);
+        return new firebase.firestore.Timestamp(Date.parse(whole + 'Z') / 1000, Number(part.padEnd(9, '0')));
+    }
+    if ('mapValue' in value) return rajanFieldValues(value.mapValue.fields);
+    if ('arrayValue' in value) return (value.arrayValue.values || []).map(rajanFieldValue);
+    return Object.values(value)[0];
+}
+function rajanFieldValues(fields = {}) {
+    return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, rajanFieldValue(value)]));
+}
+// The parts of a Firebase document that the screens use. raw is kept for the saved copy.
+function rajanDocFrom(raw) {
+    const [name, id] = raw.name.split('/').slice(-2);
+    const data = rajanFieldValues(raw.fields);
+    return {id, raw, exists: true, ref: db.collection(name).doc(id), data: () => data};
+}
+function rajanTimeText(time) {
+    if (time instanceof Date) return time.toISOString();
+    return new Date(time.seconds * 1000).toISOString().slice(0, 19) + '.' + String(time.nanoseconds).padStart(9, '0') + 'Z';
+}
+
+// where is [field, '==' or '>', value]. order names a time field, newest first; without it, by id.
+async function rajanDocs(name, {where, order, limit, after}) {
+    const root = 'projects/' + firebaseConfig.projectId + '/databases/(default)/documents';
+    try {
+        const start = after && [...(order ? [{timestampValue: rajanTimeText(after.data()[order])}] : []),
+            {referenceValue: root + '/' + name + '/' + after.id}];
+        const direction = order ? 'DESCENDING' : 'ASCENDING';
+        const query = {
+            from: [{collectionId: name}],
+            ...(where && {where: {fieldFilter: {field: {fieldPath: where[0]}, op: where[1] === '==' ? 'EQUAL' : 'GREATER_THAN',
+                value: typeof where[2] === 'string' ? {stringValue: where[2]} : {timestampValue: rajanTimeText(where[2])}}}}),
+            orderBy: [order, '__name__'].filter(Boolean).map(fieldPath => ({field: {fieldPath}, direction})),
+            ...(start && {startAt: {values: start, before: false}}),
+            limit
+        };
+        const answer = await rajanWorkerFetch('https://firestore.googleapis.com/v1/' + root + ':runQuery', {
+            method: 'POST', headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken(), 'Content-Type': 'application/json'},
+            body: JSON.stringify({structuredQuery: query})
+        }, 45000);
+        return answer.filter(row => row.document).map(row => rajanDocFrom(row.document));
+    } catch (error) {
+        console.warn('Direct read:', error);
+        let query = db.collection(name);
+        if (where) query = query.where(...where);
+        query = order ? query.orderBy(order, 'desc') : query.orderBy(firebase.firestore.FieldPath.documentId());
+        if (after) query = query.startAfter(order ? after.data()[order] : after.id);
+        return (await query.limit(limit).get({source: 'server'})).docs;
+    }
+}
+async function rajanPhotoDoc(id) {
+    const ref = db.collection('posts').doc(id);
+    try {
+        const answer = await rajanWorkerFetch('https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId +
+            '/databases/(default)/documents/posts/' + encodeURIComponent(id),
+            {headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken()}}, 45000);
+        return rajanDocFrom(answer);
+    } catch (error) {
+        // A deleted photo ends here too. The library tells it apart from a failed read.
+        return ref.get();
+    }
+}
+function rajanContentDoc(kind, id) { return kind === 'posts' ? rajanPhotoDoc(id) : db.collection(kind).doc(id).get(); }
+
+// ================= OPENING =================
+// The profile and the first photos of the last visit stay on this device, so that the app opens
+// with them instead of an empty screen. Logging out removes them.
+
+let rajanStart = null;
+const RAJAN_START = 'social-start';
+const rajanStartKey = uid => new URL('start-copy/' + uid, window.location.href.split('#')[0]).href;
+async function readRajanStart(uid) {
+    try {
+        const saved = await (await (await window.caches.open(RAJAN_START)).match(rajanStartKey(uid)))?.json();
+        if (saved?.uid !== uid) return null;
+        return {...saved, photos: saved.photos.map(rajanDocFrom)};
+    } catch { return null; }
+}
+let rajanStartTimer;
+function keepRajanStart(feed) {
+    if (!window.caches) return;
+    clearTimeout(rajanStartTimer);
+    // After the first screen is drawn, because writing photos takes a moment.
+    rajanStartTimer = setTimeout(async () => {
+        try {
+            const profile = await loadRajanMe();
+            await rajanSafety.ready;
+            if (rajanFeed !== feed || auth.currentUser?.uid !== feed.uid || !profile.username || profile.leavingAt) return;
+            const photos = rajanFeedDocs(feed).filter(doc => doc.raw && !rajanBlocked(doc.data().userId)).slice(0, RAJAN_FIRST_PHOTOS).map(doc => doc.raw);
+            const reposts = (feed.repostGroups || []).map(({id, names, time, recent}) => ({id, names, time, recent}));
+            const cache = await window.caches.open(RAJAN_START);
+            await cache.put(rajanStartKey(feed.uid), new Response(JSON.stringify({uid: feed.uid, profile, photos, reposts})));
+            if (auth.currentUser?.uid !== feed.uid) await clearRajanStart();
+        } catch (error) { console.warn('Saved start:', error); }
+    }, 4000);
+}
+async function clearRajanStart() {
+    clearTimeout(rajanStartTimer);
+    rajanStart = null;
+    try { await window.caches?.delete(RAJAN_START); } catch { /* There was nothing to remove. */ }
 }
 
 // ================= DRAFTS =================
@@ -280,6 +429,7 @@ async function signOutRajanHere() {
     clearRajanDrafts();
     stopRajanPostsListener();
     await auth.signOut();
+    await clearRajanStart();
     localStorage.removeItem('rajan_user');
     localStorage.removeItem('rajan_username');
     window.history.replaceState(null, '', window.location.pathname);

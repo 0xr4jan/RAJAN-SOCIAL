@@ -76,10 +76,11 @@ const setup = async (handle, withCode) => {
     errors = [];
   let links = 0;
   const fakeFetch = async (url, opts) => {
+    if (!opts.body) throw Error('no single reads in test');
     const body = JSON.parse(opts.body);
     if (url.startsWith('https://firestore.googleapis.com/') && /:run(Aggregation)?Query$/.test(url)) {
       const answer = await fetch(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
-        method: 'POST', headers: opts.headers, body: opts.body,
+        method: 'POST', headers: opts.headers, body: opts.body.replaceAll('rajan-social-73292', projectId),
       });
       if (answer.ok) totals.served++;
       return answer;
@@ -599,6 +600,7 @@ async function run() {
   await b.find('Following').onclick();
   check(!!b.find('Follow'), 'unfollow');
   await post.delete();
+  a.api.showHome();
   await wait(() => !a.el('#feed article'));
   check(true, 'owner photo removal updates feed');
   // Lets the test share more than a member may in one day.

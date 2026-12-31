@@ -207,6 +207,8 @@ function rajanLeaveForm(user, label, sure) {
 }
 
 function showRajanLeavingScreen(form) {
+    // The app must not open with the saved copy while the account is being deleted.
+    void clearRajanStart();
     stopRajanReelsListener();
     stopRajanChatListeners();
     stopRajanPostsListener();
