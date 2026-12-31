@@ -74,12 +74,18 @@ jobs:
       - name: TEMPORARY trial
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          adb shell am force-stop com.rajan.social.test
-          adb logcat -c
-          adb shell am start -W -n com.rajan.social.test/com.rajan.social.TrialActivity
-          for i in $(seq 40); do sleep 4; if adb logcat -d -s SocialTrial | grep -q END; then break; fi; done
-          adb logcat -d -s SocialTrial
-          adb shell am force-stop com.rajan.social.test
+          cp android-build/build/outputs/apk/debug/social-debug.apk t28.apk
+          (cd android-build && ./gradlew -q assembleDebug -PtrialTarget=35)
+          cp android-build/build/outputs/apk/debug/social-debug.apk t35.apk
+          for apk in t28 t35; do for off in false true; do
+            adb install -r $apk.apk
+            adb shell am force-stop com.rajan.social.test
+            adb logcat -c
+            adb shell am start -W -n com.rajan.social.test/com.rajan.social.TrialActivity --ez novalidator $off
+            for i in $(seq 20); do sleep 3; if adb logcat -d -s SocialTrial | grep -q END; then break; fi; done
+            adb logcat -d -s SocialTrial
+          done; done
+          adb install -r t28.apk
           adb logcat -c
           adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
           sleep 20

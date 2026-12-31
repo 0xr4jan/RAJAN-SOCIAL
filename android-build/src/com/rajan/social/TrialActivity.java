@@ -25,16 +25,14 @@ public class TrialActivity extends Activity {
         super.onCreate(state);
         String image = "ca-app-pub-3940256099942544/2247696110", video = "ca-app-pub-3940256099942544/1044960115";
         new Thread(() -> {
-            MobileAds.initialize(this, new InitializationConfig.Builder(BuildConfig.ADMOB_APP).build());
-            one("plain", b(image).build());
-            one("plain2", b(image).build());
-            one("video", b(video).build());
-            one("noimages", b(image).disableImageDownloading().build());
-            one("muted", b(image).setVideoOptions(new VideoOptions.Builder().setStartMuted(true).build()).build());
-            MobileAds.setRequestConfiguration(new RequestConfiguration.Builder().setMaxAdContentRating(RequestConfiguration.MaxAdContentRating.MAX_AD_CONTENT_RATING_G).build());
-            one("ratingG", b(image).build());
-            MobileAds.setRequestConfiguration(new RequestConfiguration.Builder().setMaxAdContentRating(RequestConfiguration.MaxAdContentRating.MAX_AD_CONTENT_RATING_T).build());
-            one("ratingT", b(image).build());
+            boolean off = getIntent().getBooleanExtra("novalidator", false);
+            InitializationConfig.Builder c = new InitializationConfig.Builder(BuildConfig.ADMOB_APP);
+            if (off) c.setNativeValidatorDisabled();
+            MobileAds.initialize(this, c.build());
+            String name = "target " + getApplicationInfo().targetSdkVersion + " validator " + !off;
+            one(name, b(image).build());
+            one(name + " again", b(image).build());
+            one(name + " video", b(video).build());
             Log.i(T, "END");
         }).start();
     }

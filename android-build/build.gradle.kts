@@ -33,7 +33,7 @@ android {
         minSdk = 24
         // Unchanged from the hand-made build. Google Play needs 36, which also changes how
         // the status bar and the Back button work, so raise it together with those.
-        targetSdk = 28
+        targetSdk = (findProperty("trialTarget") ?: "28").toString().toInt()
         versionCode = 14
         versionName = "37"
         manifestPlaceholders["appLabel"] = "Social"
