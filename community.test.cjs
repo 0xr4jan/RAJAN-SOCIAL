@@ -74,7 +74,7 @@ const setup = async (handle, withCode) => {
     errors = [];
   const fakeFetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
-    if (url.startsWith('https://firestore.googleapis.com/') && url.endsWith(':runAggregationQuery')) {
+    if (url.startsWith('https://firestore.googleapis.com/') && /:run(Aggregation)?Query$/.test(url)) {
       const answer = await fetch(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
         method: 'POST', headers: opts.headers, body: opts.body,
       });
@@ -615,6 +615,14 @@ async function run() {
       seen(c, root + ' .social-actions');
       return false;
     });
+  // Photos load in pages as the end of the feed comes near, so keep reaching for the end.
+  const allPhotos = (c) =>
+    wait(() => {
+      const end = c.el('#feed .feed-more');
+      if (c.el('#feed article') && !end) return true;
+      if (end) c.watchers.filter((w) => w.target === end).forEach((w) => w.fn([{ target: end, isIntersecting: true }]));
+      return false;
+    });
   const views = (c, root) => c.el(root + ' .views:not([hidden])')?.textContent;
   a.api.showHome();
   await wait(() => a.el('#feed article'));
@@ -644,6 +652,7 @@ async function run() {
   check(b.find('Remove repost')?.textContent === '1', 'member reposts a photo');
   const labels = (c) => [...c.d.querySelectorAll('.repost-label')].map((node) => node.textContent);
   a.api.showHome();
+  await allPhotos(a);
   await wait(() => labels(a).length);
   check(
     labels(a).join() === 'bravo reposted' &&
@@ -662,11 +671,14 @@ async function run() {
     mediaData: photo, mediaType: 'image/jpeg', createdAt: stamp(),
   }).then(() => check(false, 'daily limit'), (error) => check(error.message.includes('limit (30)'), 'the 31st photo of a day is refused with a reason'));
   a.api.showHome();
-  await wait(() => labels(a).length);
+  await allPhotos(a);
+  // The refused photo leaves the feed when the server's answer arrives.
+  await wait(() => labels(a).length && !a.el('[data-id=newer31]'));
   check(
-    a.d.querySelectorAll('#feed article').length === 31 &&
+    a.d.querySelectorAll('#feed article').length === 44 &&
+      new Set([...a.d.querySelectorAll('#feed article')].map((card) => card.dataset.id)).size === 44 &&
       a.el('.repost-label').closest('article').dataset.id === repostedId,
-    'an older reposted photo returns to the feed',
+    'scrolling reaches every photo once, with the older reposted one labelled',
   );
   await b.api.showProfile();
   await b.api.switchRajanProfileTab('reposts', b.el('[aria-label="My reposts"]'));
@@ -780,8 +792,8 @@ async function run() {
   check(b.el('#chatListTitle').textContent === 'Requests', 'message requests row opens the requests');
   const visible = () => b.d.querySelectorAll('#feed article:not([hidden])').length;
   b.api.showHome();
-  await wait(() => b.d.querySelectorAll('#feed article').length === 30);
-  check(visible() === 28, 'hidden words hide matching photos');
+  await allPhotos(b);
+  check(visible() === 42, 'hidden words hide matching photos');
   await b.find('More options').onclick();
   await b.find('Mute').onclick();
   check(visible() === 0 && a.uid in (await saved()).muted, 'muting a member hides their photos at once');

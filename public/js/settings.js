@@ -17,7 +17,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v32';
+const RAJAN_VERSION = 'v33';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -198,7 +198,7 @@ async function yourActivityPanel() {
         const found = new Map();
         const tiles = snap.docs.map(doc => {
             const tile = rajanMediaTile(kind, doc);
-            if (tile) found.set(tile, () => kind === 'posts' ? doc.ref.delete() : removeRajanReel(rajanSocialUser(), doc.id));
+            if (tile) found.set(tile, () => kind === 'posts' ? doc.ref.delete().then(() => forgetRajanPhoto(doc.id)) : removeRajanReel(rajanSocialUser(), doc.id));
             return tile;
         });
         tiles.removers = found;
@@ -414,7 +414,6 @@ function aboutPanel() {
 // ================= SCREEN =================
 
 async function showSettings() {
-    stopRajanPostsListener();
     stopRajanReelsListener();
     stopRajanChatListeners();
     if (!auth.currentUser) return;
