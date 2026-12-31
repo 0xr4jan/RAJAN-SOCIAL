@@ -50,7 +50,11 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read, delete: if ownUser(userId);
+      allow read: if ownUser(userId);
+      // The public name goes in the same step. Without this document nobody could block or report the member.
+      allow delete: if ownUser(userId)
+        && (resource.data.get('username', '') == ''
+          || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username)));
       // The signup transaction creates both the private profile and the public username.
       allow create: if ownUser(userId)
         && request.resource.data.uid == userId
@@ -188,10 +192,13 @@ service cloud.firestore {
     }
 
     // Accounts without a username post an empty one; nobody can post under another handle.
-    function ownPostUsername(name) {
+    function ownPostUsername(name, shown) {
       let profile = /databases/$(database)/documents/users/$(request.auth.uid);
       return name is string && name.size() <= 40
-        && name == (exists(profile) ? get(profile).data.get('username', '') : '');
+        && name == (exists(profile) ? get(profile).data.get('username', '') : '')
+        // Without a username the display name is shown, so it must not be the username of someone else.
+        && (name != '' || !shown.matches('[a-z0-9_]{3,20}')
+          || !exists(/databases/$(database)/documents/usernames/$(shown)));
     }
 
     function validPostPhoto(data) {
@@ -211,7 +218,7 @@ service cloud.firestore {
         && validPostCaption(data.caption)
         && data.createdAt == request.time
         && validPostPhoto(data)
-        && ownPostUsername(data.username);
+        && ownPostUsername(data.username, data.displayName);
     }
 
     // How much each member has shared, so that one account cannot use up everyone's daily quota.
@@ -278,7 +285,7 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() <= 80
-        && ownPostUsername(request.resource.data.username)
+        && ownPostUsername(request.resource.data.username, request.resource.data.displayName)
         && request.resource.data.videoUrl is string
         && request.resource.data.videoUrl.size() <= 2000
         && (

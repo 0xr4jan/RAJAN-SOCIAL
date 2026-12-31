@@ -27,7 +27,7 @@ async function loadRajanStories(uid) {
     const active = story => story.data.createdAt.toMillis() + storyDay > now;
     const tracks = await Promise.all(['stories', 'closeStories'].map(async name => {
         const latest = db.collection(name).doc(uid);
-        const items = await latest.collection('items').where('createdAt', '>', new Date(now - storyDay + 60000))
+        const items = await latest.collection('items').where('createdAt', '>', new Date(now - storyDay + rajanClockSpare))
             .orderBy('createdAt').limit(50).get({source: 'server'}).catch(allowed);
         if (items?.size) return items.docs.map(doc => rajanStory(doc, uid, true));
         // A story saved under older rules exists only here.
@@ -39,10 +39,14 @@ async function loadRajanStories(uid) {
     return stories;
 }
 
+let rajanStoryTap = 0;
 async function viewRajanStory(ref) {
     const uid = rajanSocialUser().uid;
+    const tap = ++rajanStoryTap, screen = rajanScreen;
     if (rajanBlocked(ref.id)) throw new Error('Story expired.');
     const stories = await loadRajanStories(ref.id);
+    // Only the last tap counts, and only on the screen it was made on.
+    if (tap !== rajanStoryTap || screen !== rajanScreen) return;
     // The other members in the row that was tapped, without muted accounts.
     const ids = ref.id === uid ? [] : [...document.querySelectorAll('[data-story]')]
         .filter(item => !item.hidden && item.dataset.story !== uid).map(item => item.dataset.story);
@@ -71,6 +75,9 @@ function playRajanStories(stories, ids, highlight) {
     let music = null;
     let expiry = 0;
     let turn = 0;
+    let paintSound = () => {};
+    // Without a tap since the page opened, browsers refuse sound. The Android app does not.
+    if (navigator.userActivation?.hasBeenActive === false && !window.SocialAndroid) rajanStoryMuted = true;
 
     const hold = (reason, on) => {
         if (on) holds.add(reason);
@@ -84,7 +91,8 @@ function playRajanStories(stories, ids, highlight) {
             clip.play().catch(error => {
                 // Some browsers refuse sound without a new tap.
                 if (error.name !== 'NotAllowedError' || clip.muted) return;
-                clip.muted = true;
+                clip.muted = rajanStoryMuted = true;
+                paintSound();
                 clip.play().catch(() => {});
             });
         }
@@ -135,6 +143,7 @@ function playRajanStories(stories, ids, highlight) {
         music = null;
         holds.clear();
         view.classList.remove('held', 'with-music');
+        if (document.hidden) hold('hidden', true);
         view.setAttribute('aria-label', 'Story by ' + data.username);
         clearTimeout(expiry);
         if (!highlight) {
@@ -189,7 +198,7 @@ function playRajanStories(stories, ids, highlight) {
             button.type = 'button';
             button.setAttribute('aria-label', label);
             let start = null;
-            button.onpointerdown = event => { start = {y: event.clientY, time: Date.now()}; hold('finger', true); };
+            button.onpointerdown = event => { start = {y: event.clientY, time: Date.now(), typing: holds.has('typing')}; hold('finger', true); };
             button.onpointerup = event => {
                 hold('finger', false);
                 if (start && event.clientY - start.y > 70) view.close();
@@ -197,7 +206,9 @@ function playRajanStories(stories, ids, highlight) {
             button.onpointercancel = button.onpointerleave = () => hold('finger', false);
             button.oncontextmenu = event => event.preventDefault();
             button.onclick = () => {
-                const held = start && Date.now() - start.time > 350;
+                // A tap beside a reply that is being typed only closes the keyboard.
+                const held = start && (start.typing || Date.now() - start.time > 350);
+                if (start?.typing) document.activeElement?.blur();
                 start = null;
                 if (!held && view.open) move(step);
             };
@@ -237,10 +248,12 @@ function playRajanStories(stories, ids, highlight) {
         const sound = iconButton('', 'sound', async () => {
             rajanStoryMuted = !rajanStoryMuted;
             music?.mute(rajanStoryMuted);
+            // This tap also starts music that the browser held back.
+            music?.hold(holds.size > 0);
             if (video) video.muted = rajanStoryMuted;
             paintSound();
         });
-        const paintSound = () => {
+        paintSound = () => {
             sound.innerHTML = rajanIcon(rajanStoryMuted ? 'muted' : 'sound');
             sound.setAttribute('aria-label', rajanStoryMuted ? 'Turn sound on' : 'Turn sound off');
         };
@@ -438,10 +451,12 @@ function playRajanStories(stories, ids, highlight) {
             option('Story archive', () => { menu.close(); view.close(); return openRajanArchive(); });
             option('Remove story', async () => {
                 if (!confirm('Remove this story?')) return;
-                await removeRajanStory(story);
+                const gone = story;
+                await removeRajanStory(gone);
                 changed = true;
                 menu.close();
-                stories = stories.filter(other => other !== story);
+                if (!view.open) return refreshRajanStories();
+                stories = stories.filter(other => other !== gone);
                 if (stories.length) {
                     at = Math.min(at, stories.length - 1);
                     story = stories[at];
@@ -523,19 +538,29 @@ function rajanStoryActivity(story) {
 }
 
 async function removeRajanStory(story) {
+    // Its highlight may have changed since the story was loaded.
+    const {highlight: inside} = (story.item && (await story.ref.get({source: 'server'})).data()) || {};
     const batch = db.batch();
     batch.delete(story.ref);
     batch.delete(story.ref.collection('media').doc('music'));
     for (let i = 0; i < (story.data.video?.parts || 0); i++) batch.delete(story.ref.collection('media').doc('video' + i));
     if (story.item) {
         const latest = story.ref.parent.parent;
-        const items = await story.ref.parent.orderBy('createdAt', 'desc').limit(2).get({source: 'server'});
+        const items = await story.ref.parent.orderBy('createdAt', 'desc').limit(10).get({source: 'server'});
         // The member's circle goes back to the story before this one, if it is still up.
         if (items.docs[0]?.id === story.id) {
-            const before = items.docs[1]?.data();
-            if (before && before.createdAt.toMillis() + storyDay > Date.now()) {
-                const {shown, highlight, ...data} = before;
-                batch.set(latest, {...data, itemId: items.docs[1].id});
+            let before;
+            for (const doc of items.docs.slice(1)) {
+                const {createdAt, reelId} = doc.data();
+                if (createdAt.toMillis() + storyDay <= Date.now()) break;
+                // The rules refuse a story whose Short was deleted.
+                if (reelId && !(await db.collection('reels').doc(reelId).get({source: 'server'})).exists) continue;
+                before = doc;
+                break;
+            }
+            if (before) {
+                const {shown, highlight, ...data} = before.data();
+                batch.set(latest, {...data, itemId: before.id});
             } else batch.delete(latest);
         }
     }
@@ -543,7 +568,7 @@ async function removeRajanStory(story) {
     if (!story.item) return;
     const seen = await story.ref.collection('views').limit(100).get().catch(() => ({docs: []}));
     await Promise.all(seen.docs.map(doc => doc.ref.delete().catch(() => {})));
-    if (story.data.highlight) await dropEmptyRajanHighlight(story.data.highlight);
+    if (inside) await renewRajanHighlight(inside);
 }
 
 // Draws the story circles again on whichever screen is open.
@@ -608,7 +633,16 @@ async function setRajanHighlight(story, setId) {
     const old = story.data.highlight;
     await story.ref.update({shown: !!setId, highlight: setId});
     Object.assign(story.data, {shown: !!setId, highlight: setId});
-    if (old) await dropEmptyRajanHighlight(old);
+    if (old) await renewRajanHighlight(old);
+}
+
+// The cover may show the story that was taken out, so it is made again from the stories that are left.
+async function renewRajanHighlight(setId) {
+    const {uid} = rajanSocialUser();
+    const set = await rajanHighlightSets(uid).doc(setId).get({source: 'server'});
+    const left = await loadRajanHighlight(uid, setId);
+    if (set.exists && left.length) await createRajanHighlight(set.data().title, left);
+    else await dropEmptyRajanHighlight(setId);
 }
 
 async function dropEmptyRajanHighlight(setId) {
@@ -650,7 +684,7 @@ function rajanHighlightPicker(story, onChange) {
     return view;
 }
 
-// The member's own public stories, old ones too, to build a highlight or delete them.
+// All stories of the member, old ones too, to build a highlight or delete them.
 async function openRajanArchive() {
     const {uid} = rajanSocialUser();
     const view = panel('Story archive');
@@ -668,21 +702,43 @@ async function openRajanArchive() {
         view.close();
         refreshRajanStories();
     });
-    const paint = () => { form.hidden = remove.hidden = !picked.size; };
+    const paint = () => {
+        remove.hidden = !picked.size;
+        // Close Friends stories cannot go into a highlight, which everyone can open.
+        form.hidden = !picked.size || [...picked].some(story => story.close);
+    };
     paint();
     view.append(element('p', 'Only you see old stories here. Choose some to make a highlight for your profile.', 'muted note-hint'),
         form, remove, status, grid);
-    let items;
+    // One page of 30 from each kind, with a button for the next one.
+    const load = async (kind, grid, last) => {
+        let query = db.collection(kind).doc(uid).collection('items').orderBy('createdAt', 'desc');
+        if (last) query = query.startAfter(last);
+        const {docs} = await query.limit(30).get({source: 'server'});
+        docs.forEach(doc => addTile(grid, doc));
+        if (docs.length === 30) {
+            const more = rajanSocialButton('Show more', async () => { await load(kind, grid, docs[29]); more.remove(); });
+            grid.after(more);
+        }
+        return docs.length;
+    };
+    const closeGrid = element('div', null, 'archive-grid');
+    const closeTitle = element('h3', 'Close Friends');
+    closeTitle.hidden = true;
+    view.append(closeTitle, closeGrid);
+    let found;
     try {
-        items = await db.collection('stories').doc(uid).collection('items').orderBy('createdAt', 'desc').limit(30).get({source: 'server'});
+        const [open, close] = await Promise.all([load('stories', grid), load('closeStories', closeGrid)]);
+        closeTitle.hidden = !close;
+        found = open + close;
     } catch (error) {
         status.textContent = error.code === 'permission-denied'
             ? 'Highlights need the latest Firebase rules.' : 'Could not load stories. ' + error.message;
         return;
     }
     status.textContent = 'No stories yet. Stories you add from now on are kept here.';
-    status.hidden = !!items.size;
-    for (const doc of items.docs) {
+    status.hidden = !!found;
+    function addTile(grid, doc) {
         const story = rajanStory(doc, uid, true);
         const date = story.data.createdAt.toDate().toLocaleDateString('en', {day: 'numeric', month: 'short'});
         const tile = rajanSocialButton('', async () => {

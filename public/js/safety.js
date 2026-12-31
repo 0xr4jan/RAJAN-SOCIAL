@@ -17,12 +17,14 @@ const RAJAN_REASONS = [
 // on stays false while the published Firestore rules are from before v34, and the options stay hidden.
 let rajanSafety = {uid: null, on: false, moderator: false, reports: 0, mine: new Set(), by: new Set(), at: 0, ready: Promise.resolve()};
 
-function loadRajanSafety() {
+function loadRajanSafety(again) {
     const uid = auth.currentUser?.uid;
     if (!uid) return Promise.resolve();
     const known = rajanSafety.uid === uid ? rajanSafety : null;
-    const next = {uid, on: false, moderator: false, reports: 0, mine: known?.mine || new Set(), by: known?.by || new Set(), at: Date.now()};
-    const blocks = async (field, other) => new Set((await db.collection('blocks').where(field, '==', uid).limit(200).get())
+    // Until the new answer is here, the last known list and options stay.
+    const next = {uid, on: !!known?.on, moderator: !!known?.moderator, reports: known?.reports || 0,
+        mine: known?.mine || new Set(), by: known?.by || new Set(), at: Date.now()};
+    const blocks = async (field, other) => new Set((await db.collection('blocks').where(field, '==', uid).limit(200).get({source: 'server'}))
         .docs.map(doc => doc.data()[other]));
     next.ready = (async () => {
         try {
@@ -31,16 +33,27 @@ function loadRajanSafety() {
             Object.assign(next, {on: true, mine, by, moderator: role.exists});
         } catch (error) {
             // Without a connection the last known list keeps working.
-            if (known && error.code !== 'permission-denied') Object.assign(next, {on: known.on, moderator: known.moderator});
+            if (error.code === 'permission-denied') Object.assign(next, {on: false, moderator: false});
+            // The app can be opened without a connection. The list follows when the server answers.
+            else rajanServerDoc(db.collection('users').doc(uid)).then(() => setTimeout(() => {
+                if (rajanSafety === next && auth.currentUser?.uid === uid) loadRajanSafety(true);
+            }, again ? 10000 : 0)).catch(() => {});
             console.warn('Blocked accounts:', error);
         }
         if (rajanSafety !== next || auth.currentUser?.uid !== uid) return;
         applyRajanSettings();
         // Two rows in Settings depend on this answer.
-        if ((next.on !== !!known?.on || next.moderator !== !!known?.moderator) && document.getElementById('settingsList')) showSettings();
+        if (next.on !== !!known?.on || next.moderator !== !!known?.moderator) redrawRajanSettings();
     })();
     rajanSafety = next;
     return next.ready;
+}
+// Not under an open panel or a search, because what is written there would go with the screen.
+function redrawRajanSettings() {
+    if (!document.getElementById('settingsList') || document.getElementById('settingsSearch').value) return;
+    const open = document.querySelector('dialog[open]');
+    if (open) open.addEventListener('close', redrawRajanSettings, {once: true});
+    else showSettings();
 }
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden && auth.currentUser?.emailVerified && rajanSafety.uid && Date.now() - rajanSafety.at > 300000) loadRajanSafety();
@@ -70,7 +83,7 @@ async function blockRajanMember(uid, name) {
     rajanFollowing.set(me + '_' + uid, Promise.resolve(false));
     document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     applyRajanSettings();
-    if (document.getElementById('chatList') || document.getElementById('chatMessages')) showMessages();
+    if (document.getElementById('chatList') || rajanActiveChatId === rajanMakeChatId(me, uid)) showMessages();
     return true;
 }
 async function unblockRajanMember(uid) {
@@ -110,7 +123,7 @@ function showRajanBlockedBar(chatId, uid, name) {
     const bar = document.querySelector('.chat-input-area');
     bar.classList.add('request-bar');
     bar.replaceChildren(element('p', rajanBlockedByMe(uid) ? 'You blocked this account.' : 'You can\'t message this account.'));
-    if (rajanBlockedByMe(uid)) bar.append(rajanSocialButton('Unblock', async () => { await unblockRajanMember(uid); await showChat(chatId, name); }));
+    if (rajanBlockedByMe(uid)) bar.append(rajanSocialButton('Unblock', async () => { await unblockRajanMember(uid); if (bar.isConnected) await showChat(chatId, name); }));
 }
 
 // ================= REPORT =================
