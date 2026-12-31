@@ -618,6 +618,17 @@ dialog.comments { max-height: calc(90dvh / var(--text, 1)); }
 .music-library > p:empty { display: none; }
 .rs-panel > .primary:has(+ input[type=file]) { margin-top: 14px; }
 
+/* Caption ideas from AI */
+.ai-ask { display: flex; align-items: center; gap: 8px; }
+.ai-ask span { flex: 1; font-weight: 600; font-size: 14px; }
+.ai-caption .ai-ask button { width: auto; min-height: 44px; margin: 0; padding: 0 18px; border-radius: 22px; background: var(--aqua); color: var(--on-aqua); font-weight: 600; }
+.ai-caption > p { margin: 8px 0 0; }
+.ai-caption > p:empty { display: none; }
+.ai-ideas { display: grid; gap: 8px; }
+.ai-ideas:not(:empty) { margin-top: 10px; }
+.ai-caption .ai-ideas button { width: 100%; min-height: 44px; margin: 0; padding: 10px 14px; border: 1px solid transparent; border-radius: 16px; background: var(--fill); color: inherit; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
+.ai-caption .ai-ideas button[aria-pressed=true] { border-color: var(--aqua); }
+
 /* Tour: a card above the navigation, with a ring on the button it talks about. */
 .tour { position: fixed; z-index: 19; bottom: calc(var(--nav) + 16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(100% - 24px, 440px); padding: 16px 18px; border-radius: var(--card); background: var(--surface); box-shadow: 0 6px 28px #00000040; }
 .tour strong { font: 700 20px/1.2 var(--display); }

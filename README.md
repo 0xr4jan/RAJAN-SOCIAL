@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V48**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V50**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -41,6 +41,7 @@ GitHub Pages (public/)
                      +--> Private rajan-reels bucket
                           Signed upload and temporary playback URLs
                email-otp: email verification code delivery (optional setup)
+               ai-caption: caption ideas from Cloudflare Workers AI (optional setup)
 ```
 
 ## Project structure
@@ -53,6 +54,7 @@ RAJAN-SOCIAL/
 │   ├── css/style.css
 │   ├── js/
 │   │   ├── essentials.js
+│   │   ├── ai-caption.js
 │   │   ├── app.js
 │   │   ├── settings.js
 │   │   ├── safety.js
@@ -66,13 +68,16 @@ RAJAN-SOCIAL/
 ├── firestore.rules
 ├── firebase.json
 ├── supabase/functions/email-otp/
+├── supabase/functions/ai-caption/
 ├── scripts/setup-email-otp.mjs
+├── scripts/setup-ai-caption.mjs
 ├── scripts/add-moderator.mjs
 ├── android-build/
 ├── bug-fix.test.cjs
 ├── rajan-upload.test.cjs
 ├── firestore-rules.test.cjs
 ├── email-otp.test.cjs
+├── ai-caption.test.cjs
 ├── community.test.cjs
 └── .github/workflows/static.yml
 ```
@@ -111,6 +116,7 @@ Open http://localhost:8081. The web app contains its Firebase project configurat
 | Firestore | Review and test `firestore.rules` against the active rules before publishing |
 | Supabase | Private `rajan-reels` bucket, MP4/WebM, 50 MiB upload limit, and an authenticated `reel-upload` Edge Function |
 | Email OTP | Follow [EMAIL_OTP.md](EMAIL_OTP.md); Firebase verification links are the fallback |
+| AI captions | Follow [AI_CAPTION.md](AI_CAPTION.md); the buttons stay hidden until it is set up |
 | Hosting | GitHub Pages using the included GitHub Actions workflow |
 
 ## Tests and deployment
@@ -123,6 +129,7 @@ Run all automated tests from the repository root with `npm test`.
 | `npm run test:bugfix` | Chat concurrency, logout privacy, reel cleanup, feed pagination, read receipts, saves and views |
 | `npm run test:rules` | Firestore access-control tests using the emulator |
 | `npm run test:otp` | Email verification tests using Auth and Firestore emulators |
+| `npm run test:ai` | AI caption tests: login, limits and requests, with a simulated AI service |
 | `npm run test:community` | Application regression tests using local emulators |
 
 Every pull request and push to `main` runs the tests. GitHub Pages deploys the `public/` directory only after the main-branch tests pass. Check [Actions](https://github.com/0xr4jan/RAJAN-SOCIAL/actions) for results.
@@ -154,7 +161,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V27 ([PR #27](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/27)) | Live Seen status, older messages, transactional saved items, independent view/repost counts and navigation guards |
 | V39 | Chats no longer open empty; the last message decides the chat order, also while it is saving; no jump while reading old messages; no duplicate from a restored draft; Hindi keyboard Enter; empty chats are listed only for the member who opened them; a weak connection keeps the member logged in and is no longer shown as "nothing here"; photos, Shorts and reposts of a member newest first across all pages, with all photos on every profile; every chat is listed, not only 50; the Friends tab knows more than 101 followed accounts; uploads and codes work on iOS 15; profile photo background; video retry; Shorts draft removed on log out; the saved copy for offline use matches the new version; Back button in the Android app; Follow and Like do what the button shows; open comments on a Short survive new Shorts; Home fills itself after a start without a connection; deleted reposted photos leave no gap; long captions are cut; a photo being prepared survives the upload before it |
 | V46 | A moment without a connection no longer empties the profile and settings, and a chat, profile or story that loads late no longer opens over another screen; the block list is loaded again after a start without a connection; a refused message leaves the chat and one written without a connection survives a restart; Seen only while the app is in front; notifications know every follower; a request to log out another device is not undone; two quick changes in settings both count; saving the profile writes only what was changed; deleted photos and Shorts stay gone; more than ten new photos leave no gap; stories: removal, highlight covers, archive with older and Close Friends stories, music, replies and phones with a slow clock; layout on small phones, with larger text and sideways; privacy page without a connection; Android: links, file picker and dark mode; rules: a profile is deleted only together with its username |
-| V48 | Shorts stand between the photos on Home, the first after two photos and then one after every three; one plays at a time, without sound, and is downloaded only once a member stops at it; a tap opens it in the Shorts player and Back returns to the same place; a video link is used again until it expires |
+| V50 | Shorts stand between the photos on Home, the first after two photos and then one after every three; one plays at a time, without sound, and is downloaded only once a member stops at it; a tap opens it in the Shorts player and Back returns to the same place; a video link is used again until it expires |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

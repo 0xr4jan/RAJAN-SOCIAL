@@ -44,7 +44,8 @@ async function openRajanSharedVideo() {
     input.files = files.files;
     // A link left in the draft would stop the video from being posted.
     document.getElementById('rajanReelUrl').value = '';
-    previewRajanLocalReel(input);
+    // As if it had been picked here: the preview and the AI caption buttons listen for this.
+    input.dispatchEvent(new Event('change', {bubbles: true}));
     if (shared.more) alert('Ek baar mein ek hi video post hoti hai. Pehli video khuli hai.');
     return true;
 }
