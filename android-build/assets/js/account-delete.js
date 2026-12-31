@@ -139,6 +139,8 @@ async function deleteRajanAccount(user, password, tell) {
         if (username) batch.delete(db.collection('usernames').doc(username));
         batch.delete(db.collection('limits').doc(user.uid));
         batch.delete(profile);
+        // If the login cannot be deleted now, the next login on this device still leads back here.
+        localStorage.setItem('rajan_leaving:' + user.uid, '1');
         await batch.commit();
     }
     for (let tries = 3; ; tries--) {
