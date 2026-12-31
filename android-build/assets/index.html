@@ -8,7 +8,7 @@
 <title>Social</title>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=53">
+<link rel="stylesheet" href="css/style.css?v=54">
 <link rel="preload" href="fonts/baloo-2-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#000000">
@@ -16,7 +16,7 @@
 <link rel="apple-touch-icon" href="icon-maskable-512.png">
 <script>
 // Someone who is logged in on this device sees the logo while the app opens, not the login form.
-try { if (localStorage.getItem("rajan_user")) document.documentElement.classList.add("opening"); } catch {}
+try { if (localStorage.getItem("rajan_user") && !sessionStorage.getItem("rajan_adding")) document.documentElement.classList.add("opening"); } catch {}
 </script>
 </head>
 <body>
@@ -50,17 +50,18 @@ try { if (localStorage.getItem("rajan_user")) document.documentElement.classList
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="js/essentials.js?v=social-v53"></script>
-<script src="js/ai-caption.js?v=social-v53"></script>
-<script src="js/app.js?v=social-v53"></script>
-<script src="js/settings.js?v=social-v53"></script>
-<script src="js/safety.js?v=social-v53"></script>
-<script src="js/account-delete.js?v=social-v53"></script>
-<script src="js/stories.js?v=social-v53"></script>
-<script src="js/story-audio.js?v=social-v53"></script>
-<script src="js/story-editor.js?v=social-v53"></script>
-<script src="js/install.js?v=social-v53"></script>
-<script src="js/share-video.js?v=social-v53"></script>
-<script src="js/update.js?v=social-v53"></script>
+<script src="js/essentials.js?v=social-v54"></script>
+<script src="js/accounts.js?v=social-v54"></script>
+<script src="js/ai-caption.js?v=social-v54"></script>
+<script src="js/app.js?v=social-v54"></script>
+<script src="js/settings.js?v=social-v54"></script>
+<script src="js/safety.js?v=social-v54"></script>
+<script src="js/account-delete.js?v=social-v54"></script>
+<script src="js/stories.js?v=social-v54"></script>
+<script src="js/story-audio.js?v=social-v54"></script>
+<script src="js/story-editor.js?v=social-v54"></script>
+<script src="js/install.js?v=social-v54"></script>
+<script src="js/share-video.js?v=social-v54"></script>
+<script src="js/update.js?v=social-v54"></script>
 </body>
 </html>
