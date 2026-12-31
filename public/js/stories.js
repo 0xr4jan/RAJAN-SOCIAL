@@ -27,11 +27,14 @@ async function loadRajanStories(uid) {
     const active = story => story.data.createdAt.toMillis() + storyDay > now;
     const tracks = await Promise.all(['stories', 'closeStories'].map(async name => {
         const latest = db.collection(name).doc(uid);
+        // A story saved under older rules exists only here. Close Friends stories are rare, so both questions go
+        // out together. For the others that would download the newest photo twice.
+        const older = () => latest.get({source: 'server'}).catch(allowed);
+        const early = name === 'closeStories' && older();
         const items = await latest.collection('items').where('createdAt', '>', new Date(now - storyDay + rajanClockSpare))
             .orderBy('createdAt').limit(50).get({source: 'server'}).catch(allowed);
         if (items?.size) return items.docs.map(doc => rajanStory(doc, uid, true));
-        // A story saved under older rules exists only here.
-        const single = await latest.get({source: 'server'}).catch(allowed);
+        const single = await (early || older());
         return single?.exists && !single.data().itemId ? [rajanStory(single, uid, false)] : [];
     }));
     const stories = tracks.flat().filter(active).sort((a, b) => a.data.createdAt.toMillis() - b.data.createdAt.toMillis());
@@ -44,14 +47,43 @@ async function viewRajanStory(ref) {
     const uid = rajanSocialUser().uid;
     const tap = ++rajanStoryTap, screen = rajanScreen;
     if (rajanBlocked(ref.id)) throw new Error('Story expired.');
-    const stories = await loadRajanStories(ref.id);
-    // Only the last tap counts, and only on the screen it was made on.
-    if (tap !== rajanStoryTap || screen !== rajanScreen) return;
+    const opening = openingRajanStory(ref.id);
+    let stories;
+    try { stories = await loadRajanStories(ref.id); }
+    catch (error) { opening?.close(); throw error; }
+    // Only the last tap counts, and only on the screen it was made on. Closing the viewer ends it too.
+    if (tap !== rajanStoryTap || screen !== rajanScreen || (opening && !opening.open)) { opening?.close(); return; }
     // The other members in the row that was tapped, without muted accounts.
     const ids = ref.id === uid ? [] : [...document.querySelectorAll('[data-story]')]
         .filter(item => !item.hidden && item.dataset.story !== uid).map(item => item.dataset.story);
     if (!ids.includes(ref.id)) ids.splice(0, ids.length, ref.id);
     playRajanStories(stories, ids);
+    opening?.close();
+}
+
+// The viewer opens with the tap: the picture of the circle, blurred, until the stories are here.
+function openingRajanStory(id) {
+    const known = [...rajanStoryCache?.docs || [], ...rajanStoryCache?.close || []].find(doc => doc.id === id)?.data();
+    if (!known?.photo) return null;
+    const view = element('dialog', null, 'story-view');
+    const frame = element('div', null, 'story-frame');
+    const back = element('img', null, 'story-back');
+    back.alt = '';
+    back.src = known.photo;
+    const head = element('header', null, 'story-head');
+    const person = element('span', null, 'person');
+    person.append(rajanAvatar(known.username, id), element('strong', known.username));
+    const close = rajanSocialButton('', () => view.close());
+    close.innerHTML = rajanIcon('close');
+    close.setAttribute('aria-label', 'Close story');
+    head.append(person, close);
+    frame.append(back, head);
+    view.setAttribute('aria-label', 'Story is opening');
+    view.append(frame);
+    view.onclose = () => view.remove();
+    document.body.append(view);
+    view.showModal();
+    return view;
 }
 
 // With a highlight, the stories may be older than a day and nothing counts as a view.
@@ -72,6 +104,7 @@ function playRajanStories(stories, ids, highlight) {
     const holds = new Set();
     let video = null;
     let releaseVideo = null;
+    let stopViews = null;
     let music = null;
     let expiry = 0;
     let turn = 0;
@@ -139,6 +172,8 @@ function playRajanStories(stories, ids, highlight) {
         video = null;
         releaseVideo?.();
         releaseVideo = null;
+        stopViews?.();
+        stopViews = null;
         music?.stop();
         music = null;
         holds.clear();
@@ -427,6 +462,33 @@ function playRajanStories(stories, ids, highlight) {
         return form;
     }
 
+    async function remove(old) {
+        if (!confirm('Remove this story?')) return false;
+        await removeRajanStory(old);
+        changed = true;
+        if (!view.open) refreshRajanStories();
+        stories = stories.filter(other => other !== old);
+        at = Math.min(at, stories.length - 1);
+        story = stories[at];
+        return true;
+    }
+
+    // The strip on the Activity page also moves the viewer, so closing it returns to the chosen story.
+    function openActivity() {
+        const shown = story;
+        const total = stories.length;
+        const page = overlay(rajanStoryActivity(() => stories, () => story, {
+            pick(next) { story = next; at = stories.indexOf(next); },
+            remove,
+            add: highlight ? null : () => { view.close(); pickRajanStory(); }
+        }));
+        page.addEventListener('close', () => {
+            if (!view.open) return;
+            if (!stories.length) view.close();
+            else if (story !== shown || stories.length !== total) render();
+        });
+    }
+
     function ownBar(data) {
         const row = element('div', null, 'story-bar own');
         const add = (label, icon, action) => {
@@ -436,7 +498,19 @@ function playRajanStories(stories, ids, highlight) {
             row.append(button);
         };
         const {item} = story;
-        if (item) add('Activity', 'eye', () => overlay(rajanStoryActivity(story)));
+        if (item) {
+            add('Activity', 'eye', openActivity);
+            const button = row.lastChild;
+            const number = element('b');
+            const line = element('span', null, 'story-views');
+            line.append(button.firstChild, number);
+            button.prepend(line);
+            // Stays current while the story is open, so a new viewer shows at once.
+            stopViews = story.ref.collection('views').orderBy('createdAt', 'desc').limit(100).onSnapshot(seen => {
+                number.textContent = rajanStoryViewCount(seen);
+                button.setAttribute('aria-label', 'Activity, views: ' + number.textContent);
+            }, error => console.warn('Story views:', error));
+        }
         if (item && !story.close) add('Highlight', 'highlight', () => overlay(rajanHighlightPicker(story, () => { changed = true; })));
         if (story.close) add('Close Friends', 'star', () => overlay(closeFriendsPanel()));
         else if (!highlight) {
@@ -450,18 +524,11 @@ function playRajanStories(stories, ids, highlight) {
             option('New story', () => { menu.close(); view.close(); pickRajanStory(); });
             option('Story archive', () => { menu.close(); view.close(); return openRajanArchive(); });
             option('Remove story', async () => {
-                if (!confirm('Remove this story?')) return;
-                const gone = story;
-                await removeRajanStory(gone);
-                changed = true;
+                if (!await remove(story)) return;
                 menu.close();
-                if (!view.open) return refreshRajanStories();
-                stories = stories.filter(other => other !== gone);
-                if (stories.length) {
-                    at = Math.min(at, stories.length - 1);
-                    story = stories[at];
-                    render();
-                } else view.close();
+                if (!view.open) return;
+                if (stories.length) render();
+                else view.close();
             });
             options.lastChild.className = 'danger';
             menu.append(options);
@@ -476,6 +543,7 @@ function playRajanStories(stories, ids, highlight) {
         clearTimeout(expiry);
         video?.pause();
         releaseVideo?.();
+        stopViews?.();
         music?.stop();
         document.removeEventListener('visibilitychange', onHide);
         view.remove();
@@ -503,25 +571,66 @@ async function recordRajanView(storyRef, uid) {
     }
 }
 
-// Who has seen the story, newest first. Only its author can read this.
-function rajanStoryActivity(story) {
+// The rules allow 100 views per read. Blocked members are left out, as in the list.
+const rajanStoryViewCount = seen => seen.size === 100 ? '100+' : String(seen.docs.filter(doc => !rajanBlocked(doc.id)).length);
+
+// The member's own stories in a strip, and who has seen the chosen one, newest first.
+// Only the author can read the viewers.
+function rajanStoryActivity(list, current, {pick, remove, add}) {
     const view = panel('Activity');
-    const rows = element('div');
-    rows.append(element('p', 'Loading...', 'empty'));
-    view.append(rows);
-    (async () => {
-        const seen = await story.ref.collection('views').orderBy('createdAt', 'desc').limit(100).get({source: 'server'});
-        const names = await Promise.all(seen.docs.map(doc => handleFor(doc.id)));
-        view.querySelector('h2').textContent = 'Seen by ' + (seen.size === 100 ? '100+' : seen.size);
+    view.classList.add('activity-page');
+    const icon = (label, name, action) => {
+        const button = rajanSocialButton('', action);
+        button.innerHTML = rajanIcon(name);
+        button.setAttribute('aria-label', label);
+        return button;
+    };
+    const top = view.querySelector('header');
+    const settings = icon('Close Friends list', 'gear', () => closeFriendsPanel());
+    top.replaceChildren(settings, top.querySelector('h2'), icon('Close', 'close', () => view.close()));
+
+    const strip = element('div', null, 'activity-strip');
+    const facts = element('div', null, 'activity-facts');
+    const counts = element('p');
+    counts.setAttribute('role', 'status');
+    const rows = element('div', null, 'activity-rows');
+    facts.append(counts, icon('Remove story', 'trash', async () => {
+        if (!await remove(current())) return;
+        if (list().length) draw();
+        else view.close();
+    }));
+    view.append(strip, facts, rows);
+
+    const names = new Map();
+    const nameOf = id => {
+        if (!names.has(id)) names.set(id, handleFor(id).catch(() => { names.delete(id); return ''; }));
+        return names.get(id);
+    };
+    let stop = null;
+    let turn = 0;
+    const count = (name, number, label) => {
+        const item = element('span');
+        item.innerHTML = rajanIcon(name, name === 'like');
+        item.append(element('b', String(number)), ' ' + label);
+        return item;
+    };
+    async function paint(seen, mine) {
+        const people = seen.docs.filter(doc => !rajanBlocked(doc.id));
+        const likes = people.filter(doc => doc.data().liked).length;
+        const views = rajanStoryViewCount(seen);
+        counts.replaceChildren(count('eye', views, views === '1' ? 'view' : 'views'));
+        if (likes) counts.append(count('like', likes, likes === 1 ? 'like' : 'likes'));
+        const handles = await Promise.all(people.map(doc => nameOf(doc.id)));
+        if (mine !== turn || people.some(doc => !doc.data().createdAt)) return;
         rows.replaceChildren();
-        seen.docs.forEach((doc, i) => {
-            if (!names[i] || rajanBlocked(doc.id)) return;
+        people.forEach((doc, i) => {
+            if (!handles[i]) return;
             const row = element('div', null, 'rs-row');
             const person = rajanSocialButton('', () => publicCard(doc.id));
             person.className = 'person';
             const text = element('span', null, 'person-text');
-            text.append(element('strong', '@' + names[i]), element('small', rajanAgo(doc.data().createdAt.toMillis())));
-            person.append(rajanAvatar(names[i], doc.id), text);
+            text.append(element('strong', '@' + handles[i]), element('small', rajanAgo(doc.data().createdAt.toMillis())));
+            person.append(rajanAvatar(handles[i], doc.id), text);
             row.append(person);
             if (doc.data().liked) {
                 const heart = element('span', null, 'viewer-heart');
@@ -533,7 +642,42 @@ function rajanStoryActivity(story) {
             rows.append(row);
         });
         if (!rows.children.length) rows.append(element('p', 'No one has seen this story yet.', 'empty'));
-    })().catch(error => rows.replaceChildren(element('p', 'Could not load viewers. ' + error.message, 'empty')));
+    }
+    function draw() {
+        const mine = ++turn;
+        const chosen = current();
+        stop?.();
+        strip.replaceChildren();
+        for (const story of list()) {
+            const {photo, createdAt} = story.data;
+            const tile = rajanSocialButton('', () => { if (story !== current()) { pick(story); draw(); } });
+            if (photo) {
+                const image = element('img');
+                image.alt = '';
+                image.src = photo;
+                tile.append(image);
+            } else tile.innerHTML = rajanIcon('reels');
+            tile.setAttribute('aria-label', 'Story from ' + rajanAgo(createdAt.toMillis()));
+            tile.setAttribute('aria-pressed', String(story === chosen));
+            strip.append(tile);
+        }
+        if (add) {
+            const camera = icon('Add story', 'camera', () => { view.close(); add(); });
+            camera.className = 'activity-add';
+            strip.append(camera);
+        }
+        const tile = strip.querySelector('[aria-pressed=true]');
+        if (tile) strip.scrollLeft = tile.offsetLeft + tile.offsetWidth / 2 - strip.clientWidth / 2;
+        counts.replaceChildren();
+        rows.replaceChildren(element('p', 'Loading...', 'empty'));
+        stop = chosen.ref.collection('views').orderBy('createdAt', 'desc').limit(100).onSnapshot(seen => {
+            if (mine === turn) paint(seen, mine);
+        }, error => {
+            if (mine === turn) rows.replaceChildren(element('p', 'Could not load viewers. ' + error.message, 'empty'));
+        });
+    }
+    view.addEventListener('close', () => { turn++; stop?.(); });
+    draw();
     return view;
 }
 

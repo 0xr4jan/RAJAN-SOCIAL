@@ -4,6 +4,8 @@ const src=fs.readFileSync(__dirname+'/public/js/app.js','utf8');
 const snippet=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+a.length));
 const run=(code,env,ret)=>Function(...Object.keys(env),code+'\nreturn '+ret)(...Object.values(env));
 const firebase={firestore:{FieldValue:{serverTimestamp:()=>123}}};
+// A snapshot in which something changed.
+const heard=cb=>snapshot=>cb({docChanges:()=>[{}],metadata:{fromCache:false},...snapshot});
 const quiet={error(){},warn(){}};
 function chat(failFirst=false){
  const document=new JSDOM('<input id="chatText" value="Hello"><button id="sendChatBtn">send</button>').window.document;
@@ -23,7 +25,7 @@ test('atomic failure writes neither message nor preview; retry sends just one',a
 test('cross-tab sign-out removes previous chat and reloads',async()=>{
  const {window}=new JSDOM('<main id="chatMessages">Private test conversation</main>',{url:'https://example.test/'});
  window.localStorage.setItem('rajan_user','A'); let handler, reloads=0, stops=0;
- const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
+ const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
  await init();await handler(null);
  assert.equal(window.localStorage.getItem('rajan_user'),null);assert.equal(window.document.querySelector('main'),null);assert.equal(reloads,1);assert.equal(stops,3);
 });
@@ -63,10 +65,10 @@ test('Seen updates when only the parent receipt changes; older history is access
  let parentCallback,msgCallback,unsubs=0,scrolls=0,reads=0;
  const stamp=n=>({toMillis:()=>n});
  const messages=Array.from({length:101},(_,i)=>({id:String(i).padStart(3,'0'),data:()=>({senderId:'a',text:'M'+i,createdAt:stamp(i+1)})}));
- const query={limitToLast:()=>({onSnapshot:cb=>{msgCallback=cb;return ()=>unsubs++}}),endBefore:cursor=>({limitToLast:()=>({get:async()=>({docs:messages.slice(0,messages.indexOf(cursor))})})})};
+ const query={limitToLast:()=>({onSnapshot:(_,cb)=>{msgCallback=heard(cb);return ()=>unsubs++}}),endBefore:cursor=>({limitToLast:()=>({get:async()=>({docs:messages.slice(0,messages.indexOf(cursor))})})})};
  const ref={onSnapshot:cb=>{parentCallback=cb;return ()=>unsubs++},collection:()=>({orderBy:()=>query}),update:async()=>reads++};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{scrollTo:()=>scrolls++,scrollY:0},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),env,'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
+ const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
  api.loadChatMessages('a_b',false);
  parentCallback({exists:true,data:()=>({members:['a','b'],lastReadAt:{}})});
  msgCallback({docs:messages.slice(-100)});
@@ -193,10 +195,10 @@ test('a message that is still saving stays last, and new messages do not move a 
  Object.defineProperty(window.document.body,'scrollHeight',{value:5000});
  const page={innerHeight:800,scrollY:0,scrollTo:(x,y)=>{page.scrollY=y}};let show;
  const message=(id,senderId,at)=>({id,data:()=>({senderId,text:id,createdAt:at&&{toMillis:()=>at}})});
- const query={limitToLast:()=>({onSnapshot:cb=>{show=cb;return ()=>{}}})};
+ const query={limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})};
  const ref={onSnapshot:()=>()=>{},collection:()=>({orderBy:()=>query}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:page,db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),env,'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p')].map(p=>p.textContent);
  const old=[message('m1','b',1),message('m2','a',2)];
  show({docs:old});assert.equal(page.scrollY,5000);
@@ -210,9 +212,9 @@ test('a message that is still saving stays last, and new messages do not move a 
 test('a chat that looks missing for a moment keeps its messages',()=>{
  const {window}=new JSDOM('<main id="chatMessages"></main>');let chat,show;
  const stamp=n=>({toMillis:()=>n}),message=(id,at)=>({id,data:()=>({senderId:'a',text:id,createdAt:stamp(at)})});
- const ref={onSnapshot:cb=>{chat=cb;return ()=>{}},collection:()=>({orderBy:()=>({limitToLast:()=>({onSnapshot:cb=>{show=cb;return ()=>{}}})})}),update:async()=>{}};
+ const ref={onSnapshot:cb=>{chat=cb;return ()=>{}},collection:()=>({orderBy:()=>({limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})})}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{innerHeight:800,scrollY:0,scrollTo(){}},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),env,'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p,small')].map(node=>node.textContent);
  // Firestore reports this when the read receipt is saved before the chat itself has arrived.
  show({docs:[message('m1',1)]});chat({exists:false,metadata:{fromCache:false},data:()=>undefined});
@@ -234,7 +236,7 @@ test('a start without a connection keeps the member logged in and offers a retry
  for(const [code,signOuts] of [['unavailable',0],['permission-denied',1]]){
   const {window}=new JSDOM('<div class="login-form"></div>',{url:'https://example.test/'}),{document}=window,user={uid:'a',emailVerified:true};
   let start,left=0,reloads=0;
-  const env={rajanPersistenceReady:Promise.resolve(),auth:{currentUser:user,onAuthStateChanged:cb=>start=cb,signOut:async()=>{left++}},document,window,localStorage:window.localStorage,location:{reload:()=>reloads++},rajanAuthActionInProgress:false,rajanStart:null,readRajanStart:async()=>null,clearRajanStart(){},loadRajanSafety(){},openRajanFeed(){},rajanAuthBusy(){},continueRajanAccount:async()=>{throw Object.assign(Error('no answer'),{code})},rajanAuthError:error=>error.code,element:(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node},alert(){},console:quiet};
+  const env={rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:user,onAuthStateChanged:cb=>start=cb,signOut:async()=>{left++}},document,window,localStorage:window.localStorage,location:{reload:()=>reloads++},rajanAuthActionInProgress:false,rajanStart:null,readRajanStart:async()=>null,clearRajanStart(){},loadRajanSafety(){},openRajanFeed(){},rajanAuthBusy(){},continueRajanAccount:async()=>{throw Object.assign(Error('no answer'),{code})},rajanAuthError:error=>error.code,element:(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node},alert(){},console:quiet};
   await run(snippet('function showRajanRetry(','\ninitializeRajanAuth();'),env,'initializeRajanAuth')();await start(user);
   const retry=[...document.querySelectorAll('button')].find(button=>button.textContent==='Dobara try karein');
   assert.equal(left,signOuts);assert.equal(!!retry,!signOuts);
@@ -364,4 +366,25 @@ test('every file names the same version, or members would not be offered the upd
   for(const [link,found] of read(file).matchAll(/\?v=(?:social-v)?(\d+)/g))assert.equal(found,version,file+': '+link);
  const scripts=[...read('index.html').matchAll(/src="(js\/[^"]+)"/g)].map(match=>match[1]);
  for(const script of scripts)assert.ok(read('sw.js').includes('"./'+script+'"'),script+' is missing in sw.js');
+});
+test('a saved list is drawn first, also after an empty answer without a connection, and the server decides',async()=>{
+ const doc=(id,at,text='saved')=>({id,data:()=>({createdAt:at,text})}),drawn=[],kept=[];let next;
+ const env={savedRajanList:async()=>[doc('new',3),doc('gone',2),doc('old',1)],keepRajanList:(name,snap)=>kept.push(snap.metadata.fromCache),rajanPhotoTime:item=>item.data().createdAt};
+ const stop=run(snippet('function watchRajanList(',"// The server's copy of a document."),env,'watchRajanList')({onSnapshot:(options,cb)=>{next=cb;return ()=>{}}},
+  snap=>drawn.push([snap.docs.map(item=>item.id+':'+item.data().text).join(),snap.docChanges().filter(change=>change.type==='removed').map(change=>change.doc.id).join()]),assert.fail,'shorts');
+ const answer=(docs,fromCache)=>next({docs,size:docs.length,empty:!docs.length,metadata:{fromCache},docChanges:()=>docs});
+ answer([],true);await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(drawn.at(-1),['new:saved,gone:saved,old:saved','']);
+ answer([doc('old',1,'live')],true);assert.equal(drawn.at(-1)[0],'new:saved,gone:saved,old:live');
+ answer([doc('new',3,'live'),doc('old',1,'live')],false);assert.deepEqual(drawn.at(-1),['new:live,old:live','gone']);
+ stop();
+});
+test('a failed profile read does not start another save of the first screen',()=>{
+ const settings=fs.readFileSync(__dirname+'/public/js/settings.js','utf8'),at=settings.indexOf('function applyRajanSettings(');
+ const source=settings.slice(at,settings.indexOf('\n}',at)+2);
+ for(const [failed,saves] of [[true,0],[false,1]]){
+  const {document}=new JSDOM('').window;let saved=0;
+  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
+  assert.equal(saved,saves);
+ }
 });
