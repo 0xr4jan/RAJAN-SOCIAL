@@ -219,7 +219,7 @@ function showHome() {
     document.body.innerHTML = `
     <header class="top-bar">
       <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-      <h1 class="wordmark">Rajan Social</h1>
+      <h1 class="wordmark">Social</h1>
       <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('heart')}</button>
     </header>
 
@@ -370,7 +370,7 @@ async function uploadPost() {
         document.getElementById("createSheet")?.close();
         alert("Post share ho gayi!");
     } catch (error) {
-        console.error("RAJAN SOCIAL post upload:", error);
+        console.error("Social post upload:", error);
         const message = error && error.message ? error.message : String(error);
         if (status) status.textContent = "Upload failed: " + message;
         alert("Post save nahi hui: " + message);
@@ -646,7 +646,7 @@ function loadRajanPosts() {
             });
             showReposts(currentFeed);
         }, error => {
-            console.error("RAJAN SOCIAL feed:", error);
+            console.error("Social feed:", error);
             const currentFeed = document.getElementById("feed");
             if (currentFeed) {
                 currentFeed.textContent = "Feed load nahi hua: " + (error.message || "Unknown error");
@@ -1118,7 +1118,7 @@ function showReels() {
 
         <label>Hashtags</label>
         <input id="rajanReelTags" maxlength="300"
-          placeholder="#RajanSocial #Reels">
+          placeholder="#Social #Reels">
 
         <label>Tag people (usernames)</label>
         <input id="rajanReelPeople" maxlength="300"
@@ -1394,7 +1394,7 @@ async function changeRajanProfilePhoto(input) {
 
 function shareRajanProfile() {
     const name = localStorage.getItem("rajan_user") || "User";
-    const data = {title: "RAJAN SOCIAL", text: "Check out " + name + " on RAJAN SOCIAL"};
+    const data = {title: "Social", text: "Check out " + name + " on Social"};
 
     if (navigator.share) {
         navigator.share(data).catch(() => {});
