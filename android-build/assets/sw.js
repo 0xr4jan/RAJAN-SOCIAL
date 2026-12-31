@@ -1,20 +1,21 @@
-const CACHE_NAME = "rajan-social-social-v44";
+const CACHE_NAME = "rajan-social-social-v45";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=44",
-  "./js/essentials.js?v=social-v44",
-  "./js/docs-worker.js?v=social-v44",
-  "./js/ai-caption.js?v=social-v44",
-  "./js/app.js?v=social-v44",
-  "./js/settings.js?v=social-v44",
-  "./js/safety.js?v=social-v44",
-  "./js/account-delete.js?v=social-v44",
-  "./js/stories.js?v=social-v44",
-  "./js/story-audio.js?v=social-v44",
-  "./js/story-editor.js?v=social-v44",
-  "./js/install.js?v=social-v44",
-  "./js/share-video.js?v=social-v44",
+  "./css/style.css?v=45",
+  "./js/essentials.js?v=social-v45",
+  "./js/docs-worker.js?v=social-v45",
+  "./js/ai-caption.js?v=social-v45",
+  "./js/app.js?v=social-v45",
+  "./js/settings.js?v=social-v45",
+  "./js/safety.js?v=social-v45",
+  "./js/account-delete.js?v=social-v45",
+  "./js/stories.js?v=social-v45",
+  "./js/story-audio.js?v=social-v45",
+  "./js/story-editor.js?v=social-v45",
+  "./js/install.js?v=social-v45",
+  "./js/share-video.js?v=social-v45",
+  "./js/update.js?v=social-v45",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -40,6 +41,10 @@ self.addEventListener("activate", event => {
   );
 });
 
+// The open page asks which version is ready (js/update.js).
+self.addEventListener("message", event => {
+  if (event.data === "version") event.ports[0]?.postMessage(CACHE_NAME);
+});
 // A video sent from another app's Share list arrives as a form post, which GitHub Pages cannot answer.
 // It is kept on this device until the page takes it (share-video.js).
 const MAX_VIDEO = 50 * 1024 * 1024;
@@ -83,8 +88,9 @@ self.addEventListener("fetch", event => {
 
   if (request.mode === "navigate") {
     // The saved page opens the app when the network takes longer than a moment. Other pages wait.
-    const page = fetch(request);
     const app = url.pathname === new URL("./", self.location).pathname || url.pathname.endsWith("/index.html");
+    // The browser may hold the page of the version before for ten minutes, so it asks the site.
+    const page = app ? fetch(url.href, {cache: "no-cache"}) : fetch(request);
     const saved = () => caches.match("./index.html");
     event.respondWith(app
       ? Promise.race([page.catch(() => null), new Promise(resolve => setTimeout(resolve, 1000, null))])
