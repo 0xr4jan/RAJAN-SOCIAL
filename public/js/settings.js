@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v36';
+const RAJAN_VERSION = 'v37';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -82,7 +82,8 @@ async function toggleRajanMute(uid, name) {
 const rajanDay = (daysAgo = 0) => {
     const date = new Date();
     date.setDate(date.getDate() - daysAgo);
-    return date.toLocaleDateString('en-CA');
+    // Written out by hand: the first toLocaleDateString() stops a slow phone for a moment.
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
 };
 function rajanTime() {
     try { return JSON.parse(localStorage.getItem('rajan_time:' + auth.currentUser.uid)) || {}; }
@@ -198,10 +199,11 @@ async function yourActivityPanel() {
     let removers = new Map();
     const picked = new Set();
     const mine = kind => async () => {
-        const snap = await db.collection(kind).where('userId', '==', uid).limit(48).get();
-        if (kind === 'reposts') return rajanRepostTiles(snap.docs);
+        const docs = kind === 'posts' ? await rajanDocs(kind, {where: ['userId', '==', uid], limit: 48})
+            : (await db.collection(kind).where('userId', '==', uid).limit(48).get()).docs;
+        if (kind === 'reposts') return rajanRepostTiles(docs);
         const found = new Map();
-        const tiles = snap.docs.map(doc => {
+        const tiles = docs.map(doc => {
             const tile = rajanMediaTile(kind, doc);
             if (tile) found.set(tile, () => kind === 'posts' ? doc.ref.delete().then(() => forgetRajanPhoto(doc.id)) : removeRajanReel(rajanSocialUser(), doc.id));
             return tile;
@@ -248,8 +250,9 @@ async function yourActivityPanel() {
     // Likes are stored under each post, so only the newest posts can be checked.
     const liked = async () => {
         const lists = await Promise.all(['posts', 'reels'].map(async kind => {
-            const snap = await db.collection(kind).orderBy('createdAt', 'desc').limit(30).get();
-            return Promise.all(snap.docs.map(async doc =>
+            const newest = kind === 'posts' ? await rajanDocs(kind, {order: 'createdAt', limit: 30})
+                : (await db.collection(kind).orderBy('createdAt', 'desc').limit(30).get()).docs;
+            return Promise.all(newest.map(async doc =>
                 (await doc.ref.collection('likes').doc(uid).get()).exists && rajanMediaTile(kind, doc)));
         }));
         return lists.flat();

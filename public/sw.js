@@ -1,18 +1,19 @@
-const CACHE_NAME = "rajan-social-social-v36";
+const CACHE_NAME = "rajan-social-social-v37";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=36",
-  "./js/essentials.js?v=social-v36",
-  "./js/app.js?v=social-v36",
-  "./js/settings.js?v=social-v36",
-  "./js/safety.js?v=social-v36",
-  "./js/account-delete.js?v=social-v36",
-  "./js/stories.js?v=social-v36",
-  "./js/story-audio.js?v=social-v36",
-  "./js/story-editor.js?v=social-v36",
-  "./js/install.js?v=social-v36",
-  "./js/ads.js?v=social-v36",
+  "./css/style.css?v=37",
+  "./js/essentials.js?v=social-v37",
+  "./js/docs-worker.js?v=social-v37",
+  "./js/app.js?v=social-v37",
+  "./js/settings.js?v=social-v37",
+  "./js/safety.js?v=social-v37",
+  "./js/account-delete.js?v=social-v37",
+  "./js/stories.js?v=social-v37",
+  "./js/story-audio.js?v=social-v37",
+  "./js/story-editor.js?v=social-v37",
+  "./js/install.js?v=social-v37",
+  "./js/ads.js?v=social-v37",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -44,11 +45,14 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).catch(() =>
-        caches.match("./index.html")
-      )
-    );
+    // The saved page opens the app when the network takes longer than a moment. Other pages wait.
+    const page = fetch(request);
+    const app = url.pathname === new URL("./", self.location).pathname || url.pathname.endsWith("/index.html");
+    const saved = () => caches.match("./index.html");
+    event.respondWith(app
+      ? Promise.race([page.catch(() => null), new Promise(resolve => setTimeout(resolve, 1000, null))])
+          .then(async response => response || await saved() || page)
+      : page.catch(saved));
     return;
   }
 
