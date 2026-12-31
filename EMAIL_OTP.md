@@ -4,7 +4,18 @@ New members confirm their email with a 6 digit code. The Supabase Edge Function 
 
 A code works for 10 minutes and 5 guesses. A new one can be sent after 60 seconds, at most 5 times a day per address. The records live in the Firestore collection `emailOtps`, which `firestore.rules` closes to every app.
 
-## Setup
+## Quick setup
+
+On a device where the Firebase CLI is signed in as the project owner:
+
+1. Turn on 2-Step Verification for the sending Google account and create an app password at https://myaccount.google.com/apppasswords.
+2. Create an access token at https://supabase.com/dashboard/account/tokens.
+3. In a copy of this repository run `node scripts/setup-email-otp.mjs`. It asks for both without showing them, checks the Gmail login, creates a Firebase key through the CLI, saves the three secrets in Supabase and deploys the function.
+4. Delete the access token from step 2. The function does not use it.
+
+Run the same command again to change the Gmail account or to deploy a newer version of the function.
+
+## Setup by hand
 
 Never put these values in this repository, a chat or a screenshot.
 
