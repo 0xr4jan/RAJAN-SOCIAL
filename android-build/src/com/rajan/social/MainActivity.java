@@ -1,7 +1,11 @@
 package com.rajan.social;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.os.Bundle;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebResourceRequest;
@@ -13,7 +17,10 @@ import java.io.ByteArrayOutputStream;
 
 public class MainActivity extends Activity {
 
+    private static final int FILE_REQUEST = 1;
+
     private WebView webView;
+    private ValueCallback<Uri[]> fileCallback;
 
     private String readIndex() throws Exception {
         InputStream in = getAssets().open("index.html");
@@ -86,11 +93,39 @@ public class MainActivity extends Activity {
             }
         });
 
+        // Without a WebChromeClient, alerts, confirmations and file inputs do nothing.
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(
+                WebView view, ValueCallback<Uri[]> callback, FileChooserParams params
+            ) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                try {
+                    startActivityForResult(params.createIntent(), FILE_REQUEST);
+                    return true;
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+            }
+        });
+
         setContentView(webView);
 
         webView.loadUrl(
             "https://appassets.androidplatform.net/assets/index.html"
         );
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != FILE_REQUEST || fileCallback == null) return;
+        fileCallback.onReceiveValue(
+            WebChromeClient.FileChooserParams.parseResult(result, data)
+        );
+        fileCallback = null;
     }
 
     @Override

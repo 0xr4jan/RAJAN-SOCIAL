@@ -28,3 +28,9 @@ android-build/*.jks
 *.backup
 *.bak
 *.before-*
+
+# Firebase emulator logs
+firestore-debug.log
+# Firebase CLI debug logs (can contain account details)
+firebase-debug.log
+firebase-debug.*.log

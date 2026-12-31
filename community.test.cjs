@@ -1,6 +1,5 @@
-// Offline app regression tests. Requires Node 20+, jsdom 26, firebase 10.14.1,
-// firebase-tools 14 and Java. Run from the repository root with:
-// firebase emulators:exec --project demo-rajan-social --only auth,firestore "node community.test.cjs"
+// Offline app regression tests. Needs Java for the Firebase emulators.
+// Run every test from the repository root with: npm ci && npm test
 // The Firebase emulators handle auth, queries and writes. Network media, dialog,
 // fullscreen, viewport and playback behavior are simulated, not browser tested.
 const assert = require('node:assert/strict');
@@ -29,6 +28,7 @@ const wait = async (pred, timeout = 5000) => {
   }
 };
 const clients = [];
+const photo = 'data:image/jpeg;base64,/9j/2Q==';
 const setup = async (handle) => {
   const app = f.initializeApp(
     { apiKey: 'demo-key', authDomain: projectId + '.firebaseapp.com', projectId },
@@ -97,7 +97,19 @@ const setup = async (handle) => {
     media.push(['pause', this]);
   };
   w.HTMLMediaElement.prototype.load = () => {};
+  // jsdom decodes no images, so the photo picker and canvas are simulated.
+  class FakeImage {
+    width = 640;
+    height = 480;
+    set src(_) {
+      setTimeout(() => this.onload(), 0);
+    }
+  }
+  w.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {}, drawImage() {} });
+  w.HTMLCanvasElement.prototype.toDataURL = () => photo;
   const ctx = {
+    Image: FakeImage,
+    URL: Object.assign(class extends URL {}, { createObjectURL: () => 'blob:test', revokeObjectURL() {} }),
     document: d,
     window: w,
     localStorage: w.localStorage,
@@ -116,7 +128,7 @@ const setup = async (handle) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -150,17 +162,14 @@ async function run() {
   const a = await setup('alpha'),
     b = await setup('bravo');
   const stamp = () => f.firestore.FieldValue.serverTimestamp();
-  const photo = 'data:image/jpeg;base64,/9j/2Q==';
-  const post = await a.db
-    .collection('posts')
-    .add({
-      userId: a.uid,
-      username: 'alpha',
-      displayName: 'alpha test',
-      caption: 'Demo photo',
-      mediaData: photo,
-      createdAt: stamp(),
-    });
+  Object.defineProperty(a.el('#media'), 'files', {
+    configurable: true,
+    value: [new a.w.File(['photo'], 'photo.png', { type: 'image/png' })],
+  });
+  a.el('#caption').value = 'Demo photo';
+  await a.api.uploadPost();
+  check(a.el('#postUploadStatus').textContent === 'Post successfully saved!', 'app upload form saves a photo post');
+  const post = (await a.db.collection('posts').where('userId', '==', a.uid).get()).docs[0].ref;
   await wait(() => a.el('#feed article') && b.el('#feed article'));
   check(
     !!a.find('DELETE POST') && !b.find('DELETE POST') && b.el('.post-caption').textContent === 'Demo photo',
@@ -241,12 +250,13 @@ async function run() {
   a.el('#rajanReelPollA').value = 'A';
   a.el('#rajanReelPollB').value = 'B';
   a.el('#rajanReelTags').value = '#demo';
+  a.el('#rajanReelPeople').value = '@Bravo, @bravo2';
   a.el('#rajanReelAI').checked = true;
   await a.api.uploadRajanReel();
   await wait(() => a.el('#reelsList .reel-card'));
   check(
     a.alerts.at(-1).includes('Shared to your story') &&
-      a.el('.reel-poll').textContent.includes('A / B') &&
+      a.d.querySelectorAll('.reel-poll-option').length === 2 &&
       a.el('.reel-details').textContent.includes('AI-generated'),
     'publish direct reel with poll, AI label, tags and story',
   );
@@ -278,6 +288,24 @@ async function run() {
   );
   obs.fn([{ target: v, intersectionRatio: 0.1 }]);
   check(b.media.at(-1)[0] === 'pause', 'autoplay pauses on scroll');
+  const poll = () => b.el('.reel-poll'),
+    [voteA, voteB] = b.d.querySelectorAll('.reel-poll-option');
+  check(!poll().textContent.includes('%'), 'poll results stay hidden before voting');
+  await voteA.onclick();
+  check(
+    voteA.textContent === 'A1 · 100%' && voteA.getAttribute('aria-pressed') === 'true',
+    'member votes in a reel poll',
+  );
+  await voteB.onclick();
+  check(
+    voteA.textContent === 'A0 · 0%' &&
+      voteB.textContent === 'B1 · 100%' &&
+      voteA.getAttribute('aria-pressed') === 'false',
+    'changed vote replaces the first one',
+  );
+  a.api.showReels();
+  await wait(() => a.el('.reel-poll')?.textContent.includes('B1 · 100%'));
+  check(true, 'reel owner sees results without voting');
   b.api.openCinema();
   const full = b.el('#reelsList').classList.contains('rs-cinema');
   await b.find('Exit').onclick();
@@ -290,7 +318,17 @@ async function run() {
     !!b.find('UNLIKE · 1') && b.el('.social-actions').textContent.includes('@bravo: Nice demo'),
     'like and comment on reel',
   );
+  await b.api.showProfile();
+  await b.api.switchRajanProfileTab('tagged', b.el('.profile-tabs button:nth-child(3)'));
+  check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tagged tab lists reels that tag the member');
+  await b.el('#profileGrid .profile-grid-item').onclick();
+  check(!!b.el('dialog video'), 'tagged reel from another member opens');
+  b.el('dialog').close();
+  b.api.showReels();
+  await wait(() => b.el('.load-reel'));
   await a.api.showProfile();
+  await a.api.switchRajanProfileTab('tagged', a.el('.profile-tabs button:nth-child(3)'));
+  check(a.el('#profileGrid').textContent === 'No tagged reels yet.', 'tagged tab is empty for an untagged member');
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(
     !a.el('#profileGrid').textContent.includes('Your reels will appear here.') &&
@@ -361,8 +399,11 @@ async function run() {
   for (let i = 1; i <= 14; i++)
     batch.set(a.db.collection('posts').doc('photo' + i), {
       userId: a.uid,
+      displayName: 'alpha test',
+      username: 'alpha',
       caption: 'Photo ' + i,
       mediaData: photo,
+      mediaType: 'image/jpeg',
       createdAt: stamp(),
     });
   await batch.commit();
