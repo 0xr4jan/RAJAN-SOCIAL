@@ -11,7 +11,7 @@ require('firebase/compat/auth');
 require('firebase/compat/firestore');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/app.js') + read('js/settings.js');
+  js = read('js/app.js') + read('js/settings.js') + read('js/install.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -127,12 +127,12 @@ const setup = async (handle) => {
     setTimeout: w.setTimeout.bind(w),
     clearTimeout: w.clearTimeout.bind(w),
     IntersectionObserver: IO,
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => ({ matches: !!w.standalone }),
   };
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -628,6 +628,23 @@ async function run() {
   await b.find('Unmute').onclick();
   check(!Object.keys((await saved()).muted).length && b.el('dialog[open]').textContent.includes('No muted accounts'), 'unmute from settings');
   closeAll();
+  b.api.showHome();
+  let prompted = 0;
+  await b.api.installRajanApp();
+  check(b.el('dialog[open]')?.textContent.includes('Open this page in Chrome'), 'install shows the steps when the browser has no prompt');
+  closeAll();
+  const offer = Object.assign(new b.w.Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => prompted++ });
+  b.w.dispatchEvent(offer);
+  await b.find('Install').onclick();
+  check(offer.defaultPrevented && prompted === 1 && !b.el('dialog[open]:not(#createSheet)'), 'install opens the browser prompt');
+  await b.find('Close install message').onclick();
+  b.api.showHome();
+  check(!b.el('.install-bar'), 'closed install message stays closed');
+  await b.api.showSettings();
+  check(!!row('Install app'), 'settings offer the install');
+  b.w.standalone = true;
+  await b.api.showSettings();
+  check(!row('Install app'), 'an installed app does not offer the install');
   check(
     clients.every((c) => !c.errors.length),
     'no application errors',

@@ -252,6 +252,7 @@ function showHome() {
     ${rajanNav('Home')}
     `;
 
+    showRajanInstallBar();
     loadRajanMe();
     loadRajanPosts();
     renderRajanStories();
