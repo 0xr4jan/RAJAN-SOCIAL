@@ -3,7 +3,7 @@ const {test,before,after}=require('node:test');
 const {readFileSync}=require('node:fs');
 const {resolve}=require('node:path');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
-const {doc,collection,query,where,orderBy,startAt,endAt,limit,getDoc,getDocs,setDoc,updateDoc,deleteDoc,writeBatch,runTransaction,serverTimestamp}=require('firebase/firestore');
+const {doc,collection,query,where,orderBy,startAt,endAt,limit,getDoc,getDocs,setDoc,updateDoc,deleteDoc,deleteField,writeBatch,runTransaction,serverTimestamp}=require('firebase/firestore');
 let env, alice,bob,carol,anon;
 const chatId='alice_bob';
 const chat=(db)=>doc(db,'chats',chatId);
@@ -14,6 +14,9 @@ const profile=(db,uid)=>doc(db,'users',uid);
 function signup(db,uid,name){const batch=writeBatch(db);batch.set(username(db,name),{uid,username:name});batch.set(profile(db,uid),{uid,username:name,email:`${uid}@example.test`,displayName:uid,createdAt:serverTimestamp()});return batch.commit();}
 function chatData(){return {members:['alice','bob'],usernames:{alice:'alice',bob:'bobby'},updatedAt:serverTimestamp()};}
 function reel(uid, extra={}){return {userId:uid,displayName:'Alice',username:'alice',videoUrl:'',storagePath:`${uid}/12345678-1234-1234-1234-123456789abc.mp4`,caption:'test',hashtags:'',taggedPeople:'',location:'',audioName:'',aiLabel:false,audience:'everyone',storyRequested:false,poll:null,createdAt:serverTimestamp(),...extra};}
+// The exact document written by uploadPost() in public/js/app.js.
+const jpeg='data:image/jpeg;base64,';
+function photoPost(uid, extra={}){return {userId:uid,displayName:'Alice',username:uid,caption:'photo',mediaData:jpeg+'/9j/2Q==',mediaType:'image/jpeg',createdAt:serverTimestamp(),...extra};}
 before(async()=>{
  if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Emulator required; refusing production.');
  env=await initializeTestEnvironment({projectId:'demo-rajan-social',firestore:{rules:readFileSync(resolve(__dirname,'firestore.rules'),'utf8')}});
@@ -83,7 +86,7 @@ test('legacy login, profile edits, photos and posts still work',async()=>{
  await assertSucceeds(setDoc(profile(legacy,'legacy'),{photoData:'data:image/jpeg;base64,test',updatedAt:serverTimestamp()},{merge:true}));
  await assertFails(getDoc(profile(alice,'legacy')));
  const post=(db)=>doc(db,'posts','legacy-post');
- await assertSucceeds(setDoc(post(legacy),{userId:'legacy',caption:'photo',createdAt:serverTimestamp()}));
+ await assertSucceeds(setDoc(post(legacy),photoPost('legacy',{username:''})));
  await assertSucceeds(getDoc(post(alice)));
  await assertFails(getDoc(post(anon)));
  await assertFails(updateDoc(post(alice),{caption:'forged'}));
@@ -135,7 +138,7 @@ test('path types, extensions and owner checks survive malformed input',async()=>
 test('social activity is scoped to existing posts/reels and verified users', async()=>{
  const postId='social-post';
  const post=db=>doc(db,'posts',postId);
- await assertSucceeds(setDoc(post(alice),{userId:'alice',caption:'test',createdAt:serverTimestamp()}));
+ await assertSucceeds(setDoc(post(alice),photoPost('alice')));
  const ref=(db,kind,id,sub,key)=>doc(db,kind,id,sub,key);
  const like=(db,uid='bob')=>ref(db,'posts',postId,'likes',uid);
  const stamp={createdAt:serverTimestamp()};
@@ -196,4 +199,61 @@ test('stories: verified readers, correct author, server time, bounded active que
  await env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),'stories','alice'),{...data,createdAt:new Date(expired)}));
  await assertFails(require('firebase/firestore').getDocFromServer(doc(carol,'stories','alice')));
  await assertSucceeds(deleteDoc(story));
+});
+const newPost=(db,id)=>doc(db,'posts',id);
+test('photo posts: the app payload is accepted up to its limits',async()=>{
+ await assertSucceeds(setDoc(newPost(alice,'normal'),photoPost('alice')));
+ await assertSucceeds(setDoc(newPost(alice,'no-caption'),photoPost('alice',{caption:''})));
+ await assertSucceeds(setDoc(newPost(alice,'no-handle'),photoPost('alice',{username:''})));
+ const body=716800-jpeg.length;
+ await assertSucceeds(setDoc(newPost(alice,'largest'),photoPost('alice',{displayName:'n'.repeat(80),caption:'\u0939'.repeat(2000),mediaData:jpeg+'A'.repeat(body)})));
+ await assertFails(setDoc(newPost(alice,'too-large'),photoPost('alice',{mediaData:jpeg+'A'.repeat(body+1)})));
+});
+test('photo posts: login, verified email and own identity are required',async()=>{
+ const unverified=env.authenticatedContext('alice',{email_verified:false}).firestore();
+ const noClaim=env.authenticatedContext('alice').firestore();
+ await assertFails(setDoc(newPost(anon,'anon'),photoPost('alice')));
+ await assertFails(setDoc(newPost(unverified,'unverified'),photoPost('alice')));
+ await assertFails(setDoc(newPost(noClaim,'no-claim'),photoPost('alice')));
+ await assertFails(setDoc(newPost(bob,'other-owner'),photoPost('alice')));
+ await assertFails(setDoc(newPost(bob,'other-handle'),photoPost('bob',{username:'alice'})));
+ const nameless=env.authenticatedContext('nameless',{email_verified:true}).firestore();
+ await assertSucceeds(setDoc(newPost(nameless,'no-profile'),photoPost('nameless',{username:''})));
+ await assertFails(setDoc(newPost(nameless,'no-profile-handle'),photoPost('nameless',{username:'alice'})));
+});
+test('photo posts: missing, extra, mistyped and oversized fields are refused',async()=>{
+ for(const key of Object.keys(photoPost('alice'))){
+  const data=photoPost('alice');delete data[key];
+  await assertFails(setDoc(newPost(alice,'missing-'+key),data));
+ }
+ const bad={
+  extra:[{likes:9999},{verified:true}],
+  displayName:[{displayName:''},{displayName:'n'.repeat(81)},{displayName:7}],
+  username:[{username:null},{username:7}],
+  caption:[{caption:null},{caption:['x']},{caption:'x'.repeat(2001)}],
+  mediaType:[{mediaType:'image/svg+xml'},{mediaType:null}],
+  mediaData:[{mediaData:null},{mediaData:''},{mediaData:jpeg},{mediaData:'https://example.test/a.jpg'},{mediaData:'data:image/svg+xml;base64,AAAA'},{mediaData:jpeg+'AA"><script>'}],
+  createdAt:[{createdAt:new Date(0)},{createdAt:new Date(Date.now()+864e5)},{createdAt:'now'}],
+ };
+ for(const [name,cases] of Object.entries(bad))for(const [i,extra] of cases.entries()){
+  await assertFails(setDoc(newPost(alice,`bad-${name}-${i}`),photoPost('alice',extra)));
+ }
+});
+test('photo posts: edits are limited to a valid caption and only owners delete',async()=>{
+ const ref=newPost(alice,'normal');
+ await assertSucceeds(updateDoc(ref,{caption:'edited'}));
+ await assertFails(updateDoc(ref,{caption:'x'.repeat(2001)}));
+ await assertFails(updateDoc(ref,{caption:deleteField()}));
+ await assertFails(updateDoc(ref,{mediaData:'https://example.test/a.jpg'}));
+ await assertFails(updateDoc(ref,{username:'bobby'}));
+ await assertFails(updateDoc(ref,{createdAt:serverTimestamp()}));
+ await assertFails(updateDoc(ref,{likes:9999}));
+ await assertFails(updateDoc(newPost(env.authenticatedContext('alice',{email_verified:false}).firestore(),'normal'),{caption:'x'}));
+ await assertFails(deleteDoc(newPost(bob,'normal')));
+ await assertSucceeds(deleteDoc(ref));
+ // Posts saved before these rules can still be edited and removed by their owner.
+ await env.withSecurityRulesDisabled(async c=>setDoc(newPost(c.firestore(),'old'),{userId:'alice',mediaData:jpeg+'AAAA',createdAt:new Date()}));
+ await assertSucceeds(getDoc(newPost(bob,'old')));
+ await assertSucceeds(updateDoc(newPost(alice,'old'),{caption:'added later'}));
+ await assertSucceeds(deleteDoc(newPost(alice,'old')));
 });
