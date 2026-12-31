@@ -73,6 +73,7 @@ jobs:
       - name: Show Google's test ads
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          trap 'adb logcat -d -s SocialAds AndroidRuntime:E Ads UserMessagingPlatform' ERR
           node android-build/check-ads.mjs
           adb logcat -d -s AndroidRuntime:E > crash.log
           if grep -q "FATAL EXCEPTION" crash.log; then cat crash.log; exit 1; fi

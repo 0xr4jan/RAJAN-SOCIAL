@@ -3,6 +3,7 @@ package com.rajan.social;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Rect;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -50,6 +51,7 @@ import java.util.Set;
  * The ads are children of the WebView, so they scroll together with the page.
  */
 class AdSpaces {
+    private static final String TAG = "SocialAds";
 
     /** The part of the bridge that the page uses. Its calls arrive on a background thread. */
     class Bridge {
@@ -115,7 +117,10 @@ class AdSpaces {
         asked = true;
         consent().requestConsentInfoUpdate(activity, new ConsentRequestParameters.Builder().build(),
             () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> consentKnown()),
-            error -> consentKnown());
+            error -> {
+                Log.w(TAG, "Consent: " + error.getErrorCode() + " " + error.getMessage());
+                consentKnown();
+            });
         // The choice from an earlier visit is enough to start.
         if (consent().canRequestAds()) start();
     }
@@ -255,6 +260,7 @@ class AdSpaces {
 
                     @Override
                     public void onAdFailedToLoad(LoadAdError error) {
+                        Log.w(TAG, kind + ": " + error);
                         activity.runOnUiThread(() -> failed(id));
                     }
                 });
@@ -275,6 +281,7 @@ class AdSpaces {
 
                     @Override
                     public void onAdFailedToLoad(LoadAdError error) {
+                        Log.w(TAG, kind + ": " + error);
                         activity.runOnUiThread(() -> failed(id));
                     }
                 });
