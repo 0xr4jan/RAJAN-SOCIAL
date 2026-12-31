@@ -427,7 +427,8 @@ const newPost=(db,id)=>doc(db,'posts',id);
 test('photo posts: the app payload is accepted up to its limits',async()=>{
  await assertSucceeds(share(newPost(alice,'normal'),photoPost('alice')));
  await assertSucceeds(share(newPost(alice,'no-caption'),photoPost('alice',{caption:''})));
- await assertSucceeds(share(newPost(alice,'no-handle'),photoPost('alice',{username:''})));
+ // An empty handle would let the card show any display name in its place.
+ await assertFails(share(newPost(alice,'no-handle'),photoPost('alice',{username:''})));
  const body=716800-jpeg.length;
  await assertSucceeds(share(newPost(alice,'largest'),photoPost('alice',{displayName:'n'.repeat(80),caption:'\u0939'.repeat(2000),mediaData:jpeg+'A'.repeat(body)})));
  await assertFails(share(newPost(alice,'too-large'),photoPost('alice',{mediaData:jpeg+'A'.repeat(body+1)})));

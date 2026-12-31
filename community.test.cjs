@@ -59,6 +59,7 @@ const setup = async (handle, withCode) => {
     apps: [app],
     auth: Object.assign(() => auth, { EmailAuthProvider: f.auth.EmailAuthProvider, Auth: { Persistence: { LOCAL: f.auth.Auth.Persistence.NONE } } }),
     firestore: Object.assign(() => db, {
+      FieldPath: f.firestore.FieldPath,
       FieldValue: f.firestore.FieldValue,
       Timestamp: f.firestore.Timestamp,
     }),
@@ -155,7 +156,7 @@ const setup = async (handle, withCode) => {
     firebase,
     alert: (s) => alerts.push(s),
     confirm: () => true,
-    console: { error: (s, e) => errors.push([s, e?.code]), warn: () => {}, log: () => {} },
+    console: { error: (s, e) => errors.push([s, e?.code]), warn: (s, e) => s === 'Direct read:' && console.log(s, e.message, e.cause?.code || ''), log: () => {} },
     navigator: w.navigator,
     location: w.location,
     fetch: fakeFetch,
@@ -290,7 +291,7 @@ async function run() {
   await b.find('Send a like').onclick();
   const replies = await b.db.collection('chats').doc([a.uid, b.uid].sort().join('_')).collection('messages').orderBy('createdAt').get();
   check(
-    replies.docs.map((m) => m.data().text).join('|') === 'Replied to your story: Nice view|Reacted to your story: 👍',
+    replies.docs.map((m) => m.data().text).join('|') === 'Replied to your story: Nice view|Reacted to your story: ❤️',
     'story reply and a single heart arrive as messages',
   );
   b.el('dialog[open]').close();
@@ -588,7 +589,10 @@ async function run() {
   check(!a.el('#storiesList .story:nth-child(2)'), 'deleting the last public story clears the circle for others');
   await b.find('Comments').onclick();
   await b.find('Delete').onclick();
+  // This card has not heard yet that the member likes the photo.
   await b.find('Like').onclick();
+  check(b.find('Unlike')?.textContent === '1', 'a tap on a heart that still looks empty keeps the like');
+  await b.find('Unlike').onclick();
   check(
     b.el('.social-actions').textContent.includes('No comments') && b.find('Like')?.textContent === '0',
     'comment deletion and unlike',
@@ -932,7 +936,7 @@ async function run() {
   a.w.history.replaceState(null, '', '/RAJAN-SOCIAL/');
   a.api.openRajanStart();
   for (let i = 0; i < 4; i++) await a.find('Next', a.el('.tour')).onclick();
-  const lastStep = a.el('.tour-spot').textContent.endsWith('You');
+  const lastStep = a.el('.tour-spot').getAttribute('aria-label') === 'You';
   await a.find('Done').onclick();
   a.api.openRajanStart();
   check(lastStep && !a.el('.tour') && !a.el('.tour-spot'), 'the tour points at each button and runs once');

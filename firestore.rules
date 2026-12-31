@@ -189,9 +189,9 @@ service cloud.firestore {
 
     // Accounts without a username post an empty one; nobody can post under another handle.
     function ownPostUsername(name) {
+      let profile = /databases/$(database)/documents/users/$(request.auth.uid);
       return name is string && name.size() <= 40
-        && (name == ''
-          || name == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', ''));
+        && name == (exists(profile) ? get(profile).data.get('username', '') : '');
     }
 
     function validPostPhoto(data) {

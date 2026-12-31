@@ -400,9 +400,9 @@ function showHome() {
     document.body.className = "home-page";
     document.body.innerHTML = `
     <header class="top-bar">
+      <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
       <h1 class="wordmark">${RAJAN_MARK}Social</h1>
-      <button type="button" aria-label="Search" onclick="showSearch()">${rajanIcon('search')}</button>
-      <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('bell')}</button>
+      <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('like')}</button>
     </header>
 
     <div class="stories" id="storiesList">
@@ -548,11 +548,14 @@ async function uploadPost() {
             createdAt: firebase.firestore.FieldValue.serverTimestamp()
         });
 
-        fileInput.value = "";
-        captionInput.value = "";
-        keepRajanDraft("photo", "");
+        // The member may have come back to a new form, or be preparing the next photo already.
+        const media = document.getElementById("media"), text = document.getElementById("caption");
+        const sameFile = !media?.files[0] || media.files[0] === file, sameText = !text || text.value.trim() === caption;
+        if (media && sameFile) media.value = "";
+        if (text && sameText) text.value = "";
+        if ((localStorage.getItem(rajanDraftKey("photo")) || "").trim() === caption) keepRajanDraft("photo", "");
         if (status) status.textContent = "Post successfully saved!";
-        document.getElementById("createSheet")?.close();
+        if (sameFile && sameText) document.getElementById("createSheet")?.close();
         alert("Post share ho gayi!");
     } catch (error) {
         console.error("Social post upload:", error);
@@ -572,7 +575,7 @@ function rajanSocialButton(label, action) {
     button.onclick = async () => {
         button.disabled = true;
         try { await action(button); }
-        catch (error) { alert('Action failed: ' + (error.message || error)); }
+        catch (error) { alert(error.code === 'unavailable' ? RAJAN_NOT_LOADED : 'Action failed: ' + (error.message || error)); }
         finally { button.disabled = false; }
     };
     return button;
@@ -636,31 +639,36 @@ function addRajanActivity(card, kind, contentId, data) {
         like.classList.toggle('liked', liked);
         like.setAttribute('aria-label', liked ? 'Unlike' : 'Like');
     };
+    // An answer that was asked for before the last tap is out of date.
+    let taps = 0;
     const refreshLikes = async () => {
-        const user = rajanSocialUser();
+        const user = rajanSocialUser(), asked = taps;
         const [mine, total] = await Promise.all([
             ref.collection('likes').doc(user.uid).get(),
             rajanCount(ref.path, 'likes')
         ]);
-        if (!section.isConnected || auth.currentUser?.uid !== user.uid) return;
+        if (!section.isConnected || asked !== taps || auth.currentUser?.uid !== user.uid) return;
         paintLike(mine.exists, total);
     };
     const like = rajanSocialButton('', async () => {
         const user = rajanSocialUser();
         const mine = ref.collection('likes').doc(user.uid);
-        const liked = await db.runTransaction(async tx => {
+        // What the member saw decides: on a slow connection a heart can still be empty for a photo they like.
+        const want = !like.classList.contains('liked');
+        taps++;
+        await db.runTransaction(async tx => {
             const before = await tx.get(mine);
-            if (before.exists) tx.delete(mine);
-            else tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-            return !before.exists;
+            if (before.exists === want) return;
+            if (want) tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            else tx.delete(mine);
         });
-        paintLike(liked);
+        paintLike(want);
         await refreshLikes();
     });
     paintLike(false);
     const loadComments = async () => {
         const user = rajanSocialUser();
-        const snapshot = await ref.collection('comments').orderBy('createdAt', 'desc').limit(30).get();
+        const snapshot = await ref.collection('comments').orderBy('createdAt', 'desc').limit(30).get({source: 'server'});
         if (!section.isConnected || auth.currentUser?.uid !== user.uid) return;
         comments.replaceChildren();
         const heading = document.createElement('p');
@@ -773,19 +781,26 @@ function addRajanFollow(container, targetUid, onCard) {
     const paint = following => {
         button.textContent = following ? 'Following' : 'Follow';
         button.classList.toggle('following', following);
+        if (!following) button.hidden = false;
     };
     const button = rajanSocialButton('Follow', async () => {
         const current = rajanSocialUser();
         if (current.uid !== user.uid) return;
-        const following = await db.runTransaction(async tx => {
+        // The label the member pressed decides, not what is stored.
+        const want = !button.classList.contains('following');
+        await db.runTransaction(async tx => {
             const before = await tx.get(ref);
-            if (before.exists) tx.delete(ref);
-            else tx.set(ref, {followerId: current.uid, followingId: targetUid, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-            return !before.exists;
+            if (before.exists === want) return;
+            if (want) tx.set(ref, {followerId: current.uid, followingId: targetUid, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+            else tx.delete(ref);
         });
-        rajanFollowing.set(ref.id, Promise.resolve(following));
-        paint(following);
+        rajanFollowing.set(ref.id, Promise.resolve(want));
+        paint(want);
+        // Other cards of the same member show it too.
+        for (const other of document.querySelectorAll('button.follow')) if (other.dataset.uid === targetUid) other.paintFollow(want);
     });
+    button.paintFollow = paint;
+    button.dataset.uid = targetUid;
     button.classList.add('follow');
     container.appendChild(button);
     // Feed cards share one lookup per author and only offer Follow for new accounts.
@@ -795,7 +810,10 @@ function addRajanFollow(container, targetUid, onCard) {
         state = ref.get().then(doc => doc.exists);
         rajanFollowing.set(ref.id, state);
     }
-    state.then(following => {
+    state.then(async following => {
+        const latest = rajanFollowing.get(ref.id);
+        // Followed or unfollowed while this was loading.
+        if (latest && latest !== state) return paint(await latest);
         if (auth.currentUser?.uid !== user.uid) return;
         paint(following);
         button.hidden = !!onCard && following;
@@ -846,11 +864,13 @@ function rajanPostCard(doc) {
     description.className = "post-caption";
     description.append(element("strong", data.username || data.displayName || "User"), " " + (data.caption || ""));
 
+    // A long caption is cut in the feed. A tap shows all of it.
+    description.onclick = () => description.classList.toggle("open");
+
     const time = rajanTimeValue(data.createdAt);
-    post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost));
-    if (data.caption) post.append(description);
-    post.append(img);
+    post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
     addRajanActivity(post, "posts", doc.id, data);
+    if (data.caption) post.append(description);
     return markRajanContent(post, data.userId, data.caption);
 }
 
@@ -881,7 +901,7 @@ function openRajanFeed() {
     stopRajanPostsListener();
     const saved = rajanStart?.uid === uid ? rajanStart : null;
     const feed = rajanFeed = {uid, docs: new Map(), ready: false, ended: false, stale: false, error: null,
-        reposted: new Map(), repostGroups: null, loading: null, changed: null};
+        reposted: new Map(), deleted: new Set(), repostGroups: null, loading: null, changed: null};
     // The photos from the last visit are shown until the new ones are here.
     for (const doc of saved?.photos || []) feed.docs.set(doc.id, doc);
     if (feed.docs.size) feed.repostGroups = saved.reposts;
@@ -971,8 +991,11 @@ async function rajanPhotoReposts(feed) {
 
 function forgetRajanPhoto(id) {
     rajanOwnPhotos = null;
-    rajanFeed?.reposted.delete(id);
-    if (rajanFeed?.docs.delete(id)) rajanFeed.changed?.();
+    if (!rajanFeed) return;
+    rajanFeed.deleted.add(id);
+    rajanFeed.reposted.delete(id);
+    rajanFeed.docs.delete(id);
+    rajanFeed.changed?.();
 }
 
 function loadRajanPosts() {
@@ -1053,6 +1076,7 @@ function loadRajanPosts() {
         const oldest = feed.ended ? 0 : rajanPhotoTime(docs.at(-1));
         const placed = new Set(), items = [];
         for (const group of reposts) {
+            if (feed.deleted.has(group.id)) continue;
             if (!group.above && (group.recent || feed.docs.has(group.id) || group.time < oldest)) continue;
             group.above = true;
             const photo = feed.reposted.get(group.id);
@@ -1401,7 +1425,10 @@ async function uploadRajanReel() {
             catch (err) { storyMessage = "Story failed: " + err.message; }
         }
         try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
-        if (button.isConnected) showReels();
+        // Comments that are open on a short are not closed; the screen is drawn again after them.
+        const reading = document.querySelector(".reel-card dialog[open]");
+        const redraw = () => { if (button.isConnected) showReels(); };
+        if (reading) reading.addEventListener("close", redraw, {once: true}); else redraw();
         alert("Short successfully post ho gayi! " + storyMessage);
     } catch (error) {
         console.error("Short upload error:", error);
@@ -1436,6 +1463,8 @@ async function deleteRajanReel(reelId, button) {
     button.disabled = true;
     try {
         if (!await removeRajanReel(auth.currentUser, reelId)) alert("Short delete ho gayi. Storage cleanup baad mein retry hoga.");
+        // A reposted older short is not in the live list, so it would stay on screen.
+        for (const card of document.querySelectorAll("#reelsList .reel-card")) if (card.dataset.id === reelId) card.remove();
     } catch (error) {
         alert("Delete nahi hua: " + (error.message || error));
         button.disabled = false;
@@ -1517,7 +1546,7 @@ function rajanReelCard(doc) {
             load.textContent = "REFRESH VIDEO";
             message("");
             if (!document.hidden && (cinemaActive === video ||
-                (event.isTrusted && !cinemaActive))) video.play().catch(() => {});
+                (event.isTrusted && !cinemaActive))) playRajanShort(video);
         } catch (error) {
             load.textContent = "RETRY VIDEO";
             load.hidden = false;
@@ -1602,8 +1631,9 @@ function rajanReelCard(doc) {
     text.hidden = !text.children.length;
     text.setAttribute("aria-expanded", "false");
     text.onclick = () => text.setAttribute("aria-expanded", String(card.classList.toggle("text-open")));
-    info.append(card.querySelector(".views"), text);
-    card.append(head, info, seek);
+    card.querySelector(".action-bar").append(head.querySelector(".more"));
+    info.append(head, text);
+    card.append(info, card.querySelector(".views"), seek);
     watchVideo(video);
     return markRajanContent(card, d.userId, [d.caption, d.hashtags].join(" "));
 }
@@ -1618,7 +1648,7 @@ async function rajanFollowedIds() {
     // The rules allow at most 101 in one answer.
     const size = 101, ids = [];
     for (let query = rajanFollowed(size); ;) {
-        const page = await query.get();
+        const page = await query.get({source: "server"});
         ids.push(...page.docs.map(doc => doc.data().followingId));
         if (page.size < size) return ids;
         query = query.startAfter(page.docs.at(-1));
@@ -1643,6 +1673,12 @@ async function paintRajanFriends() {
     } catch { /* The tab works without the photos. */ }
 }
 
+// Keeps the short that is being watched in its place while cards are added around it.
+function keepRajanShort(list, change) {
+    const card = cinemaActive?.closest("article");
+    change();
+    if (card?.parentNode === list) list.scrollTop = card.offsetTop - list.offsetTop;
+}
 async function loadRajanReels() {
     stopRajanReelsListener();
     const list = document.getElementById("reelsList");
@@ -1656,7 +1692,12 @@ async function loadRajanReels() {
     if (tab === "friends") {
         try { friends = new Set(await rajanFollowedIds()); }
         catch (error) {
-            if (list.isConnected && tab === rajanReelsTab) note("Feed error: " + error.message);
+            const here = () => list.isConnected && tab === rajanReelsTab;
+            if (!here()) return;
+            note(rajanLoadError("Friends", error));
+            if (error.code !== "unavailable") return;
+            // It fills itself once the connection is back.
+            rajanServerDoc(db.collection("users").doc(auth.currentUser.uid)).then(() => { if (here()) loadRajanReels(); }).catch(() => {});
             return;
         }
         if (!list.isConnected || tab !== rajanReelsTab) return;
@@ -1671,41 +1712,49 @@ async function loadRajanReels() {
         return;
     }
     const showReposts = loadRajanReposts("reels", list, rajanReelCard);
+    stopCinema();
+    const cards = new Map();
     if (rajanReelsUnsub) rajanReelsUnsub();
     rajanReelsUnsub = watchRajanList(db.collection("reels")
         .orderBy("createdAt", "desc")
         .limit(30), snapshot => {
             if (!list.isConnected || tab !== rajanReelsTab) return;
-            // A redraw keeps the member on the reel they were watching.
-            const watching = cinemaActive?.closest("article")?.dataset.id;
-            stopCinema();
-            list.replaceChildren();
-
+            const docs = snapshot.docs, full = docs.length === 30;
+            for (const {type, doc} of snapshot.docChanges()) {
+                if (type !== "removed" || !cards.has(doc.id)) continue;
+                // A newer short pushes the last one off the list; anything else was deleted.
+                if (full && rajanPhotoTime(doc) <= rajanPhotoTime(docs.at(-1))) continue;
+                cards.get(doc.id)?.remove();
+                cards.delete(doc.id);
+            }
             const version = {};
             list.drawing = version;
-            const add = docs => docs.forEach(doc => {
+            // Cards on screen stay, with their video and open comments. New ones go in by time.
+            const add = some => keepRajanShort(list, () => some.forEach(doc => {
                 const card = rajanReelCard(doc);
-                if (card) list.appendChild(card);
-            });
+                cards.set(doc.id, card);
+                if (!card) return;
+                list.querySelector(":scope > .empty")?.remove();
+                [...list.children].find(node => node.dataset.id === doc.id)?.remove();
+                const time = Number(card.dataset.time);
+                list.insertBefore(card, [...list.children].find(node => Number(node.dataset.time) < time) || null);
+            }));
             // The first shorts are drawn now and the others a few at a time, so that the screen opens at once.
-            const first = Math.max(3, snapshot.docs.findIndex(doc => doc.id === watching) + 2);
-            add(snapshot.docs.slice(0, first));
+            const missing = docs.filter(doc => !cards.has(doc.id));
+            add(missing.slice(0, 3));
             const later = from => {
-                if (from >= snapshot.docs.length) { showReposts(list); return; }
+                if (from >= missing.length) {
+                    if (list.querySelector("article")) showReposts(list);
+                    else note(snapshot.metadata.fromCache ? RAJAN_NOT_LOADED : "No Shorts Yet! Apni pehli Short post karein.");
+                    return;
+                }
                 setTimeout(() => {
                     if (!list.isConnected || list.drawing !== version) return;
-                    add(snapshot.docs.slice(from, from + 3));
+                    add(missing.slice(from, from + 3));
                     later(from + 3);
                 }, 30);
             };
-
-            if (!list.children.length) {
-                note(snapshot.metadata.fromCache ? RAJAN_NOT_LOADED : "No Shorts Yet! Apni pehli Short post karein.");
-                return;
-            }
-            const card = watching && [...list.children].find(node => node.dataset.id === watching);
-            if (card) list.scrollTop = card.offsetTop - list.offsetTop;
-            later(first);
+            later(3);
         }, error => {
             if (list.isConnected && tab === rajanReelsTab) note("Feed error: " + error.message);
         });
@@ -1719,65 +1768,76 @@ function loadRajanFriendsPages(list, friends) {
     let more = false;
     let loading = false;
     let autoScanned = false;
-    let generation = 0;
-    let first = [], older = [];
+    let paged = false;
+    let waiting = true;
+    let docs = new Map();
+    const cards = new Map();
+    stopCinema();
+    const next = element("button", "Load older shorts", "reel-more");
+    next.type = "button";
+    next.onclick = loadNext;
     const current = () => active && list.isConnected && rajanReelsTab === "friends";
+    // Cards on screen stay, with their video and open comments.
     const paint = () => {
         if (!current()) return;
-        const watching = cinemaActive?.closest("article")?.dataset.id;
-        stopCinema();
-        list.replaceChildren();
-        const seen = new Set();
-        for (const doc of [...first, ...older]) {
-            if (seen.has(doc.id) || !friends.has(doc.data().userId)) continue;
-            seen.add(doc.id);
-            const card = rajanReelCard(doc);
-            if (card) list.append(card);
+        const wanted = [];
+        for (const doc of [...docs.values()].sort((a, b) => rajanPhotoTime(b) - rajanPhotoTime(a) || 0)) {
+            if (!friends.has(doc.data().userId)) continue;
+            if (!cards.has(doc.id)) cards.set(doc.id, rajanReelCard(doc));
+            if (cards.get(doc.id)) wanted.push(cards.get(doc.id));
         }
-        if (!list.children.length) list.append(element("p", more
+        if (!wanted.length) wanted.push(element("p", waiting ? RAJAN_NOT_LOADED : more
             ? "Abhi is page par friends ki Shorts nahi mili." : "Jinhe aap follow karte hain unki Shorts yahan dikhengi.", "empty"));
-        if (more) {
-            const next = element("button", loading ? "Loading..." : "Load older shorts", "reel-more");
-            next.type = "button";
-            next.disabled = loading;
-            next.onclick = loadNext;
-            list.append(next);
-        }
-        const card = watching && [...list.children].find(node => node.dataset.id === watching);
-        if (card) list.scrollTop = card.offsetTop - list.offsetTop;
+        next.disabled = loading;
+        next.textContent = loading ? "Loading..." : "Load older shorts";
+        if (more) wanted.push(next);
+        keepRajanShort(list, () => {
+            const keep = new Set(wanted);
+            for (const node of [...list.childNodes]) if (!keep.has(node)) node.remove();
+            wanted.forEach((node, i) => { if (list.childNodes[i] !== node) list.insertBefore(node, list.childNodes[i] || null); });
+        });
     };
     async function loadNext() {
         if (!current() || loading || !more || !cursor) return;
         loading = true;
-        const version = generation;
         paint();
+        const known = docs;
         try {
-            const page = await query.startAfter(cursor).limit(pageSize).get();
-            if (!current() || version !== generation) return;
-            older.push(...page.docs);
+            // Without a connection a normal read answers with an empty page, which would look like the end.
+            const page = await query.startAfter(cursor).limit(pageSize).get({source: "server"});
+            if (!current() || known !== docs) return;
+            for (const doc of page.docs) docs.set(doc.id, doc);
+            paged = true;
             if (page.docs.length) cursor = page.docs.at(-1);
             more = page.docs.length === pageSize;
         } catch (error) {
-            if (current() && version === generation) alert("Older shorts load nahi hui: " + error.message);
+            if (current()) alert(rajanLoadError("Older shorts", error));
         } finally {
-            if (version === generation) { loading = false; paint(); }
+            loading = false;
+            paint();
         }
     }
-    const unsub = query.limit(pageSize).onSnapshot(snapshot => {
+    const unsub = watchRajanList(query.limit(pageSize), snapshot => {
         if (!current()) return;
-        generation++;
-        first = snapshot.docs;
-        older = [];
-        cursor = first.at(-1);
-        more = first.length === pageSize;
-        loading = false;
+        const first = snapshot.docs, full = first.length === pageSize;
+        // After a long time offline there can be unseen shorts between the new page and the old ones.
+        if (paged && full && !first.some(doc => docs.has(doc.id))) { docs = new Map(); paged = false; }
+        for (const {type, doc} of snapshot.docChanges()) {
+            if (type !== "removed") continue;
+            // A newer short pushes the last one off the page; anything else was deleted.
+            const pushed = full && rajanPhotoTime(doc) <= rajanPhotoTime(first.at(-1));
+            if (!pushed) docs.delete(doc.id);
+        }
+        for (const doc of first) docs.set(doc.id, doc);
+        waiting = snapshot.empty && snapshot.metadata.fromCache;
+        if (!paged) { cursor = first.at(-1); more = full; }
         paint();
         if (more && !autoScanned && !first.some(doc => friends.has(doc.data().userId))) {
             autoScanned = true;
             void loadNext();
         }
     }, error => {
-        if (current()) list.replaceChildren(element("p", "Feed error: " + error.message, "empty"));
+        if (current()) list.replaceChildren(element("p", rajanLoadError("Friends", error), "empty"));
     });
     rajanReelsUnsub = () => { active = false; unsub(); };
 }
@@ -1839,11 +1899,12 @@ function showReels() {
     document.body.className = "home-page reels-page";
     document.body.innerHTML = `
       <header class="top-bar">
+        <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1 class="reel-tabs">
           <button type="button" data-tab="all" aria-pressed="true" onclick="switchRajanReels('all')">Shorts</button>
           <button type="button" data-tab="friends" aria-pressed="false" onclick="switchRajanReels('friends')">Friends<span id="reelFriends"></span></button>
         </h1>
-        <button type="button" aria-label="Search" onclick="showSearch()">${rajanIcon('search')}</button>
+        <span></span>
       </header>
 
       <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause()">
@@ -1967,37 +2028,38 @@ async function showProfile() {
     document.body.className = "home-page";
     document.body.innerHTML = `
       <header class="top-bar">
+        <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()">${rajanEscapeProfileText(username || user)}${rajanIcon('down')}</button></h1>
         <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
       <main class="member-profile">
-        <div class="profile-cover" aria-hidden="true"></div>
         <div class="profile-main">
           <div class="profile-avatar-wrap">
-            ${rajanMyAvatar()}
+            <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
+            <span class="story-ring none">${rajanMyAvatar()}</span>
             <label class="plus-badge" for="profilePhotoInput" aria-label="Change profile photo">+</label>
             <input id="profilePhotoInput" type="file" accept="image/*"
               onchange="changeRajanProfilePhoto(this)" hidden>
           </div>
-          <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
+          <div class="profile-summary">
+            <strong id="profileDisplayName">${rajanEscapeProfileText(user)}</strong>
+            <div class="profile-stats">
+              <div><strong id="profilePostCount">—</strong>posts</div>
+              <button onclick="peopleList(auth.currentUser.uid,'followingId')"><strong id="profileFollowersCount">—</strong>followers</button>
+              <button onclick="peopleList(auth.currentUser.uid,'followerId')"><strong id="profileFollowingCount">—</strong>following</button>
+            </div>
+          </div>
         </div>
 
         <div class="profile-bio">
-          <strong id="profileDisplayName">${rajanEscapeProfileText(user)}</strong>
           <p id="bioText">${rajanEscapeProfileText(data.bio)}</p>
           ${website ? `<a href="${rajanEscapeProfileText(website)}" target="_blank" rel="noopener noreferrer">${rajanIcon('link')}${rajanEscapeProfileText(website.replace(/^https:\/\//, ''))}</a>` : ''}
         </div>
 
-        <div class="profile-stats">
-          <div><strong id="profilePostCount">—</strong>posts</div>
-          <button onclick="peopleList(auth.currentUser.uid,'followingId')"><strong id="profileFollowersCount">—</strong>followers</button>
-          <button onclick="peopleList(auth.currentUser.uid,'followerId')"><strong id="profileFollowingCount">—</strong>following</button>
-        </div>
-
         <div class="profile-action-row">
-          <button class="primary" onclick="openRajanProfileEditor()">Edit profile</button>
-          <button onclick="shareRajanProfile()">Share</button>
+          <button onclick="openRajanProfileEditor()">Edit profile</button>
+          <button onclick="shareRajanProfile()">Share profile</button>
           <button aria-label="Find people" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('addPerson')}</button>
         </div>
 
@@ -2024,13 +2086,13 @@ async function showProfile() {
         </div>
 
         <div class="profile-tabs">
-          <button class="active" aria-label="My photos" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">Photos</button>
-          <button aria-label="My shorts" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">Shorts</button>
-          <button aria-label="My reposts" aria-pressed="false" onclick="switchRajanProfileTab('reposts',this)">Reposts</button>
-          <button aria-label="Tagged shorts" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">Tagged</button>
+          <button class="active" aria-label="My photos" aria-pressed="true" onclick="switchRajanProfileTab('posts',this)">${rajanIcon('grid')}</button>
+          <button aria-label="My shorts" aria-pressed="false" onclick="switchRajanProfileTab('reels',this)">${rajanIcon('reels')}</button>
+          <button aria-label="My reposts" aria-pressed="false" onclick="switchRajanProfileTab('reposts',this)">${rajanIcon('repost')}</button>
+          <button aria-label="Tagged shorts" aria-pressed="false" onclick="switchRajanProfileTab('tagged',this)">${rajanIcon('tagged')}</button>
         </div>
 
-        <div id="profileGrid" class="profile-grid mosaic" aria-live="polite"></div>
+        <div id="profileGrid" class="profile-grid" aria-live="polite"></div>
         <section id="profileSteps" class="profile-steps" hidden></section>
       </main>
 
@@ -2431,7 +2493,7 @@ function showSearch() {
         ${['All', 'People', 'Photos', 'Shorts'].map(kind => '<button type="button" aria-pressed="' + (kind === 'All') + '" onclick="filterRajanSearch(this)">' + kind + '</button>').join('')}
       </div>
       <div id="searchResults" aria-live="polite"></div>
-      <main id="exploreGrid" class="profile-grid mosaic"></main>
+      <main id="exploreGrid" class="profile-grid"></main>
       ${rajanNav('Search')}
     `;
     loadRajanMe();
@@ -2605,7 +2667,8 @@ function showMessages() {
     document.body.className = "home-page";
     document.body.innerHTML = `
       <header class="top-bar">
-        <h1>Chats</h1>
+        <span></span>
+        <h1>${rajanEscapeProfileText(localStorage.getItem('rajan_username') || 'Chats')}</h1>
         <button type="button" aria-label="New message" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('compose')}</button>
       </header>
       <label class="search-pill">${rajanIcon('search')}
@@ -3238,6 +3301,14 @@ async function renderRajanStories(){
     try{paint(await activeRajanStories(paint))}
     catch(err){list.replaceChildren(list.querySelector('#addStoryButton'),element('small','Stories unavailable. Refresh to try again.'))}
 }
+// Phones may refuse sound until the next tap. The short then starts without it.
+function playRajanShort(video){
+    video.play().catch(error=>{
+        if(error.name!=='NotAllowedError'||video.muted)return;
+        video.muted=true;
+        video.play().catch(()=>{});
+    });
+}
 let cinemaObserver,cinemaActive;
 function stopCinema(){
     cinemaObserver?.disconnect();cinemaObserver=null;
@@ -3265,7 +3336,7 @@ function watchVideo(video){
             cinemaActive=v;
             tidyRajanVideos(v);
             if(rajanSettings().dataSaver||matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
-            if(v.getAttribute('src'))v.play().catch(()=>{});
+            if(v.getAttribute('src'))playRajanShort(v);
             else {const b=v.closest('article').querySelector('.load-reel');if(b&&!b.disabled&&b.textContent==='LOAD VIDEO')b.click()}
         }
     },{threshold:[0,.6]});
@@ -3276,7 +3347,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActiv
 // Browser and Android system bars follow the dark Reels screen.
 if(window.MutationObserver)new window.MutationObserver(()=>{
     const dark=['reels-page','story-open','story-editing'].some(name=>document.body.classList.contains(name));
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#06282c':'#e6efed');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#04231a':'#ffffff');
     window.SocialAndroid?.setDarkBars(dark);
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
 
@@ -3284,14 +3355,14 @@ function rajanNav(active) {
     const items = [
         ['Home', 'showHome()', 'home'],
         ['Shorts', 'showReels()', 'reels'],
-        ['Create', 'rajanCreate()', 'plus'],
         ['Chats', 'showMessages()', 'chats'],
+        ['Search', 'showSearch()', 'search'],
         ['You', 'showProfile()']
     ];
     return '<nav class="bottom-nav" aria-label="Main">' + items.map(([name, action, icon]) =>
-        '<button type="button" ' + (name === 'Create' ? 'class="create" aria-label="Create" ' : '') +
+        '<button type="button" aria-label="' + name + '" ' +
         (name === active ? 'aria-current="page"' : 'onclick="' + action + '"') + '>' +
-        '<span>' + (icon ? rajanIcon(icon) : rajanMyAvatar()) + '</span>' + (name === 'Create' ? '' : name) + '</button>'
+        (icon ? rajanIcon(icon) : rajanMyAvatar()) + '</button>'
     ).join('') + '</nav>';
 }
 
@@ -3305,9 +3376,9 @@ function rajanCreate() {
 
 // Two speech bubbles that overlap: the Social logo. The same leaf shape is used for photos and cards.
 const RAJAN_MARK = '<svg class="mark" aria-hidden="true" viewBox="0 0 64 56">' +
-    '<path fill="#ffb627" d="M2 46V23a21 21 0 1 1 21 21H4a2 2 0 0 1-2-2Z"/>' +
-    '<path fill="#0b5c63" d="M62 54V33a21 21 0 1 0-21 21h19a2 2 0 0 0 2-2Z"/>' +
-    '<path fill="#e8501f" d="M41 12a21 21 0 0 0-18 31.900A21 21 0 0 0 41 12Z"/></svg>';
+    '<path fill="#b4ec3f" d="M2 46V23a21 21 0 1 1 21 21H4a2 2 0 0 1-2-2Z"/>' +
+    '<path fill="#00865a" d="M62 54V33a21 21 0 1 0-21 21h19a2 2 0 0 0 2-2Z"/>' +
+    '<path fill="#045c40" d="M41 12a21 21 0 0 0-18 31.900A21 21 0 0 0 41 12Z"/></svg>';
 
 const RAJAN_ICONS = {
     chats: '<path d="M2.500 15.500V9a6 6 0 0 1 6-6h2a6 6 0 0 1 0 12.500Z"/><path d="M19 9.500a5.500 5.500 0 0 1 2.500 4.600V21H14a5.500 5.500 0 0 1-4.500-2.300"/>',
@@ -3318,7 +3389,7 @@ const RAJAN_ICONS = {
     send: '<path d="M13.500 5.500 20.500 12l-7 6.500V14.500C8.500 14.500 5.500 16 3.500 19c0-6 3.500-9.500 10-9.500Z"/>',
     search: '<circle cx="10.8" cy="10.8" r="7.8"/><path d="m16.5 16.5 5 5"/>',
     plus: '<path d="M12 3v18M3 12h18"/>',
-    like: '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.300a2 2 0 0 0 2-1.700l1.400-9a2 2 0 0 0-2-2.300ZM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Z"/>',
+    like: '<path d="M12 20.8C5.800 16.200 2.600 12.900 2.600 8.900a5.100 5.100 0 0 1 9.400-2.700 5.100 5.100 0 0 1 9.400 2.700c0 4-3.200 7.300-9.400 11.900Z"/>',
     comment: '<path d="M3 20.500V12a9 9 0 1 1 9 9H3.500a.5.5 0 0 1-.5-.5Z"/><path d="M8.500 12h.01M12 12h.01M15.500 12h.01"/>',
     bookmark: '<path d="M6 3h12a2 2 0 0 1 2 2v14.500a1.500 1.500 0 0 1-2.400 1.200L12 16.500l-5.600 4.200A1.500 1.500 0 0 1 4 19.500V5a2 2 0 0 1 2-2Z"/>',
     close: '<path d="m5 5 14 14M19 5 5 19"/>',
@@ -3483,7 +3554,7 @@ function rajanAvatar(name, uid) {
         node.innerHTML = rajanMyAvatarContent();
     } else {
         const pick = [...(name || '')].reduce((sum, ch) => (sum * 31 + ch.codePointAt(0)) % 360, 7);
-        node.style.background = ['#0b5c63', '#b23c12', '#2f6b3a', '#8a5a00', '#3b4f8f', '#8c2f4b'][pick % 6];
+        node.style.background = ['#00865a', '#b23c12', '#2f6b3a', '#8a5a00', '#3b4f8f', '#8c2f4b'][pick % 6];
         node.style.color = 'white';
         if (uid) rajanAvatarPhoto(uid).then(photo => {
             if (!photo) return;
@@ -3756,7 +3827,7 @@ function labelRajanRepost(card, names) {
     label.append(names[0] + (names.length > 1 ? ' and ' + (names.length - 1) + ' more' : '') + ' reposted');
     const info = card.querySelector('.reel-info');
     if (info) info.prepend(label);
-    else card.prepend(label);
+    else card.querySelector('.social-actions').after(label);
 }
 function loadRajanReposts(kind, feed, buildCard) {
     let groups = [];
@@ -3778,7 +3849,7 @@ function loadRajanReposts(kind, feed, buildCard) {
             ({...group, doc: await rajanContentDoc(kind, group.id)})));
         groups = loaded.filter(group => group.doc.exists);
         // Until the feed has drawn its first cards it calls show() itself.
-        if (feed.isConnected && feed.querySelector('article')) show(feed);
+        if (feed.isConnected && feed.querySelector('article') && (kind !== 'reels' || rajanReelsTab === 'all')) show(feed);
     })().catch(error => console.warn('Reposts:', error));
     return show;
 }

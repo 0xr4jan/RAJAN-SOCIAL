@@ -53,8 +53,8 @@ test('failed storage deletion hides reel and persists retry until cleanup succee
 test('friend reel found beyond first 100, with older-page navigation',async()=>{
  const document=new JSDOM('<main id="reelsList"></main>').window.document;
  const docs=[...Array.from({length:100},(_,i)=>({id:'u'+i,data:()=>({userId:'other'})})),{id:'friend-reel',data:()=>({userId:'friend'})}];
- const query={limit:n=>({onSnapshot:cb=>{cb({docs:docs.slice(0,n)});return ()=>{}}}),startAfter:cursor=>({limit:n=>({get:async()=>({docs:docs.slice(docs.indexOf(cursor)+1,docs.indexOf(cursor)+1+n)})})})};
- const fn=run(snippet('function loadRajanFriendsPages(','const RAJAN_SITE'),{document,rajanReelsTab:'friends',rajanReelsUnsub:null,db:{collection:()=>({orderBy:()=>query})},cinemaActive:null,stopCinema:()=>{},element:(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e},rajanReelCard:doc=>{const e=document.createElement('article');e.dataset.id=doc.id;return e},alert:assert.fail},'loadRajanFriendsPages');
+ const query={limit:n=>({onSnapshot:cb=>{cb({docs:docs.slice(0,n),docChanges:()=>[],metadata:{fromCache:false}});return ()=>{}}}),startAfter:cursor=>({limit:n=>({get:async()=>({docs:docs.slice(docs.indexOf(cursor)+1,docs.indexOf(cursor)+1+n)})})})};
+ const fn=run(snippet('function loadRajanFriendsPages(','const RAJAN_SITE'),{document,rajanReelsTab:'friends',rajanReelsUnsub:null,db:{collection:()=>({orderBy:()=>query})},rajanPhotoTime:()=>1,watchRajanList:(q,draw)=>q.onSnapshot(draw),keepRajanShort:(list,change)=>change(),RAJAN_NOT_LOADED:'',rajanLoadError:()=>'',stopCinema:()=>{},element:(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e},rajanReelCard:doc=>{const e=document.createElement('article');e.dataset.id=doc.id;return e},alert:assert.fail},'loadRajanFriendsPages');
  fn(document.querySelector('main'),new Set(['friend']));await new Promise(resolve=>setImmediate(resolve));assert.equal(document.querySelector('article')?.dataset.id,'friend-reel');
 });
 
@@ -248,4 +248,23 @@ test('followers that come after a page of blocked accounts are found',async()=>{
  const env={db:{collection:()=>({where:()=>from(0)})},panel:()=>document.body,element:node,rajanSocialButton:text=>node('button',text),rajanAvatar:()=>node('span'),handleFor:async id=>id,rajanBlocked:id=>id.startsWith('blocked'),publicCard(){},addRajanFollow(){}};
  await run(snippet('async function peopleList(','// Read existing activity'),env,'peopleList')('a','followingId');
  assert.match(document.body.textContent,/@friend/);assert.doesNotMatch(document.body.textContent,/No accounts yet/);
+});
+test('Follow and Like do what the button says, also when the stored state differs',async()=>{
+ const {document}=new JSDOM('<div id="box"></div>').window,box=document.getElementById('box');
+ let stored=true;
+ const ref={id:'a_b',get:()=>new Promise(()=>{})};
+ const db={collection:()=>({doc:()=>ref}),runTransaction:run=>run({get:async()=>({exists:stored}),set:()=>stored=true,delete:()=>stored=false})};
+ const env={auth:{currentUser:{uid:'a'}},db,firebase,rajanFollowing:new Map(),document,rajanSocialUser:()=>({uid:'a'}),rajanSocialButton:(text,action)=>{const made=document.createElement('button');made.textContent=text;made.press=()=>action(made);return made}};
+ const add=run(snippet('function addRajanFollow(','\n}\n')+'\n}',env,'addRajanFollow');
+ add(box,'b');add(box,'b');const [first,second]=box.children;
+ await first.press();assert.equal(stored,true);
+ assert.equal(second.textContent,'Following');
+ await second.press();assert.equal(stored,false);assert.equal(first.textContent,'Follow');
+});
+test('the account check waits for the server, not for the copy in memory',async()=>{
+ let send,stopped=0;
+ const read=run(snippet('function rajanServerDoc(','\n}\n')+'\n}',{},'rajanServerDoc');
+ const answer=read({onSnapshot:(options,next)=>{send=next;return ()=>stopped++}});
+ send({metadata:{fromCache:true},exists:false});assert.equal(stopped,0);
+ send({metadata:{fromCache:false},exists:true});assert.equal((await answer).exists,true);assert.equal(stopped,1);
 });
