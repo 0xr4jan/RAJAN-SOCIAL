@@ -51,9 +51,15 @@ jobs:
           adb exec-out screencap -p > screen.png
           adb logcat -d -s AndroidRuntime:E chromium:I > app.log
           cat app.log
-          # The words on the screen, to see that the page itself opened.
-          adb shell uiautomator dump /sdcard/screen.xml
-          adb exec-out cat /sdcard/screen.xml | grep -o 'text="[^"]\+"' | tee screen.txt
+          # Look for the login page's words on the screen. A web page only lists its
+          # words some time after it is first asked, so ask a few times.
+          for try in 1 2 3 4 5 6; do
+            adb shell uiautomator dump /sdcard/screen.xml
+            adb exec-out cat /sdcard/screen.xml | grep -oE '(text|hint|content-desc)="[^"]+"' > screen.txt || true
+            if grep -qi "password" screen.txt; then break; fi
+            sleep 5
+          done
+          cat screen.txt
           adb shell pidof com.rajan.social.test
           if grep -q "FATAL EXCEPTION" app.log; then exit 1; fi
           grep -qi "password" screen.txt
