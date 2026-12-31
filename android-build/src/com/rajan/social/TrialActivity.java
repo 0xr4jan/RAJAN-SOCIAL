@@ -31,7 +31,7 @@ public class TrialActivity extends Activity {
             MobileAds.initialize(this, c.build());
             String name = "target " + getApplicationInfo().targetSdkVersion + " validator " + !off;
             one(name, b(image).build());
-            one(name + " again", b(image).build());
+            one(name + " admanager", b("/21775744923/example/native").build());
             one(name + " video", b(video).build());
             Log.i(T, "END");
         }).start();
