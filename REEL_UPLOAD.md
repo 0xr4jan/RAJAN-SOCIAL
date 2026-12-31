@@ -20,7 +20,7 @@ npm ci
 npm test
 ```
 
-`npm test` runs `rajan-upload.test.cjs`, then starts the local Firebase emulators for `firestore-rules.test.cjs` and `community.test.cjs`. The same command runs on every pull request, and a failure on `main` stops the GitHub Pages deploy.
+`npm test` runs `rajan-upload.test.cjs`, then `firestore-rules.test.cjs` and `community.test.cjs`, each in its own fresh local Firebase emulator so data from one cannot affect the other. The same command runs on every pull request, and a failure on `main` stops the GitHub Pages deploy.
 
 The Firestore tests use a disposable demo database. The upload tests mock HTTP and Firestore. Neither set proves a live cloud upload.
 
