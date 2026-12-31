@@ -205,8 +205,8 @@ function playRajanStories(stories, ids, highlight) {
         };
         const zones = element('div', null, 'story-zones');
         zones.append(zone('Previous story', -1), zone('Next story', 1));
-        frame.append(zones);
-        view.replaceChildren(head, frame, progress);
+        frame.append(zones, progress, head);
+        view.replaceChildren(frame);
 
         if (data.photo) {
             const back = element('img', null, 'story-back');
@@ -394,7 +394,7 @@ function playRajanStories(stories, ids, highlight) {
         });
         const heart = iconButton('Send a like', 'like', async () => {
             if (rajanStoryHearts.has(key)) return;
-            await deliver('Reacted to your story: 👍');
+            await deliver('Reacted to your story: ❤️');
             rajanStoryHearts.add(key);
             paintHeart();
             // The author's list of viewers shows the heart too.

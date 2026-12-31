@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
 
     // Light screens get a light status bar with dark icons, the Shorts and story screens a dark one.
     private void setDarkBars(boolean dark) {
-        getWindow().setStatusBarColor(dark ? Color.rgb(6, 40, 44) : Color.rgb(230, 239, 237));
+        getWindow().setStatusBarColor(dark ? Color.rgb(4, 35, 26) : Color.rgb(255, 255, 255));
         getWindow().getDecorView().setSystemUiVisibility(
             dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         );
