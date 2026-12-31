@@ -387,8 +387,12 @@ const releaseRajanLogin = (() => {
 function checkRajanLogin(user) {
     if (!rajanLoginHeld) return;
     rajanLoginHeld = false;
-    // An account that was disabled or got a new password elsewhere is signed out by this.
-    user.reload().catch(error => console.warn('Login check:', error));
+    user.reload().catch(async error => {
+        console.warn('Login check:', error);
+        // The account was disabled or deleted, or got a new password elsewhere. Signing out shows the login page.
+        if (['auth/user-disabled', 'auth/user-token-expired', 'auth/user-not-found', 'auth/invalid-user-token'].includes(error.code)
+            && auth.currentUser?.uid === user.uid) await auth.signOut();
+    });
 }
 
 // ================= DRAFTS =================

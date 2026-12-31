@@ -632,8 +632,13 @@ function watchRajanList(query, draw, failed, name) {
         shown = docs;
         draw({docs, size: docs.length, empty: !docs.length, metadata, docChanges: () => changes});
     };
+    // What is already on screen wins over the saved copy of the same document.
+    const add = (docs, more, metadata) => {
+        const known = new Set(docs.map(doc => doc.id));
+        show([...docs, ...more.filter(doc => !known.has(doc.id))].sort((a, b) => rajanPhotoTime(b) - rajanPhotoTime(a) || 0), metadata);
+    };
     if (name) savedRajanList(name).then(docs => {
-        if (docs.length && !shown && !stopped && !answeredOnce) show(docs, {fromCache: true});
+        if (docs.length && !stopped && !answeredOnce) add(shown || [], docs, {fromCache: true});
     });
     const stop = query.onSnapshot({includeMetadataChanges: true}, snapshot => {
         const {fromCache} = snapshot.metadata;
@@ -645,9 +650,7 @@ function watchRajanList(query, draw, failed, name) {
         if (!fromCache) answeredOnce = true;
         if (!name) return draw(snapshot);
         if (answeredOnce || !shown) return show(snapshot.docs, snapshot.metadata);
-        const local = new Set(snapshot.docs.map(doc => doc.id));
-        show([...snapshot.docs, ...shown.filter(doc => !local.has(doc.id))]
-            .sort((a, b) => rajanPhotoTime(b) - rajanPhotoTime(a) || 0), snapshot.metadata);
+        add(snapshot.docs, shown, snapshot.metadata);
     }, failed);
     return () => { stopped = true; stop(); };
 }
