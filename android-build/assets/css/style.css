@@ -65,6 +65,10 @@ button.primary { background: var(--blue) !important; color: white; }
 .login p { margin-bottom: 16px; text-align: center; color: var(--muted); }
 .login button { min-height: 46px; }
 .login .quiet { background: none; }
+.otp h1 { font-size: 28px; }
+.otp p { overflow-wrap: anywhere; }
+.otp input { text-align: center; font-size: 28px; font-weight: 600; letter-spacing: .3em; text-indent: .3em; }
+.otp .otp-status { min-height: 21px; margin: 0; color: var(--ink); }
 
 /* Page frame */
 body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav) + env(safe-area-inset-bottom)); }

@@ -72,13 +72,7 @@ async function signup() {
 
     accountSaved = true;
 
-    await newUser.sendEmailVerification();
-    await auth.signOut();
-
-    localStorage.removeItem("rajan_user");
-    localStorage.removeItem("rajan_username");
-
-    alert("Account ban gaya! Email par verification link bheja gaya hai. Email verify karke Login karein.");
+    await startRajanOtp(newUser, "Account ban gaya! ");
 
   } catch (error) {
     if (newUser && !accountSaved) {
@@ -117,49 +111,189 @@ async function login() {
     const user = result.user;
 
     if (!user.emailVerified) {
-      try {
-        await user.sendEmailVerification();
-      } catch (mailError) {
-        console.error("Verification email error:", mailError);
-      }
-
-      await auth.signOut();
-      alert("Email abhi verify nahi hua hai. Inbox mein verification link check karein. Link nahi mila to Signup ke baad dobara try karein.");
+      await startRajanOtp(user, "Email abhi verify nahi hua hai. ");
       return;
     }
 
-    const userRef = db.collection("users").doc(user.uid);
-    const userDoc = await userRef.get();
-
-    if (!userDoc.exists) {
-      await userRef.set({
-        uid: user.uid,
-        email: user.email,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-    }
-
-    const data = userDoc.exists ? userDoc.data() : {};
-
-    localStorage.setItem(
-      "rajan_user",
-      data.displayName || data.username || user.email || "User"
-    );
-
-    if (data.username) {
-      localStorage.setItem("rajan_username", data.username);
-    } else {
-      localStorage.removeItem("rajan_username");
-    }
-
-    showHome();
-    openSharedReel();
+    await openRajanAccount(user);
 
   } catch (error) {
     alert("Login Error: " + rajanAuthError(error));
   } finally {
     rajanAuthActionInProgress = false;
   }
+}
+
+async function openRajanAccount(user) {
+  const userRef = db.collection("users").doc(user.uid);
+  const userDoc = await userRef.get();
+
+  if (!userDoc.exists) {
+    await userRef.set({
+      uid: user.uid,
+      email: user.email,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  }
+
+  const data = userDoc.exists ? userDoc.data() : {};
+
+  localStorage.setItem(
+    "rajan_user",
+    data.displayName || data.username || user.email || "User"
+  );
+
+  if (data.username) {
+    localStorage.setItem("rajan_username", data.username);
+  } else {
+    localStorage.removeItem("rajan_username");
+  }
+
+  showHome();
+  openSharedReel();
+}
+
+// ================= EMAIL CODE =================
+// The Edge Function in supabase/functions/email-otp emails a 6 digit code and marks the address
+// as verified. If it is unavailable, Firebase's own verification link is used instead.
+
+async function rajanOtpRequest(user, payload) {
+  let result;
+  try {
+    const response = await fetch(RAJAN_STORAGE_ORIGIN + "/functions/v1/email-otp", {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
+      headers: { Authorization: "Bearer " + await user.getIdToken(), "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    result = await response.json();
+  } catch (error) {
+    console.warn("Email code service:", error);
+  }
+  // Anything other than the function's own answer means that it is not set up or not reachable.
+  const known = ["wait", "limit", "wrong", "expired", "locked", "busy"];
+  if (result?.verified || Number.isFinite(result?.wait) || known.includes(result?.error)) return result;
+  return { error: "unavailable" };
+}
+
+async function startRajanOtp(user, intro) {
+  const result = await rajanOtpRequest(user, { action: "start" });
+  if (result.verified) return finishRajanOtp(user);
+  if (result.error === "unavailable") return sendRajanVerificationLink(user, intro);
+  showRajanOtp(user, result);
+}
+
+async function sendRajanVerificationLink(user, intro) {
+  let sent = true;
+  try {
+    await user.sendEmailVerification();
+  } catch (error) {
+    sent = false;
+    console.warn("Verification email:", error);
+  }
+  await auth.signOut();
+  localStorage.removeItem("rajan_user");
+  localStorage.removeItem("rajan_username");
+  alert(intro + (sent
+    ? "Email par verification link bheja gaya hai. Email verify karke Login karein."
+    : "Verification email abhi nahi gaya. Thodi der baad Login karein."));
+}
+
+async function finishRajanOtp(user) {
+  await user.reload();
+  // Firestore reads the verified email from the login token, so an old token would still be refused.
+  await user.getIdToken(true);
+  await openRajanAccount(user);
+}
+
+function rajanOtpMessage(result) {
+  return {
+    wait: "Naya code thodi der baad bhej sakte hain.",
+    limit: "Aaj ke liye code ki limit poori ho gayi. Kal dobara try karein.",
+    wrong: "Code galat hai." + (result.left ? " " + result.left + " mauke bache hain." : ""),
+    expired: "Code purana ho gaya. Naya code bhejein.",
+    locked: "Bahut baar galat code dala gaya. Naya code bhejein.",
+    busy: "Ek request chal rahi hai. Dobara try karein.",
+    unavailable: "Internet check karke dobara try karein."
+  }[result.error];
+}
+
+function showRajanOtp(user, first) {
+  document.body.className = "";
+  const box = element("form", null, "login otp");
+  const input = element("input");
+  input.id = "otpCode";
+  input.inputMode = "numeric";
+  input.autocomplete = "one-time-code";
+  input.maxLength = 6;
+  input.placeholder = "000000";
+  input.setAttribute("aria-label", "6 digit code");
+  const status = element("p", null, "otp-status");
+  status.setAttribute("role", "status");
+  const text = element("p");
+  text.append("6 digit ka code ", element("strong", user.email), " par bheja gaya hai. Na mile to Spam folder bhi dekhein.");
+
+  const submit = element("button", "Verify", "primary");
+  const resend = element("button", "Naya code bhejein");
+  resend.type = "button";
+  let timer;
+  const countdown = seconds => {
+    clearInterval(timer);
+    const until = Date.now() + seconds * 1000;
+    const tick = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left <= 0 || !box.isConnected) clearInterval(timer);
+      resend.disabled = left > 0;
+      resend.textContent = "Naya code bhejein" + (left > 0 ? " (" + left + "s)" : "");
+    };
+    timer = setInterval(tick, 1000);
+    tick();
+  };
+
+  let checking = false;
+  const check = async () => {
+    const code = input.value;
+    if (checking) return;
+    if (code.length !== 6) { status.textContent = "Email mein aaya 6 digit ka code likhein."; return; }
+    checking = submit.disabled = true;
+    status.textContent = "Code check ho raha hai...";
+    try {
+      const result = await rajanOtpRequest(user, { action: "verify", code });
+      if (result.verified) {
+        clearInterval(timer);
+        await finishRajanOtp(user);
+        return;
+      }
+      status.textContent = rajanOtpMessage(result);
+      if (result.error !== "busy" && result.error !== "unavailable") input.value = "";
+    } catch (error) {
+      status.textContent = rajanAuthError(error);
+    } finally {
+      checking = submit.disabled = false;
+    }
+  };
+  box.onsubmit = event => { event.preventDefault(); return check(); };
+  input.oninput = () => {
+    // Hindi keyboards can type Devanagari digits.
+    input.value = input.value.replace(/[\u0966-\u096f]/g, digit => digit.charCodeAt(0) - 0x966).replace(/\D/g, "").slice(0, 6);
+    if (input.value.length === 6) return check();
+  };
+  resend.onclick = async () => {
+    resend.disabled = true;
+    status.textContent = "Code bheja ja raha hai...";
+    const result = await rajanOtpRequest(user, { action: "resend" });
+    if (result.verified) return finishRajanOtp(user);
+    status.textContent = result.error ? rajanOtpMessage(result) : "Naya code bhej diya gaya hai.";
+    countdown(result.wait || 0);
+  };
+  const leave = element("button", "Doosre account se login karein", "quiet");
+  leave.type = "button";
+  leave.onclick = async () => { await auth.signOut(); location.reload(); };
+
+  box.append(element("h1", "Email verify karein"), text, input, status, submit, resend, leave);
+  document.body.replaceChildren(box);
+  countdown(first.wait || 0);
+  if (first.error) status.textContent = rajanOtpMessage(first);
+  input.focus();
 }
 
 async function forgotPassword() {
@@ -1700,15 +1834,22 @@ async function initializeRajanAuth() {
       }
 
       if (!user.emailVerified) {
+        // The address may have been verified since this login was saved.
         try {
-          await user.sendEmailVerification();
+          await user.reload();
+          await user.getIdToken(true);
         } catch (error) {
-          console.error("Verification resend failed:", error);
+          console.warn("Account refresh:", error);
         }
-
-        await auth.signOut();
-        alert("Aapka Email verify nahi hai. Email mein verification link check karein.");
-        return;
+        if (rajanAuthActionInProgress || auth.currentUser?.uid !== user.uid) return;
+        if (!auth.currentUser.emailVerified) {
+          try {
+            await startRajanOtp(auth.currentUser, "Aapka Email verify nahi hai. ");
+          } catch (error) {
+            alert("Login Error: " + rajanAuthError(error));
+          }
+          return;
+        }
       }
 
       try {

@@ -4,9 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "npm run test:upload && npm run test:rules && npm run test:community",
+    "test": "npm run test:upload && npm run test:rules && npm run test:otp && npm run test:community",
     "test:upload": "node --test rajan-upload.test.cjs",
     "test:rules": "firebase emulators:exec --project demo-rajan-social --only firestore \"node --test firestore-rules.test.cjs\"",
+    "test:otp": "firebase emulators:exec --project demo-rajan-social --only auth,firestore \"node --test email-otp.test.cjs\"",
     "test:community": "firebase emulators:exec --project demo-rajan-social --only auth,firestore \"node community.test.cjs\""
   },
   "keywords": [],

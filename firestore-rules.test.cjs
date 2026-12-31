@@ -292,6 +292,10 @@ test('notes: own handle, 60 characters, readable by members for 24 hours',async(
  await assertFails(deleteDoc(ref(bob)));
  await assertSucceeds(deleteDoc(ref(alice)));
 });
+test('email code records are closed to every app',async()=>{
+ const ref=db=>doc(db,'emailOtps','x');
+ for(const db of [alice,anon]){await assertFails(getDoc(ref(db)));await assertFails(setDoc(ref(db),{attempts:0}));await assertFails(deleteDoc(ref(db)));}
+});
 const newPost=(db,id)=>doc(db,'posts',id);
 test('photo posts: the app payload is accepted up to its limits',async()=>{
  await assertSucceeds(setDoc(newPost(alice,'normal'),photoPost('alice')));

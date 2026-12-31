@@ -9,6 +9,7 @@ const { JSDOM } = require('jsdom');
 const f = require('firebase/compat/app');
 require('firebase/compat/auth');
 require('firebase/compat/firestore');
+const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
   js = read('js/app.js') + read('js/settings.js') + read('js/install.js');
@@ -29,7 +30,9 @@ const wait = async (pred, timeout = 5000) => {
 };
 const clients = [];
 const photo = 'data:image/jpeg;base64,/9j/2Q==';
-const setup = async (handle) => {
+const otpService = emailOtpService({ projectId, authHost, dbHost });
+// Without the code service, signup falls back to Firebase's verification link.
+const setup = async (handle, withCode) => {
   const app = f.initializeApp(
     { apiKey: 'demo-key', authDomain: projectId + '.firebaseapp.com', projectId },
     handle,
@@ -58,6 +61,10 @@ const setup = async (handle) => {
     errors = [];
   const fakeFetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
+    if (url.endsWith('/functions/v1/email-otp')) {
+      if (!withCode) throw Error('service not set up');
+      return otpService.call(opts.headers.Authorization.replace('Bearer ', ''), body);
+    }
     if (body.action === 'get-view-url') {
       const r = (await db.collection('reels').doc(body.reelId).get()).data();
       return {
@@ -143,15 +150,27 @@ const setup = async (handle) => {
   el('#username').value = email;
   el('#password').value = pw;
   await api.signup();
-  if (!alerts.at(-1)?.includes('Account ban gaya'))
-    throw Error('signup failed ' + JSON.stringify(errors) + ' ' + alerts.at(-1));
-  const codes = await (
-    await fetch('http://' + authHost + '/emulator/v1/projects/' + projectId + '/oobCodes')
-  ).json();
-  const item = codes.oobCodes.find((o) => o.email === email && o.requestType === 'VERIFY_EMAIL');
-  if (!item) throw Error('emulated verification not found');
-  await auth.applyActionCode(item.oobCode);
-  await api.login();
+  if (withCode) {
+    const { code } = otpService.mails.at(-1);
+    const type = (value) => {
+      el('#otpCode').value = value;
+      return el('#otpCode').oninput();
+    };
+    check(el('.otp').textContent.includes(email) && !!auth.currentUser, 'signup opens the email code screen');
+    await type(code === '111111' ? '222222' : '111111');
+    check(el('.otp-status').textContent.includes('4 mauke') && !el('#feed'), 'a wrong code keeps the member out');
+    await type([...code].map((digit) => String.fromCharCode(0x966 + Number(digit))).join(''));
+  } else {
+    if (!alerts.at(-1)?.includes('Account ban gaya'))
+      throw Error('signup failed ' + JSON.stringify(errors) + ' ' + alerts.at(-1));
+    const codes = await (
+      await fetch('http://' + authHost + '/emulator/v1/projects/' + projectId + '/oobCodes')
+    ).json();
+    const item = codes.oobCodes.find((o) => o.email === email && o.requestType === 'VERIFY_EMAIL');
+    if (!item) throw Error('emulated verification not found');
+    await auth.applyActionCode(item.oobCode);
+    await api.login();
+  }
   await wait(() => el('#feed'));
   c.uid = auth.currentUser.uid;
   check(
@@ -525,7 +544,7 @@ async function run() {
     value: '',
   });
   check(a.alerts.at(-1).includes('Profile Photo Firebase mein save'), 'profile photo saved');
-  const c = await setup('carol');
+  const c = await setup('carol', true);
   c.api.showSearch();
   c.el('#searchInput').value = 'alpha';
   await c.api.searchUsers();
