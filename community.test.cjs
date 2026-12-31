@@ -1,6 +1,5 @@
-// Offline app regression tests. Requires Node 20+, jsdom 26, firebase 10.14.1,
-// firebase-tools 14 and Java. Run from the repository root with:
-// firebase emulators:exec --project demo-rajan-social --only auth,firestore "node community.test.cjs"
+// Offline app regression tests. Needs Java for the Firebase emulators.
+// Run every test from the repository root with: npm ci && npm test
 // The Firebase emulators handle auth, queries and writes. Network media, dialog,
 // fullscreen, viewport and playback behavior are simulated, not browser tested.
 const assert = require('node:assert/strict');

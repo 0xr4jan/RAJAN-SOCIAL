@@ -28,3 +28,6 @@ android-build/*.jks
 *.backup
 *.bak
 *.before-*
+
+# Firebase emulator logs
+firestore-debug.log
