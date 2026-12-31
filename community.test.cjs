@@ -123,6 +123,7 @@ const setup = async (handle, withCode) => {
     }
   }
   w.scrollTo = () => {};
+  w.HTMLElement.prototype.scrollIntoView = () => {};
   w.IntersectionObserver = IO;
   w.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -645,7 +646,7 @@ async function run() {
   check(!!b.find('Follow'), 'unfollow');
   await post.delete();
   a.api.showHome();
-  await wait(() => !a.el('#feed article'));
+  await wait(() => !a.el('#feed article:not(.feed-short)'));
   check(true, 'owner photo removal updates feed');
   // Lets the test share more than a member may in one day.
   const resetLimit = (uid) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/limits/' + uid, {
@@ -722,6 +723,29 @@ async function run() {
   await wait(() => views(b, '#reelsList') === '1');
   check(beforePlay === '0', 'a reel counts a view only when it plays');
 
+  // Shorts stand between the photos on Home. A video is asked for only while it is on screen.
+  b.api.showHome();
+  await allPhotos(b);
+  await wait(() => b.el('#feed .feed-short'));
+  const feedShort = b.el('#feed .feed-short'), feedVideo = feedShort.querySelector('video');
+  const onScreen = (ratio) => b.watchers.filter((w) => w.target && w.options?.threshold?.length)
+    .forEach((w) => w.fn([{ target: feedVideo, isIntersecting: ratio > 0, intersectionRatio: ratio }]));
+  check(!b.el('#feed video[src]') && feedVideo.muted && feedVideo.preload === 'none', 'Shorts on Home load nothing until they are on screen');
+  onScreen(1);
+  onScreen(0);
+  await new Promise((r) => setTimeout(r, 400));
+  check(!feedVideo.getAttribute('src'), 'a Short that is scrolled past is not downloaded');
+  onScreen(1);
+  await wait(() => feedVideo.getAttribute('src'));
+  check(b.media.some(([what, video]) => what === 'play' && video === feedVideo), 'a Short on Home plays when it is on screen');
+  feedShort.querySelector('.short-open').onclick();
+  await wait(() => b.d.querySelectorAll('#reelsList .reel-card').length > 1);
+  const order = [...b.d.querySelectorAll('#reelsList .reel-card')].map((node) => node.dataset.id);
+  check(order[0] === feedShort.dataset.id && new Set(order).size === order.length, 'a tap on it opens the Shorts player with that Short first');
+  b.api.rajanBack();
+  await wait(() => b.el('#feed .feed-short'));
+  check([...b.d.querySelectorAll('#feed .feed-short')].some((node) => node.dataset.id === order[0]), 'Back returns to the same place on Home');
+
   // Two uploads newer than the feed's 30 posts push the reposted photo out of the plain feed.
   b.api.showHome();
   await wait(() => b.el('#feed article'));
@@ -736,7 +760,7 @@ async function run() {
   check(
     labels(a).join() === 'bravo reposted' &&
       a.el('.repost-label').closest('article').dataset.id === repostedId &&
-      a.d.querySelectorAll('#feed article').length === 14,
+      a.d.querySelectorAll('#feed article:not(.feed-short)').length === 14,
     'a repost labels the existing card without a duplicate',
   );
   await resetLimit(a.uid);
@@ -754,8 +778,8 @@ async function run() {
   // The refused photo leaves the feed when the server's answer arrives.
   await wait(() => labels(a).length && !a.el('[data-id=newer31]'));
   check(
-    a.d.querySelectorAll('#feed article').length === 44 &&
-      new Set([...a.d.querySelectorAll('#feed article')].map((card) => card.dataset.id)).size === 44 &&
+    a.d.querySelectorAll('#feed article:not(.feed-short)').length === 44 &&
+      new Set([...a.d.querySelectorAll('#feed article:not(.feed-short)')].map((card) => card.dataset.id)).size === 44 &&
       a.el('.repost-label').closest('article').dataset.id === repostedId,
     'scrolling reaches every photo once, with the older reposted one labelled',
   );
@@ -895,7 +919,7 @@ async function run() {
   await b.api.showSettings();
   await row('Message requests').onclick();
   check(b.el('#chatListTitle').textContent === 'Requests', 'message requests row opens the requests');
-  const visible = () => b.d.querySelectorAll('#feed article:not([hidden])').length;
+  const visible = () => b.d.querySelectorAll('#feed article:not(.feed-short):not([hidden])').length;
   b.api.showHome();
   await allPhotos(b);
   check(visible() === 42, 'hidden words hide matching photos');

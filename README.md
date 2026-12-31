@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V52**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V53**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -13,7 +13,7 @@ RAJAN SOCIAL is a mobile-first social networking web application built with HTML
 | Accounts | Sign up, log in, password reset, email verification, unique usernames and user search |
 | Profiles | Profile photos, bio, links, followers and following, saved content and settings |
 | Photo posts | Photo upload, captions, real-time feed, likes, comments, reposts, views and owner deletion |
-| Shorts (stored as reels) | Gallery MP4/WebM upload (maximum 50 MiB), videos sent from the Share list of an Android phone to the installed app, direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing and Friends feed |
+| Shorts (stored as reels) | Gallery MP4/WebM upload (maximum 50 MiB), videos sent from the Share list of an Android phone to the installed app, direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing, Friends feed, and Shorts between the photos on Home |
 | Messaging | Private two-member chats, message requests, live read receipts and older-message pagination |
 | Stories | 24-hour stories, editor, caption, stickers, drawing, audio, Close Friends, multiple stories, video stories and highlights |
 | Safety | Report posts, Shorts, stories, comments, chat messages and accounts; block members; moderators' report list; [privacy policy](public/privacy.html) |
@@ -163,6 +163,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V46 | A moment without a connection no longer empties the profile and settings, and a chat, profile or story that loads late no longer opens over another screen; the block list is loaded again after a start without a connection; a refused message leaves the chat and one written without a connection survives a restart; Seen only while the app is in front; notifications know every follower; a request to log out another device is not undone; two quick changes in settings both count; saving the profile writes only what was changed; deleted photos and Shorts stay gone; more than ten new photos leave no gap; stories: removal, highlight covers, archive with older and Close Friends stories, music, replies and phones with a slow clock; layout on small phones, with larger text and sideways; privacy page without a connection; Android: links, file picker and dark mode; rules: a profile is deleted only together with its username |
 | V51 | Without a connection the app no longer reads the profile and saves the first screen again and again, which used the battery |
 | V52 | Photos, Shorts, chats and profiles already seen on the phone open at once, also without a connection; the login no longer waits for the server |
+| V53 | Shorts stand between the photos on Home, the first after two photos and then one after every three; one plays at a time, without sound, and is downloaded only once a member stops at it; a tap opens it in the Shorts player and Back returns to the same place; a video link is used again until it expires |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
