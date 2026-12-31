@@ -250,13 +250,7 @@ function showHome() {
     <h3>Latest Posts</h3>
     <div id="feed"><p>Loading posts...</p></div>
 
-    <div class="bottom-nav">
-      <span>HOME</span>
-      <span onclick="showReels()">REELS</span>
-      <span onclick="document.getElementById('media').click()">UPLOAD</span>
-      <span onclick="showSearch()">SEARCH</span>
-      <span onclick="showProfile()">PROFILE</span>
-    </div>
+    ${rajanNav('Home')}
     `;
 
     loadRajanPosts();
@@ -1111,13 +1105,7 @@ function showReels() {
       <button onclick="openCinema()">Full screen</button>
       <div id="reelsList" class="reels-container"></div>
 
-      <div class="bottom-nav">
-        <span onclick="showHome()">HOME</span>
-        <span>REELS</span>
-        <span onclick="showHome()">UPLOAD</span>
-        <span onclick="showSearch()">SEARCH</span>
-        <span onclick="showProfile()">PROFILE</span>
-      </div>
+      ${rajanNav('Reels')}
     `;
 
     restoreRajanReelDraft();
@@ -1220,13 +1208,7 @@ async function showProfile() {
         <div id="profileGrid" class="profile-grid" aria-live="polite"></div>
       </div>
 
-      <div class="bottom-nav">
-        <span onclick="showHome()">⌂</span>
-        <span onclick="showReels()">▷</span>
-        <span onclick="showMessages()">➤</span>
-        <span onclick="showSearch()">⌕</span>
-        <span onclick="showProfile()">👤</span>
-      </div>
+      ${rajanNav('Profile')}
     `;
 
     loadRajanFollowCounts();
@@ -1564,13 +1546,7 @@ function showSearch() {
       <input id="searchInput" placeholder="Username search karein">
       <button onclick="searchUsers()">SEARCH</button>
       <div id="searchResults"></div>
-      <div class="bottom-nav">
-        <span onclick="showHome()">HOME</span>
-        <span onclick="showReels()">REELS</span>
-        <span onclick="showHome()">UPLOAD</span>
-        <span onclick="showSearch()">SEARCH</span>
-        <span onclick="showProfile()">PROFILE</span>
-      </div>
+      ${rajanNav('Search')}
     `;
 }
 
@@ -1706,13 +1682,7 @@ function showMessages() {
         <span onclick="showHome()">HOME</span>
       </div>
       <div id="chatList">Chats load ho rahe hain...</div>
-      <div class="bottom-nav">
-        <span onclick="showHome()">HOME</span>
-        <span onclick="showReels()">REELS</span>
-        <span onclick="showHome()">UPLOAD</span>
-        <span onclick="showSearch()">SEARCH</span>
-        <span onclick="showProfile()">PROFILE</span>
-      </div>
+      ${rajanNav('Messages')}
     `;
 
     const list = document.getElementById("chatList");
@@ -2155,4 +2125,35 @@ function openCinema(){
     exit.className='rs-exit';list.append(exit);list.classList.add('rs-cinema');
     list.requestFullscreen?.().catch(()=>{});
     list.onfullscreenchange=()=>{if(!document.fullscreenElement){list.classList.remove('rs-cinema');exit.remove()}};
+}
+
+function rajanNav(active) {
+    const items = [
+        ['Home', 'showHome()', 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z'],
+        ['Reels', 'showReels()', 'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 8h18M8 3l3 5m3-5 3 5m-7 3v7l6-3.5Z'],
+        ['Create', 'rajanCreate()', 'M5 12h14M12 5v14'],
+        ['Search', 'showSearch()', 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5'],
+        ['Profile', 'showProfile()', 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0Z']
+    ];
+    if (active === 'Profile' || active === 'Messages') {
+        items[2] = ['Messages', 'showMessages()', 'M3 4h18v13H9l-6 4ZM7 9h10M7 13h6'];
+    }
+    return '<nav class="bottom-nav" aria-label="Main">' + items.map(([name,action,path]) =>
+        '<button type="button" ' + (name === active ? 'aria-current="page"' : 'onclick="' + action + '"') + '>' +
+        '<svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="' + path + '"/></svg>' + name + '</button>'
+    ).join('') + '</nav>';
+}
+
+function rajanCreate() {
+    const composer = document.querySelector('details.composer');
+    if (composer) {
+        composer.open = true;
+        composer.scrollIntoView({block: 'start'});
+        composer.querySelector('summary').focus({preventScroll:true});
+        return;
+    }
+    if (!document.getElementById('media')) showHome();
+    const input = document.getElementById('media');
+    input?.scrollIntoView({block:'center'});
+    input?.click();
 }
