@@ -951,19 +951,42 @@ function loadRajanReels() {
                 if (privateVideo) {
                     const play = document.createElement("button");
                     play.textContent = "LOAD VIDEO";
+                    const status = document.createElement("p");
+                    status.className = "reel-details";
+                    status.setAttribute("role", "status");
+                    status.hidden = true;
+                    const message = text => {
+                        status.textContent = text;
+                        status.hidden = !text;
+                    };
+                    video.addEventListener("waiting", () => message("Buffering..."));
+                    video.addEventListener("playing", () => message(""));
+                    video.addEventListener("canplay", () => message(video.paused ? "Tap ▶ to play" : ""));
+                    video.addEventListener("error", () => {
+                        if (!video.error) return;
+                        message("Video nahi chala. RETRY VIDEO dabayein.");
+                        play.textContent = "RETRY VIDEO";
+                    });
+                    card.appendChild(status);
                     play.onclick = async (event) => {
                         play.disabled = true;
                         play.textContent = "Loading...";
+                        message("Loading video...");
                         try {
                             const user = auth.currentUser;
                             const src = await rajanReelViewUrl(user, doc.id, d.storagePath);
                             if (!card.isConnected || auth.currentUser?.uid !== user.uid) return;
                             video.src = src;
                             play.textContent = "REFRESH VIDEO";
-                            if (event.isTrusted || cinemaActive === video) await video.play().catch(() => {});
+                            if (!document.hidden && (cinemaActive === video ||
+                                (event.isTrusted && !cinemaActive))) {
+                                video.play().catch(() => {
+                                    if (!video.error && video.src === src && video.paused) message("Tap ▶ to play");
+                                });
+                            } else message("Tap ▶ to play");
                         } catch (error) {
                             play.textContent = "RETRY VIDEO";
-                            if (event.isTrusted) alert(error.message);
+                            message("Video load nahi hua. RETRY VIDEO dabayein.");
                         } finally {
                             play.disabled = false;
                         }
