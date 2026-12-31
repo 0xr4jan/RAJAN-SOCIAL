@@ -198,8 +198,7 @@ async function yourActivityPanel() {
     let removers = new Map();
     const picked = new Set();
     const mine = kind => async () => {
-        const snap = await db.collection(kind).where('userId', '==', uid).limit(48).get();
-        const docs = rajanNewestFirst(snap.docs);
+        const docs = await rajanItemDocs(kind, (await rajanOwnItems(kind, uid)).slice(0, 48));
         if (kind === 'reposts') return rajanRepostTiles(docs);
         const found = new Map();
         const tiles = docs.map(doc => {

@@ -617,20 +617,22 @@ async function run() {
     });
   await a.api.showProfile();
   check(
-    a.el('#profilePostCount').textContent === '12+' &&
+    a.el('#profilePostCount').textContent === '14' &&
       a.d.querySelectorAll('#profileGrid img').length === 12 &&
       !!a.find('Show more'),
-    'bounded first page shows a lower bound on total',
+    'the first page already shows the exact total',
   );
-  const numbers = [...a.d.querySelectorAll('#profileGrid img')].map((img) => Number(/^Photo (\d+)$/.exec(img.alt)?.[1] || 0));
-  check(numbers.filter(Boolean).length > 8 && numbers.join() === [...numbers].sort((x, y) => y - x).join(), 'the loaded photos are shown newest first');
+  const numbers = (c, grid) => [...c.d.querySelectorAll(grid + ' img')].map((img) => /^Photo (\d+)$/.exec(img.alt)?.[1]).join();
+  const newest = (last) => Array.from({ length: 15 - last }, (_, i) => 14 - i).join();
+  check(numbers(a, '#profileGrid') === newest(3), 'the first page holds the newest photos ' + numbers(a, '#profileGrid'));
   await a.find('Show more').onclick();
-  check(
-    a.el('#profilePostCount').textContent === '14' &&
-      new Set([...a.d.querySelectorAll('#profileGrid img')].map((img) => img.alt)).size === 14 &&
-      !a.find('Show more'),
-    'last page updates total and has no duplicates',
-  );
+  check(numbers(a, '#profileGrid') === newest(1) && !a.find('Show more'), 'the last page goes on in order');
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await b.api.publicCard(a.uid);
+  check(numbers(b, 'dialog[open] .rs-grid') === newest(3), 'others see the newest photos first');
+  await b.find('Show more', b.el('dialog[open]')).onclick();
+  check(numbers(b, 'dialog[open] .rs-grid') === newest(1) && b.find('Show more', b.el('dialog[open]')).hidden, 'and can go on to the oldest');
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(a.el('#profilePostCount').textContent === '14', 'reels never overwrite photo count');
   // Views, reposts, shared profile photos, notes and message requests.
@@ -1092,6 +1094,32 @@ async function run() {
   check(!b.el('#chatList').textContent.includes('Last words'), 'the chat list names a deleted account without its words');
   await b.api.showChat(chatId, 'Deleted account');
   check(b.el('.request-bar').textContent === 'This account was deleted.' && b.el('#chatMenu').hidden, 'nobody can write to a deleted account');
+
+  // More than one page of chats and of followed accounts, written past the rules.
+  const root = 'projects/' + projectId + '/databases/(default)/documents';
+  const value = (v) => v instanceof Date ? { timestampValue: v.toISOString() } : Array.isArray(v) ? { arrayValue: { values: v.map(value) } }
+    : typeof v === 'object' ? { mapValue: { fields: values(v) } } : { stringValue: v };
+  const values = (data) => Object.fromEntries(Object.entries(data).map(([key, v]) => [key, value(v)]));
+  const many = [];
+  const put = (path, data) => many.push({ update: { name: root + '/' + path, fields: values(data) } });
+  const ago = (minutes) => new Date(Date.now() - 86400000 - minutes * 60000);
+  for (let i = 1; i <= 55; i++) {
+    const other = 'z' + ((i * 37) % 97) + 'n' + i, members = [b.uid, other].sort();
+    put('chats/' + members.join('_'), { members, usernames: { [b.uid]: 'bravo', [other]: 'chat' + i }, lastMessage: 'Number ' + i, lastSenderId: b.uid, lastMessageAt: ago(i), updatedAt: ago(i) });
+  }
+  for (let i = 100; i <= 205; i++) put('follows/' + b.uid + '_z' + i, { followerId: b.uid, followingId: 'z' + i, createdAt: ago(i) });
+  put('reels/lastfriend', { userId: 'z205', displayName: 'z', username: 'z205', videoUrl: 'https://example.test/z.mp4', caption: 'From the last friend', createdAt: ago(0) });
+  const written = await fetch('http://' + dbHost + '/v1/' + root + ':commit', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ writes: many }) });
+  check(written.ok, 'written past the rules');
+  b.api.showMessages();
+  const listed = () => [...b.d.querySelectorAll('.chat-row')].map((row) => /Number (\d+)/.exec(row.textContent)?.[1]).filter(Boolean);
+  await wait(() => listed().length === 55);
+  check(listed().join() === Array.from({ length: 55 }, (_, i) => i + 1).join(), 'every chat is listed, the newest first');
+  b.api.showReels();
+  b.api.switchRajanReels('friends');
+  await wait(() => b.el('#reelsList article'));
+  check(b.el('#reelsList').textContent.includes('From the last friend'), 'the Friends tab knows everyone the member follows');
+  b.api.switchRajanReels('all');
 
   const devices = async () => (await b.db.collection('users').doc(b.uid).get()).data().devices;
   const here = b.w.localStorage.getItem('rajan_device');

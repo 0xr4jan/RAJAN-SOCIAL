@@ -598,12 +598,6 @@ function watchRajanList(query, draw, failed) {
     }, failed);
 }
 
-// A member's own items arrive in the order of their random ids, because sorting them on the server
-// needs an index. This puts the ones that were loaded in order.
-function rajanNewestFirst(docs) {
-    return [...docs].sort((a, b) => rajanPhotoTime(b) - rajanPhotoTime(a) || 0);
-}
-
 function rajanCountLabel(size) {
     return size > 100 ? '100+' : String(size);
 }
@@ -1574,9 +1568,19 @@ function rajanReelCard(doc) {
 
 let rajanReelsTab = "all";
 
+function rajanFollowed(count) {
+    return db.collection("follows").where("followerId", "==", rajanSocialUser().uid).limit(count);
+}
+
 async function rajanFollowedIds() {
-    const mine = await db.collection("follows").where("followerId", "==", rajanSocialUser().uid).limit(101).get();
-    return mine.docs.map(doc => doc.data().followingId);
+    // The rules allow at most 101 in one answer.
+    const size = 101, ids = [];
+    for (let query = rajanFollowed(size); ;) {
+        const page = await query.get();
+        ids.push(...page.docs.map(doc => doc.data().followingId));
+        if (page.size < size) return ids;
+        query = query.startAfter(page.docs.at(-1));
+    }
 }
 
 function switchRajanReels(tab) {
@@ -1591,7 +1595,7 @@ function switchRajanReels(tab) {
 async function paintRajanFriends() {
     const box = document.getElementById("reelFriends");
     try {
-        const ids = (await rajanFollowedIds()).slice(0, 3);
+        const ids = (await rajanFollowed(3).get()).docs.map(doc => doc.data().followingId);
         const names = await Promise.all(ids.map(handleFor));
         if (box.isConnected) box.replaceChildren(...ids.map((id, i) => rajanAvatar(names[i], id)));
     } catch { /* The tab works without the photos. */ }
@@ -2156,7 +2160,7 @@ async function openProfileMedia(kind, doc) {
     view.append(rajanReportButton(doc.ref.path, data.userId, data.username || data.displayName || "User"));
 }
 
-// The first page of the member's own photos, until one is added or deleted.
+// The list of the member's own photos and its first page, until one is added or deleted.
 let rajanOwnPhotos = null;
 let profileGridVersion = 0;
 async function renderRajanProfileGrid(kind) {
@@ -2175,34 +2179,39 @@ async function renderRajanProfileGrid(kind) {
     more.className = "profile-more";
     grid.replaceChildren(more);
     let cursor;
-    let total = 0;
+    let items;
+    let shown = 0;
 
     async function loadPage() {
         more.disabled = true;
         more.textContent = "Loading…";
         try {
-            if (tagged && !handle) handle = await handleFor(uid);
-            let query = tagged
-                ? db.collection("reels").orderBy("createdAt", "desc").limit(pageSize + 1)
-                : db.collection(kind).where("userId", "==", uid).limit(pageSize + 1);
-            if (cursor) query = query.startAfter(cursor);
-            const first = photos && !cursor;
-            const kept = first && rajanOwnPhotos?.uid === uid && Date.now() - rajanOwnPhotos.at < 300000 && rajanOwnPhotos;
-            const snap = kept ? kept.snap : await query.get();
-            if (!grid.isConnected || auth.currentUser?.uid !== uid) return;
-            if (first && !kept && !snap.metadata.fromCache) rajanOwnPhotos = {uid, snap, at: Date.now()};
-            const page = snap.docs.slice(0, pageSize);
-            total += page.length;
-            const hasMore = snap.size > pageSize;
-            if (photos && (version === profileGridVersion || count.textContent === "—")) {
-                count.textContent = String(total) + (hasMore ? "+" : "");
+            let page, hasMore;
+            if (tagged) {
+                if (!handle) handle = await handleFor(uid);
+                let query = db.collection("reels").orderBy("createdAt", "desc").limit(pageSize + 1);
+                if (cursor) query = query.startAfter(cursor);
+                // Without a connection a normal read answers with an empty page, which would look like the end.
+                const snap = await query.get({source: "server"});
+                page = snap.docs.slice(0, pageSize);
+                hasMore = snap.size > pageSize;
+            } else {
+                const kept = photos && !shown && rajanOwnPhotos?.uid === uid && Date.now() - rajanOwnPhotos.at < 300000 && rajanOwnPhotos;
+                const fresh = photos && !shown && !kept && (rajanOwnPhotos = {uid, at: 0});
+                items = kept ? kept.items : items || await rajanOwnItems(kind, uid);
+                page = kept ? kept.page : await rajanItemDocs(kind, items.slice(shown, shown + pageSize));
+                // Not kept if a photo was added or deleted while this was loading.
+                if (fresh && fresh === rajanOwnPhotos) Object.assign(fresh, {items, page, at: Date.now()});
+                hasMore = items.length > shown + pageSize;
             }
+            if (!grid.isConnected || auth.currentUser?.uid !== uid) return;
+            if (photos && (version === profileGridVersion || count.textContent === "—")) count.textContent = String(items.length);
             if (version !== profileGridVersion) return;
             if (reposts) {
-                const tiles = await rajanRepostTiles(rajanNewestFirst(page));
+                const tiles = await rajanRepostTiles(page);
                 if (version !== profileGridVersion) return;
                 more.before(...tiles);
-            } else for (const doc of rajanNewestFirst(page)) {
+            } else for (const doc of page) {
                 const data = doc.data();
                 if (tagged ? !handle || !rajanTagsMember(data.taggedPeople, handle) : data.userId !== uid) continue;
                 const tile = rajanMediaTile(photos ? "posts" : "reels", doc);
@@ -2210,6 +2219,7 @@ async function renderRajanProfileGrid(kind) {
                 grid.insertBefore(tile, more);
             }
             cursor = page.at(-1);
+            shown += pageSize;
             if (hasMore) more.textContent = tagged ? "Check older shorts" : "Show more";
             else more.remove();
             if (!grid.children.length) {
@@ -2604,9 +2614,9 @@ function showMessages() {
         filterRajanChats();
     }
 
+    // All of them: without an index of its own the server cannot tell which chats are the newest.
     rajanChatListUnsub = watchRajanList(db.collection("chats")
-        .where("members", "array-contains", current.uid)
-        .limit(50), snapshot => {
+        .where("members", "array-contains", current.uid), snapshot => {
             if (!document.getElementById("chatList")) return;
 
             latestChats = snapshot.docs;
@@ -2968,18 +2978,27 @@ async function publicCard(uid) {
     rajanHighlightItems(uid).then(sets=>{highlights.append(...sets);highlights.hidden=!sets.length}).catch(()=>{});
     d.append(element('h3','Photos'));
     const grid=element('div',null,'rs-grid');
-    d.append(grid);
-    const posts=await db.collection('posts').where('userId','==',uid).limit(12).get();
-    rajanNewestFirst(posts.docs).forEach(p=>{
-        const data=p.data();
-        if(!/^data:image\/jpeg;base64,/.test(data.mediaData)) return;
-        const img=element('img');
-        img.src=data.mediaData;
-        img.alt=data.caption||'Photo by @'+name;
-        const b=rajanSocialButton('',()=>{const view=panel('@'+name);view.append(img.cloneNode(),element('p',data.caption));addRajanActivity(view,'posts',p.id,data);view.append(rajanReportButton(p.ref.path,uid,'@'+name))});
-        b.append(img);grid.append(b);
-    });
-    if(!grid.children.length) grid.textContent='No photos yet.';
+    const more=rajanSocialButton('Show more',load);
+    more.hidden=true;
+    d.append(grid,more);
+    const items=await rajanOwnItems('posts',uid);
+    let shown=0;
+    async function load(){
+        const posts=await rajanItemDocs('posts',items.slice(shown,shown+12));
+        shown+=12;
+        more.hidden=shown>=items.length;
+        posts.forEach(p=>{
+            const data=p.data();
+            if(!/^data:image\/jpeg;base64,/.test(data.mediaData)) return;
+            const img=element('img');
+            img.src=data.mediaData;
+            img.alt=data.caption||'Photo by @'+name;
+            const b=rajanSocialButton('',()=>{const view=panel('@'+name);view.append(img.cloneNode(),element('p',data.caption));addRajanActivity(view,'posts',p.id,data);view.append(rajanReportButton(p.ref.path,uid,'@'+name))});
+            b.append(img);grid.append(b);
+        });
+    }
+    await load();
+    if(!items.length) grid.textContent='No photos yet.';
 }
 async function peopleList(uid,field) {
     const inbound=field==='followingId';
@@ -3686,8 +3705,8 @@ async function repostsPanel(uid, name) {
     view.append(grid);
     grid.append(element('p', 'Loading...', 'empty'));
     try {
-        const snap = await db.collection('reposts').where('userId', '==', uid).limit(48).get();
-        grid.replaceChildren(...await rajanRepostTiles(rajanNewestFirst(snap.docs)));
+        const newest = (await rajanOwnItems('reposts', uid)).slice(0, 48);
+        grid.replaceChildren(...await rajanRepostTiles(await rajanItemDocs('reposts', newest)));
         if (!grid.children.length) grid.append(element('p', 'No reposts yet.', 'empty'));
     } catch { grid.replaceChildren(element('p', 'Reposts could not be loaded.', 'empty')); }
 }
