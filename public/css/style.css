@@ -96,6 +96,14 @@ form.login p { overflow-wrap: anywhere; color: var(--muted); }
 .otp input { text-align: center; font-size: 28px; font-weight: 600; letter-spacing: .3em; text-indent: .3em; }
 form.login .otp-status { min-height: 21px; margin: 0; color: var(--ink); }
 
+/* Opening screen for members who are already logged in: the logo in the middle, the name below. */
+.splash { display: none; }
+html.opening:has(.splash) { background: var(--ground); }
+.opening .splash { position: fixed; inset: 0; display: grid; place-items: center; background: var(--ground); }
+.opening .splash .mark { width: 118px; height: 103px; }
+.splash .wordmark { position: absolute; bottom: calc(48px + env(safe-area-inset-bottom)); font: 800 32px/1 var(--display); color: var(--brand); }
+.opening .splash ~ .login { display: none; }
+
 /* Page frame: titles start at the left, tools sit at the right. */
 body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav) + 14px + env(safe-area-inset-bottom)); }
 .top-bar { display: flex; align-items: center; gap: 6px; min-height: 64px; padding: 8px 12px 8px var(--pad); padding-top: calc(8px + env(safe-area-inset-top)); }
