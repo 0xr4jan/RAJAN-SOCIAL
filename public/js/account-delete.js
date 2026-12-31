@@ -115,9 +115,9 @@ async function deleteRajanData(user, tell) {
 }
 
 function forgetRajanAccountHere(uid) {
-    clearRajanDrafts();
-    Object.keys(localStorage).filter(key => key.includes(uid) || key === 'rajan_user' || key === 'rajan_username')
-        .forEach(key => localStorage.removeItem(key));
+    clearRajanDrafts(uid);
+    Object.keys(localStorage).filter(key => key.includes(uid)).forEach(key => localStorage.removeItem(key));
+    leaveRajanAccount();
 }
 
 async function deleteRajanAccount(user, password, tell) {
