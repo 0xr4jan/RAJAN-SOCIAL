@@ -71,8 +71,9 @@ const setup = async (handle) => {
     throw Error('no external network in test');
   };
   class IO {
-    constructor(fn) {
+    constructor(fn, options) {
       this.fn = fn;
+      this.options = options;
       watchers.push(this);
     }
     observe(target) {
@@ -111,6 +112,7 @@ const setup = async (handle) => {
   w.HTMLCanvasElement.prototype.toDataURL = () => photo;
   const ctx = {
     Image: FakeImage,
+    FileReader: w.FileReader,
     URL: Object.assign(class extends URL {}, { createObjectURL: () => 'blob:test', revokeObjectURL() {} }),
     document: d,
     window: w,
@@ -130,7 +132,7 @@ const setup = async (handle) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -335,7 +337,7 @@ async function run() {
     'like and comment on reel',
   );
   await b.api.showProfile();
-  await b.api.switchRajanProfileTab('tagged', b.el('.profile-tabs button:nth-child(3)'));
+  await b.api.switchRajanProfileTab('tagged', b.el('.profile-tabs button:nth-child(4)'));
   check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tagged tab lists reels that tag the member');
   await b.el('#profileGrid .profile-grid-item').onclick();
   check(!!b.el('dialog[open] video'), 'tagged reel from another member opens');
@@ -343,7 +345,7 @@ async function run() {
   b.api.showReels();
   await wait(() => b.el('.load-reel'));
   await a.api.showProfile();
-  await a.api.switchRajanProfileTab('tagged', a.el('.profile-tabs button:nth-child(3)'));
+  await a.api.switchRajanProfileTab('tagged', a.el('.profile-tabs button:nth-child(4)'));
   check(a.el('#profileGrid').textContent === 'No tagged reels yet.', 'tagged tab is empty for an untagged member');
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(
@@ -439,6 +441,132 @@ async function run() {
   );
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(a.el('#profilePostCount').textContent === '14', 'reels never overwrite photo count');
+  // Views, reposts, shared profile photos, notes and message requests.
+  const seen = (c, selector) => {
+    const target = c.el(selector);
+    // The reel autoplay observer is the one with options.
+    c.watchers.filter((w) => !w.options).forEach((w) => w.fn([{ target, isIntersecting: true }]));
+  };
+  // The feed can redraw once more when the server answers, so look again until it settles.
+  const look = (c, root, ready) =>
+    wait(() => {
+      if (ready()) return true;
+      seen(c, root + ' .social-actions');
+      return false;
+    });
+  const views = (c, root) => c.el(root + ' .views:not([hidden])')?.textContent;
+  a.api.showHome();
+  await wait(() => a.el('#feed article'));
+  await look(a, '#feed', () => views(a, '#feed'));
+  check(views(a, '#feed') === '0', 'the owner does not add a view');
+  b.api.showHome();
+  await wait(() => b.el('#feed article'));
+  await look(b, '#feed', () => views(b, '#feed') === '1');
+  b.api.showHome();
+  await wait(() => b.el('#feed article'));
+  await look(b, '#feed', () => views(b, '#feed') && !b.find('Repost').hidden);
+  check(views(b, '#feed') === '1', 'a second look by the same member adds no view');
+  b.api.showReels();
+  await wait(() => b.el('#reelsList .reel-card'));
+  await look(b, '#reelsList', () => views(b, '#reelsList'));
+  const beforePlay = views(b, '#reelsList');
+  b.el('#reelsList video').dispatchEvent(new b.w.Event('playing'));
+  await wait(() => views(b, '#reelsList') === '1');
+  check(beforePlay === '0', 'a reel counts a view only when it plays');
+
+  // Two uploads newer than the feed's 30 posts push the reposted photo out of the plain feed.
+  b.api.showHome();
+  await wait(() => b.el('#feed article'));
+  await look(b, '#feed', () => !b.find('Repost').hidden);
+  const repostedId = b.el('#feed article').dataset.id;
+  await b.find('Repost').onclick();
+  check(b.find('Remove repost')?.textContent === '1', 'member reposts a photo');
+  const labels = (c) => [...c.d.querySelectorAll('.repost-label')].map((node) => node.textContent);
+  a.api.showHome();
+  await wait(() => labels(a).length);
+  check(
+    labels(a).join() === 'bravo reposted' &&
+      a.el('.repost-label').closest('article').dataset.id === repostedId &&
+      a.d.querySelectorAll('#feed article').length === 14,
+    'a repost labels the existing card without a duplicate',
+  );
+  const newer = a.db.batch();
+  for (let i = 1; i <= 30; i++)
+    newer.set(a.db.collection('posts').doc('newer' + i), {
+      userId: a.uid, displayName: 'alpha test', username: 'alpha', caption: 'Newer ' + i,
+      mediaData: photo, mediaType: 'image/jpeg', createdAt: stamp(),
+    });
+  await newer.commit();
+  a.api.showHome();
+  await wait(() => labels(a).length);
+  check(
+    a.d.querySelectorAll('#feed article').length === 31 &&
+      a.el('.repost-label').closest('article').dataset.id === repostedId,
+    'an older reposted photo returns to the feed',
+  );
+  await b.api.showProfile();
+  await b.api.switchRajanProfileTab('reposts', b.el('[aria-label="My reposts"]'));
+  check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 1, 'reposts tab lists the reposted photo');
+  b.api.showHome();
+  await wait(() => b.el('#feed article'));
+  await look(b, '#feed', () => !b.find('Repost').hidden);
+  await b.find('Repost').onclick();
+  await b.find('Remove repost').onclick();
+  check((await b.db.collection('reposts').limit(5).get()).size === 1, 'removing a repost deletes only that one');
+
+  await a.api.changeRajanProfilePhoto({
+    files: [new a.w.File(['photo'], 'me.png', { type: 'image/png' })],
+    value: '',
+  });
+  check(a.alerts.at(-1).includes('Profile Photo Firebase mein save'), 'profile photo saved');
+  const c = await setup('carol');
+  c.api.showSearch();
+  c.el('#searchInput').value = 'alpha';
+  await c.api.searchUsers();
+  await wait(() => c.el('#searchResults .avatar img'));
+  check(c.el('#searchResults .avatar img').src === photo, 'another member sees the profile photo');
+
+  a.api.showMessages();
+  await wait(() => a.el('#notesList .note'));
+  await a.el('#notesList .note').onclick();
+  a.el('dialog[open] input').value = 'Aaj ka <b>note</b>';
+  await a.find('Share', a.el('dialog[open]')).onclick();
+  check(a.el('#notesList .note').textContent.includes('Aaj ka <b>note</b>'), 'own note is shared and shown as text');
+  c.api.showMessages();
+  await wait(() => c.d.querySelectorAll('#notesList .note').length === 2);
+  await c.el('#notesList .note:nth-child(2)').onclick();
+  check(c.el('dialog[open] .note-text').textContent === 'Aaj ka <b>note</b>', 'another member opens the note');
+
+  await c.find('Message', c.el('dialog[open]')).onclick();
+  await wait(() => c.el('#chatText'));
+  const requestId = [a.uid, c.uid].sort().join('_');
+  const write = async (text) => {
+    c.el('#chatText').value = text;
+    await c.api.sendChatMessage(requestId);
+  };
+  await write('Namaste');
+  await wait(() => a.el('#requestsButton').textContent === 'Requests (1)');
+  check(
+    !a.el('#chatList').textContent.includes('carol') && a.el('#chatList').textContent.includes('bravo'),
+    'a first message from a stranger waits in requests',
+  );
+  await a.el('#requestsButton').onclick();
+  await a.el('#chatList .chat-row').onclick();
+  await wait(() => a.el('#chatMessages').textContent.includes('Namaste'));
+  const chat = async () => (await a.db.collection('chats').doc(requestId).get()).data();
+  check(!a.el('#chatText') && !(a.uid in ((await chat()).lastReadAt || {})), 'reading a request sends no Seen');
+  await a.find('Delete').onclick();
+  await wait(() => a.el('#chatList')?.textContent.includes('bravo'));
+  check(a.el('#requestsButton').textContent === 'Requests', 'a deleted request disappears');
+  await write('Phir se');
+  await wait(() => a.el('#requestsButton').textContent === 'Requests (1)');
+  await a.el('#requestsButton').onclick();
+  await a.el('#chatList .chat-row').onclick();
+  await a.find('Accept').onclick();
+  await wait(() => a.el('#chatText'));
+  a.api.showMessages();
+  await wait(() => a.el('#chatList').textContent.includes('carol'));
+  check(a.el('#requestsButton').textContent === 'Requests', 'an accepted request moves to messages');
   check(
     clients.every((c) => !c.errors.length),
     'no application errors',
