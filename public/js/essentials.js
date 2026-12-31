@@ -24,7 +24,10 @@ const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30};
 
 async function addRajanCounted(kind, ref, data) {
     try { await saveRajanCounted(kind, ref, data); }
-    finally { rajanOwnPhotos = null; }
+    finally {
+        rajanOwnPhotos = null;
+        if (kind === 'reels') forgetRajanShort();
+    }
 }
 async function saveRajanCounted(kind, ref, data) {
     const mine = db.collection('limits').doc(rajanSocialUser().uid);
@@ -488,7 +491,7 @@ async function devicesPanel() {
 // A card above the navigation that points at one button of the screen at a time. The app stays usable behind it.
 
 const RAJAN_TOUR = [
-    ['Home', 'Welcome to Social!', 'Home shows photos and stories from members.'],
+    ['Home', 'Welcome to Social!', 'Home shows photos, shorts and stories from members.'],
     ['Shorts', 'Shorts', 'Watch short videos. Swipe up for the next one.'],
     ['Create', 'Share something', 'Tap + at the top to share a photo, a short or a story.'],
     ['Chats', 'Chats', 'Private messages. People you do not follow wait under Requests.'],
