@@ -3,7 +3,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const source = readFileSync('public/js/app.js','utf8');
 const origin = 'https://mock.supabase.co';
-const code = source.slice(source.indexOf('const RAJAN_STORAGE_ORIGIN'),source.indexOf('function loadRajanReels'))
+const code = source.slice(source.indexOf('const RAJAN_STORAGE_ORIGIN'),source.indexOf('function rajanReelCard'))
     .replace(/const RAJAN_STORAGE_ORIGIN = "[^"]*"/,'const RAJAN_STORAGE_ORIGIN = "' + origin + '"');
 const file = new File(['example'],'video.mp4',{type:'video/mp4'});
 const path = 'me/12345678-1234-1234-1234-123456789abc.mp4';

@@ -19,7 +19,6 @@ Object.assign(RAJAN_ICONS, {
 });
 
 const RAJAN_VERSION = 'v20';
-const RAJAN_LINK = 'https://0xr4jan.github.io/RAJAN-SOCIAL/';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -290,7 +289,7 @@ function invitePanel() {
         showSearch();
         document.getElementById('searchInput').focus();
     }), rajanSocialButton('Invite friends', async () => {
-        const text = 'Join me on Social: ' + RAJAN_LINK;
+        const text = 'Join me on Social: ' + RAJAN_SITE;
         if (navigator.share) return navigator.share({title: 'Social', text}).catch(() => {});
         try { await navigator.clipboard.writeText(text); alert('Invite copied. Paste it in any chat.'); }
         catch { alert(text); }
@@ -350,7 +349,7 @@ function helpPanel() {
 }
 
 function aboutPanel() {
-    panel('About').append(rajanFacts([['App', 'Social'], ['Version', RAJAN_VERSION], ['Website', RAJAN_LINK]]));
+    panel('About').append(rajanFacts([['App', 'Social'], ['Version', RAJAN_VERSION], ['Website', RAJAN_SITE]]));
 }
 
 // ================= SCREEN =================

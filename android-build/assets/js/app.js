@@ -153,6 +153,7 @@ async function login() {
     }
 
     showHome();
+    openSharedReel();
 
   } catch (error) {
     alert("Login Error: " + rajanAuthError(error));
@@ -407,8 +408,14 @@ function addRajanActivity(card, kind, contentId, data) {
     const ref = db.collection(kind).doc(contentId);
     const section = document.createElement('div');
     const bar = element('div', null, 'action-bar');
-    const comments = element('div', null, 'comments');
-    comments.hidden = true;
+    // On the full-screen reels the comments open as a sheet over the video.
+    const sheet = card.classList.contains('reel-card');
+    const comments = element(sheet ? 'dialog' : 'div', null, sheet ? 'comments rs-panel' : 'comments');
+    comments.hidden = !sheet;
+    const paintComments = size => {
+        toggle.innerHTML = rajanIcon('comment');
+        if (size) toggle.append(element('span', size < 30 ? String(size) : '30+'));
+    };
     const paintLike = (liked, size) => {
         like.innerHTML = rajanIcon('heart', liked);
         if (size != null) like.append(element('span', rajanCountLabel(size)));
@@ -462,6 +469,12 @@ function addRajanActivity(card, kind, contentId, data) {
         });
         const form = element('div', null, 'comment-form');
         form.append(input, send);
+        if (sheet) {
+            const top = element('header');
+            top.append(element('h2', 'Comments'), rajanSocialButton('Close', () => comments.close()));
+            comments.append(top);
+            paintComments(snapshot.size);
+        }
         comments.append(heading, form);
         snapshot.forEach(comment => {
             const entry = comment.data();
@@ -476,17 +489,22 @@ function addRajanActivity(card, kind, contentId, data) {
                     await loadComments();
                 }));
             }
-            comments.appendChild(line);
+            comments.appendChild(markRajanContent(line, entry.userId, entry.text));
         });
     };
     const toggle = rajanSocialButton('', async button => {
+        if (sheet) {
+            await loadComments();
+            if (comments.isConnected && !comments.open) comments.showModal();
+            return;
+        }
         if (comments.hidden) await loadComments();
         comments.hidden = !comments.hidden;
         button.setAttribute('aria-expanded', String(!comments.hidden));
     });
-    toggle.innerHTML = rajanIcon('comment');
+    paintComments(0);
     toggle.setAttribute('aria-label', 'Comments');
-    toggle.setAttribute('aria-expanded', 'false');
+    if (!sheet) toggle.setAttribute('aria-expanded', 'false');
 
     const views = element('span', null, 'views');
     views.hidden = true;
@@ -511,6 +529,12 @@ function addRajanActivity(card, kind, contentId, data) {
 
     section.className = "social-actions";
     bar.append(like, toggle, repost.button, views, save);
+    if (kind === 'reels') {
+        const share = rajanSocialButton('', () => shareRajanReel(contentId, data));
+        share.innerHTML = rajanIcon('send');
+        share.setAttribute('aria-label', 'Share');
+        save.before(share);
+    }
     section.append(bar, comments);
     card.appendChild(section);
     // A photo counts as viewed once it is on screen, a reel once it plays.
@@ -518,6 +542,7 @@ function addRajanActivity(card, kind, contentId, data) {
     onFirstView(section, () => {
         refreshLikes().catch(() => {});
         repost.refresh();
+        if (sheet) ref.collection('comments').limit(30).get().then(list => paintComments(list.size)).catch(() => {});
         showViews(kind === 'posts');
     });
     if (kind === 'reels') {
@@ -606,7 +631,7 @@ function rajanPostCard(doc) {
     post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
     addRajanActivity(post, "posts", doc.id, data);
     if (data.caption) post.append(description);
-    return post;
+    return markRajanContent(post, data.userId, data.caption);
 }
 
 function loadRajanPosts() {
@@ -948,6 +973,9 @@ async function deleteRajanReel(reelId, button) {
     }
 }
 
+// Sound choice carries over from one reel to the next. Browsers only autoplay muted video at first.
+let rajanReelsMuted = true;
+
 function rajanReelCard(doc) {
     const d = doc.data() || {};
     const privateVideo = validRajanStoragePath(d.storagePath, d.userId);
@@ -962,116 +990,229 @@ function rajanReelCard(doc) {
 
     const video = document.createElement("video");
     if (!privateVideo) video.src = d.videoUrl;
-    video.controls = true;
     video.loop = true;
     video.playsInline = true;
     video.preload = "none";
-    video.muted = true;
+    video.muted = rajanReelsMuted;
 
-    const caption = document.createElement("p");
-    caption.className = "reel-caption";
-    caption.append(element("strong", d.username || d.displayName || "User"), " " + (d.caption || ""));
-    caption.hidden = !d.caption;
+    const status = element("p", null, "reel-status");
+    status.setAttribute("role", "status");
+    const message = text => {
+        status.textContent = text;
+        status.hidden = !text;
+    };
+    message("");
 
-    const details = document.createElement("p");
-    details.className = "reel-details";
-    details.textContent = [
-        d.hashtags,
-        d.location,
-        d.aiLabel ? "AI-generated label" : ""
-    ].filter(Boolean).join(" · ");
-    details.hidden = !details.textContent;
-
-    card.append(rajanCardHead("reels", doc, "♫ " + (d.audioName || "Original Audio"), deleteRajanReel), video);
-    if (privateVideo) {
-        const play = document.createElement("button");
-        play.textContent = "LOAD VIDEO";
-        const status = document.createElement("p");
-        status.className = "reel-details";
-        status.setAttribute("role", "status");
-        status.hidden = true;
-        const message = text => {
-            status.textContent = text;
-            status.hidden = !text;
-        };
-        video.addEventListener("waiting", () => message("Buffering..."));
-        video.addEventListener("playing", () => message(""));
-        video.addEventListener("canplay", () => message(video.paused ? "Tap ▶ to play" : ""));
-        video.addEventListener("error", () => {
-            if (!video.error) return;
-            message("Video nahi chala. RETRY VIDEO dabayein.");
-            play.textContent = "RETRY VIDEO";
-        });
-        card.appendChild(status);
-        play.onclick = async (event) => {
-            play.disabled = true;
-            play.textContent = "Loading...";
-            message("Loading video...");
-            try {
+    // The signed URL of a private reel is requested when the reel comes on screen.
+    const load = element("button", "LOAD VIDEO", "load-reel");
+    load.type = "button";
+    load.hidden = true;
+    load.onclick = async (event) => {
+        load.disabled = true;
+        load.textContent = "Loading...";
+        load.hidden = true;
+        message("Loading video...");
+        try {
+            if (privateVideo) {
                 const user = auth.currentUser;
                 const src = await rajanReelViewUrl(user, doc.id, d.storagePath);
                 if (!card.isConnected || auth.currentUser?.uid !== user.uid) return;
                 video.src = src;
-                play.textContent = "REFRESH VIDEO";
-                if (!document.hidden && (cinemaActive === video ||
-                    (event.isTrusted && !cinemaActive))) {
-                    video.play().catch(() => {
-                        if (!video.error && video.src === src && video.paused) message("Tap ▶ to play");
-                    });
-                } else message("Tap ▶ to play");
-            } catch (error) {
-                play.textContent = "RETRY VIDEO";
-                message("Video load nahi hua. RETRY VIDEO dabayein.");
-            } finally {
-                play.disabled = false;
-            }
-        };
-        play.className = "load-reel";
-        card.appendChild(play);
-    }
+            } else video.load();
+            load.textContent = "REFRESH VIDEO";
+            message("");
+            if (!document.hidden && (cinemaActive === video ||
+                (event.isTrusted && !cinemaActive))) video.play().catch(() => {});
+        } catch (error) {
+            load.textContent = "RETRY VIDEO";
+            load.hidden = false;
+            message("Video load nahi hua.");
+        } finally {
+            load.disabled = false;
+        }
+    };
 
-    if (d.poll && d.poll.question) {
-        addRajanPoll(card, doc.id, d);
-    }
+    const tap = element("button", null, "reel-tap");
+    tap.type = "button";
+    tap.innerHTML = rajanIcon("play", true);
+    tap.setAttribute("aria-label", "Play");
+    tap.onclick = () => {
+        if (!video.getAttribute("src")) load.click();
+        else if (video.paused) video.play().catch(() => {});
+        else video.pause();
+    };
+    const paintPlaying = playing => {
+        card.classList.toggle("playing", playing);
+        tap.setAttribute("aria-label", playing ? "Pause" : "Play");
+    };
 
+    const sound = element("button", null, "reel-sound");
+    sound.type = "button";
+    const paintSound = () => {
+        sound.innerHTML = rajanIcon(video.muted ? "muted" : "sound");
+        sound.setAttribute("aria-label", video.muted ? "Turn sound on" : "Turn sound off");
+    };
+    sound.onclick = () => {
+        rajanReelsMuted = !video.muted;
+        document.querySelectorAll(".reel-card video").forEach(other => { other.muted = rajanReelsMuted; });
+    };
+    video.addEventListener("volumechange", paintSound);
+    paintSound();
+
+    const seek = element("input", null, "reel-seek");
+    seek.type = "range";
+    seek.min = 0;
+    seek.max = 1000;
+    seek.value = 0;
+    seek.setAttribute("aria-label", "Seek");
+    seek.oninput = () => {
+        if (video.duration > 0) video.currentTime = video.duration * seek.value / 1000;
+        seek.style.setProperty("--played", seek.value / 10 + "%");
+    };
+    video.addEventListener("timeupdate", () => {
+        if (!(video.duration > 0)) return;
+        seek.value = 1000 * video.currentTime / video.duration;
+        seek.style.setProperty("--played", 100 * video.currentTime / video.duration + "%");
+    });
+
+    video.addEventListener("loadedmetadata", () => {
+        // Tall videos fill the screen; wide ones are shown whole.
+        card.classList.toggle("wide", video.videoWidth > video.videoHeight * .8);
+    });
+    video.addEventListener("waiting", () => message("Buffering..."));
+    video.addEventListener("play", () => paintPlaying(true));
+    video.addEventListener("pause", () => paintPlaying(false));
+    video.addEventListener("playing", () => { message(""); load.hidden = true; });
+    video.addEventListener("error", () => {
+        if (!video.error) return;
+        paintPlaying(false);
+        message("Video nahi chala.");
+        load.textContent = "RETRY VIDEO";
+        load.hidden = false;
+    });
+
+    card.append(video, tap, sound, status, load);
     addRajanActivity(card, "reels", doc.id, d);
-    card.append(caption, details);
+
+    const info = element("div", null, "reel-info");
+    if (d.poll && d.poll.question) addRajanPoll(info, doc.id, d);
+    const head = rajanCardHead("reels", doc, "♫ " + (d.audioName || "Original Audio"), deleteRajanReel);
+    card.querySelector(".action-bar").append(head.querySelector(".more"));
+    const text = element("button", null, "reel-text");
+    text.type = "button";
+    const details = [d.hashtags, d.location, d.aiLabel ? "AI-generated label" : ""].filter(Boolean).join(" · ");
+    if (d.caption) text.append(element("span", d.caption, "reel-caption"));
+    if (details) text.append(element("span", details, "reel-details"));
+    text.hidden = !text.children.length;
+    text.setAttribute("aria-expanded", "false");
+    text.onclick = () => text.setAttribute("aria-expanded", String(card.classList.toggle("text-open")));
+    info.append(head, text);
+    card.append(info, card.querySelector(".views"), seek);
     watchVideo(video);
-    return card;
+    return markRajanContent(card, d.userId, [d.caption, d.hashtags].join(" "));
 }
 
-function loadRajanReels() {
+let rajanReelsTab = "all";
+
+async function rajanFollowedIds() {
+    const mine = await db.collection("follows").where("followerId", "==", rajanSocialUser().uid).limit(101).get();
+    return mine.docs.map(doc => doc.data().followingId);
+}
+
+function switchRajanReels(tab) {
+    if (tab === rajanReelsTab) return;
+    rajanReelsTab = tab;
+    document.querySelectorAll(".reel-tabs button").forEach(button =>
+        button.setAttribute("aria-pressed", String(button.dataset.tab === tab)));
+    loadRajanReels();
+}
+
+// Photos of the first few followed members, beside the Friends tab.
+async function paintRajanFriends() {
+    const box = document.getElementById("reelFriends");
+    try {
+        const ids = (await rajanFollowedIds()).slice(0, 3);
+        const names = await Promise.all(ids.map(handleFor));
+        if (box.isConnected) box.replaceChildren(...ids.map((id, i) => rajanAvatar(names[i], id)));
+    } catch { /* The tab works without the photos. */ }
+}
+
+async function loadRajanReels() {
     stopRajanReelsListener();
     const list = document.getElementById("reelsList");
     if (!list) return;
-    list.textContent = "Loading Reels...";
+    const tab = rajanReelsTab;
+    const note = text => list.replaceChildren(element("p", text, "empty"));
+    note("Loading Reels...");
 
-    const showReposts = loadRajanReposts("reels", list, rajanReelCard);
+    let friends = null;
+    if (tab === "friends") {
+        try { friends = new Set(await rajanFollowedIds()); }
+        catch (error) {
+            if (list.isConnected && tab === rajanReelsTab) note("Feed error: " + error.message);
+            return;
+        }
+        if (!list.isConnected || tab !== rajanReelsTab) return;
+    }
+
+    const showReposts = friends ? () => {} : loadRajanReposts("reels", list, rajanReelCard);
+    if (rajanReelsUnsub) rajanReelsUnsub();
     rajanReelsUnsub = db.collection("reels")
         .orderBy("createdAt", "desc")
-        .limit(30)
+        // Followed members are picked out here, so their tab looks further back.
+        .limit(friends ? 100 : 30)
         .onSnapshot(snapshot => {
-            const target = document.getElementById("reelsList");
-            if (!target) return;
+            if (!list.isConnected || tab !== rajanReelsTab) return;
+            // A redraw keeps the member on the reel they were watching.
+            const watching = cinemaActive?.closest("article")?.dataset.id;
             stopCinema();
-            target.replaceChildren();
-
-            if (snapshot.empty) {
-                target.textContent = "No Reels Yet! Apni pehli Reel post karein.";
-                return;
-            }
+            list.replaceChildren();
 
             snapshot.forEach(doc => {
+                if (friends && !friends.has(doc.data().userId)) return;
                 const card = rajanReelCard(doc);
-                if (card) target.appendChild(card);
+                if (card) list.appendChild(card);
             });
 
-            if (!target.children.length) target.textContent = "Koi valid Reel nahi mili.";
-            else showReposts(target);
+            if (!list.children.length) {
+                note(friends ? "Jinhe aap follow karte hain unki Reels yahan dikhengi." : "No Reels Yet! Apni pehli Reel post karein.");
+                return;
+            }
+            const card = watching && [...list.children].find(node => node.dataset.id === watching);
+            if (card) list.scrollTop = card.offsetTop - list.offsetTop;
+            showReposts(list);
         }, error => {
-            const target = document.getElementById("reelsList");
-            if (target) target.textContent = "Feed error: " + error.message;
+            if (list.isConnected && tab === rajanReelsTab) note("Feed error: " + error.message);
         });
+}
+
+const RAJAN_SITE = "https://0xr4jan.github.io/RAJAN-SOCIAL/";
+
+async function shareRajanReel(reelId, data) {
+    const url = RAJAN_SITE + "#reel=" + reelId;
+    const title = "Reel by " + (data.username || data.displayName || "User");
+    if (navigator.share) {
+        await navigator.share({title, url}).catch(error => {
+            if (error.name !== "AbortError") throw error;
+        });
+        return;
+    }
+    try {
+        await navigator.clipboard.writeText(url);
+        alert("Reel ka link copy ho gaya.");
+    } catch { alert(url); }
+}
+
+// Opens the reel from a shared link once the member is logged in.
+async function openSharedReel() {
+    const id = /^#reel=([A-Za-z0-9_-]{1,128})$/.exec(window.location.hash)?.[1];
+    if (!id) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    try {
+        const doc = await db.collection("reels").doc(id).get();
+        if (!doc.exists) throw new Error("Yeh Reel ab nahi hai.");
+        await openProfileMedia("reels", doc);
+    } catch (error) { alert("Reel nahi khuli: " + error.message); }
 }
 
 function showReels() {
@@ -1079,12 +1220,16 @@ function showReels() {
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
     stopRajanReelsListener();
 
-    document.body.className = "home-page";
+    rajanReelsTab = "all";
+    document.body.className = "home-page reels-page";
     document.body.innerHTML = `
       <header class="top-bar">
         <button type="button" aria-label="Create reel" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-        <h1>Reels</h1>
-        <button type="button" class="text-button" onclick="openCinema()">Full screen</button>
+        <h1 class="reel-tabs">
+          <button type="button" data-tab="all" aria-pressed="true" onclick="switchRajanReels('all')">Reels</button>
+          <button type="button" data-tab="friends" aria-pressed="false" onclick="switchRajanReels('friends')">Friends<span id="reelFriends"></span></button>
+        </h1>
+        <span></span>
       </header>
 
       <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause()">
@@ -1164,13 +1309,14 @@ function showReels() {
         <button type="button" id="rajanReelShareBtn" class="primary"
           onclick="uploadRajanReel()">Share reel</button>
       </section></dialog>
-      <div id="reelsList" class="reels-container"></div>
+      <main id="reelsList" class="reels-container"></main>
 
       ${rajanNav('Reels')}
     `;
 
     loadRajanMe();
     restoreRajanReelDraft();
+    paintRajanFriends();
     loadRajanReels();
 }
 
@@ -1204,7 +1350,7 @@ async function showProfile() {
       <header class="top-bar">
         <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
         <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()">${rajanEscapeProfileText(username || user)}${rajanIcon('down')}</button></h1>
-        <button type="button" aria-label="Menu" onclick="rajanProfileMenu()">${rajanIcon('menu')}</button>
+        <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('menu')}</button>
       </header>
 
       <main class="instagram-profile">
@@ -1579,7 +1725,7 @@ async function initializeRajanAuth() {
           localStorage.removeItem("rajan_username");
         }
 
-        if (!rajanAuthActionInProgress) showHome();
+        if (!rajanAuthActionInProgress) { showHome(); openSharedReel(); }
 
       } catch (error) {
         console.error("Auto login profile error:", error);
@@ -2100,6 +2246,7 @@ async function publicCard(uid) {
     addRajanFollow(d,uid);
     if(uid!==auth.currentUser.uid) d.append(rajanSocialButton('Message',()=>{document.querySelectorAll('dialog').forEach(x=>x.close());return openChatWithUser(uid,name)}));
     d.append(rajanSocialButton('Followers',()=>peopleList(uid,'followingId')),rajanSocialButton('Following',()=>peopleList(uid,'followerId')),rajanSocialButton('Reposts',()=>repostsPanel(uid,name)));
+    if(uid!==auth.currentUser.uid) d.append(rajanSocialButton(rajanIsMuted(uid)?'Unmute':'Mute',async button=>{await toggleRajanMute(uid,name);button.textContent=rajanIsMuted(uid)?'Unmute':'Mute'}));
     d.append(element('h3','Photos'));
     const grid=element('div',null,'rs-grid');
     d.append(grid);
@@ -2151,7 +2298,7 @@ async function activityInbox(){
     try{
         const events=[];
         const add=(actor,label,data)=>{
-            if(actor!==uid) events.push({actor,label,time:data.createdAt?.toMillis()||0});
+            if(actor!==uid&&rajanNotifies(label)) events.push({actor,label,time:data.createdAt?.toMillis()||0});
         };
         const follows=await db.collection('follows').where('followingId','==',uid).limit(30).get();
         follows.forEach(f=>add(f.data().followerId,'followed you',f.data()));
@@ -2210,7 +2357,7 @@ async function renderRajanStories(){
             const data=doc.data();
             const item=rajanStoryItem(doc);
             item.append(element('small','@'+data.username));
-            list.append(item);
+            list.append(markRajanContent(item,doc.id));
         }
     }catch(err){list.append(element('small','Stories unavailable. Refresh to try again.'))}
 }
@@ -2255,7 +2402,7 @@ function watchVideo(video){
             }
             if(cinemaActive!==v)cinemaActive?.pause();
             cinemaActive=v;
-            if(matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
+            if(rajanSettings().dataSaver||matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
             if(v.getAttribute('src'))v.play().catch(()=>{});
             else {const b=v.closest('article').querySelector('.load-reel');if(b&&!b.disabled&&b.textContent==='LOAD VIDEO')b.click()}
         }
@@ -2263,14 +2410,13 @@ function watchVideo(video){
     cinemaObserver.observe(video);
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActive?.pause()});
-function openCinema(){
-    const list=document.getElementById('reelsList');
-    if(!list?.querySelector('video'))return;
-    const exit=rajanSocialButton('Exit',()=>{list.classList.remove('rs-cinema');exit.remove();if(document.fullscreenElement===list)document.exitFullscreen().catch(()=>{})});
-    exit.className='rs-exit';list.append(exit);list.classList.add('rs-cinema');
-    list.requestFullscreen?.().catch(()=>{});
-    list.onfullscreenchange=()=>{if(!document.fullscreenElement){list.classList.remove('rs-cinema');exit.remove()}};
-}
+
+// Browser and Android system bars follow the dark Reels screen.
+if(window.MutationObserver)new window.MutationObserver(()=>{
+    const dark=document.body.classList.contains('reels-page');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#0c1014':'#ffffff');
+    window.SocialAndroid?.setDarkBars(dark);
+}).observe(document.body,{attributes:true,attributeFilter:['class']});
 
 function rajanNav(active) {
     const items = [
@@ -2288,6 +2434,7 @@ function rajanNav(active) {
 }
 
 function rajanCreate() {
+    cinemaActive?.pause();
     if (!document.getElementById('reelSheet') && !document.getElementById('createSheet')) showHome();
     (document.getElementById('reelSheet') || document.getElementById('createSheet')).showModal();
 }
@@ -2303,6 +2450,9 @@ const RAJAN_ICONS = {
     heart: '<path d="M12 20.5C6 16 2.5 12.7 2.5 8.7A5.2 5.2 0 0 1 7.7 3.5c1.8 0 3.3.9 4.3 2.5 1-1.6 2.5-2.5 4.3-2.5a5.2 5.2 0 0 1 5.2 5.2c0 4-3.5 7.3-9.5 11.8Z"/>',
     comment: '<path d="M20.6 17A10 10 0 1 0 17 20.6L22 22Z"/>',
     bookmark: '<path d="M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-6-7 6Z"/>',
+    play: '<path d="M7 4.5v15a1 1 0 0 0 1.5.9l12-7.5a1 1 0 0 0 0-1.8l-12-7.5A1 1 0 0 0 7 4.5Z"/>',
+    sound: '<path d="M4 9.5h3.5L12.5 5v14l-5-4.5H4ZM16 9a4.5 4.5 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12"/>',
+    muted: '<path d="M4 9.5h3.5L12.5 5v14l-5-4.5H4ZM16.5 9.5l5 5m0-5-5 5"/>',
     menu: '<path d="M3 5h18M3 12h18M3 19h18"/>',
     eye: '<path d="M1.8 12S5.5 5.5 12 5.5 22.2 12 22.2 12 18.5 18.5 12 18.5 1.8 12 1.8 12Z"/><circle cx="12" cy="12" r="3"/>',
     repost: '<path d="M5 14V9a3.5 3.5 0 0 1 3.5-3.5H17M14 2.5l3 3-3 3M19 10v5a3.5 3.5 0 0 1-3.5 3.5H7M10 21.5l-3-3 3-3"/>',
@@ -2349,6 +2499,7 @@ async function loadRajanMe(fresh) {
     const entry = rajanMe;
     await entry.ready;
     paintRajanMe();
+    applyRajanSettings();
     shareRajanAvatar(uid, entry.data);
     return entry.data;
 }
@@ -2461,7 +2612,9 @@ function rajanCardHead(kind, doc, subtitle, remove) {
         const options = element('div', null, 'menu-list');
         const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
         option('View profile', () => publicCard(data.userId));
-        if (data.userId === auth.currentUser?.uid) {
+        if (data.userId !== auth.currentUser?.uid) {
+            option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
+        } else {
             option(kind === 'posts' ? 'Delete post' : 'Delete reel', () => remove(doc.id, more));
             options.lastChild.classList.add('danger');
         }
@@ -2522,7 +2675,10 @@ async function loadRajanExplore() {
         if (!grid.isConnected) return;
         const items = lists.flat().sort((a, b) =>
             rajanTimeValue(b.doc.data().createdAt) - rajanTimeValue(a.doc.data().createdAt));
-        grid.replaceChildren(...items.map(({kind, doc}) => rajanMediaTile(kind, doc)).filter(Boolean));
+        grid.replaceChildren(...items.map(({kind, doc}) => {
+            const tile = rajanMediaTile(kind, doc);
+            return tile && markRajanContent(tile, doc.data().userId, [doc.data().caption, doc.data().hashtags].join(' '));
+        }).filter(Boolean));
         if (!grid.children.length) grid.append(element('p', 'No posts yet.', 'empty'));
     } catch (error) {
         grid.replaceChildren(element('p', 'Explore load nahi hua: ' + error.message, 'empty'));
@@ -2628,7 +2784,9 @@ function loadRajanReposts(kind, feed, buildCard) {
             const label = element('p', null, 'repost-label');
             label.innerHTML = rajanIcon('repost');
             label.append(names[0] + (names.length > 1 ? ' and ' + (names.length - 1) + ' more' : '') + ' reposted');
-            card.querySelector('.social-actions').after(label);
+            const info = card.querySelector('.reel-info');
+            if (info) info.prepend(label);
+            else card.querySelector('.social-actions').after(label);
         }
     };
     (async () => {
@@ -2847,7 +3005,7 @@ async function renderRajanNotes() {
         const bubble = element('span', null, 'bubble filled');
         bubble.append(element('span', data.text));
         item.append(bubble, rajanAvatar(data.username, doc.id), element('span', data.username));
-        list.append(item);
+        list.append(markRajanContent(item, doc.id, data.text));
     }
     for (const doc of stories) {
         if (doc.id === uid || others.some(note => note.id === doc.id)) continue;
@@ -2855,7 +3013,7 @@ async function renderRajanNotes() {
         item.className = 'note';
         item.prepend(element('span', doc.data().photo ? 'New story' : 'New reel', 'bubble'));
         item.append(element('span', doc.data().username));
-        list.append(item);
+        list.append(markRajanContent(item, doc.id));
     }
 }
 
