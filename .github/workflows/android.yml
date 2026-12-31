@@ -78,14 +78,35 @@ jobs:
           (cd android-build && ./gradlew -q assembleDebug -PtrialTarget=35)
           cp android-build/build/outputs/apk/debug/social-debug.apk t35.apk
           for apk in t28 t35; do for off in false true; do
-            adb install -r $apk.apk
+            adb uninstall com.rajan.social.test || true; adb install $apk.apk
             adb shell am force-stop com.rajan.social.test
             adb logcat -c
             adb shell am start -W -n com.rajan.social.test/com.rajan.social.TrialActivity --ez novalidator $off
             for i in $(seq 20); do sleep 3; if adb logcat -d -s SocialTrial | grep -q END; then break; fi; done
             adb logcat -d -s SocialTrial
           done; done
-          adb install -r t28.apk
+          git clone -q --depth 1 https://github.com/googleads/gma-next-gen-sdk-android-examples /tmp/ex
+          cd /tmp/ex/java/NextGenExample
+          sed -i 's/startDestination="@id\/MenuFragment"/startDestination="@id\/NativeFragment"/' app/src/main/res/navigation/nav_graph.xml
+          chmod +x gradlew; ./gradlew -q assembleDebug
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb logcat -c
+          adb shell am start -W -n com.example.nextgenexample/.SplashActivity
+          sleep 15
+          for i in 1 2 3; do
+            adb shell uiautomator dump /sdcard/ex.xml; adb exec-out cat /sdcard/ex.xml > ex.xml
+            grep -oE '(text|resource-id)="[^"]+"' ex.xml | head -30
+            xy=$(python3 -c "
+          import re;s=open('ex.xml').read()
+          m=re.search(r'refreshAdButton.*?bounds=.\[(\d+),(\d+)\]\[(\d+),(\d+)',s)
+          if m: a=list(map(int,m.groups()));print((a[0]+a[2])//2,(a[1]+a[3])//2)")
+            if [ -n "$xy" ]; then adb shell input tap $xy; fi
+            sleep 8
+          done
+          adb exec-out screencap -p > "$GITHUB_WORKSPACE/ad-example.png"
+          adb logcat -d --pid=$(adb shell pidof com.example.nextgenexample) | grep -i "native ad\|NO_FILL\|FATAL\|consent" | cut -c1-300 | head -20
+          cd "$GITHUB_WORKSPACE"
+          adb uninstall com.rajan.social.test || true; adb install t28.apk
           adb logcat -c
           adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
           sleep 20
