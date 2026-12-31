@@ -27,11 +27,14 @@ async function loadRajanStories(uid) {
     const active = story => story.data.createdAt.toMillis() + storyDay > now;
     const tracks = await Promise.all(['stories', 'closeStories'].map(async name => {
         const latest = db.collection(name).doc(uid);
+        // A story saved under older rules exists only here. Close Friends stories are rare, so both questions go
+        // out together. For the others that would download the newest photo twice.
+        const older = () => latest.get({source: 'server'}).catch(allowed);
+        const early = name === 'closeStories' && older();
         const items = await latest.collection('items').where('createdAt', '>', new Date(now - storyDay + 60000))
             .orderBy('createdAt').limit(50).get({source: 'server'}).catch(allowed);
         if (items?.size) return items.docs.map(doc => rajanStory(doc, uid, true));
-        // A story saved under older rules exists only here.
-        const single = await latest.get({source: 'server'}).catch(allowed);
+        const single = await (early || older());
         return single?.exists && !single.data().itemId ? [rajanStory(single, uid, false)] : [];
     }));
     const stories = tracks.flat().filter(active).sort((a, b) => a.data.createdAt.toMillis() - b.data.createdAt.toMillis());
@@ -42,12 +45,42 @@ async function loadRajanStories(uid) {
 async function viewRajanStory(ref) {
     const uid = rajanSocialUser().uid;
     if (rajanBlocked(ref.id)) throw new Error('Story expired.');
-    const stories = await loadRajanStories(ref.id);
+    const opening = openingRajanStory(ref.id);
+    let stories;
+    try { stories = await loadRajanStories(ref.id); }
+    catch (error) { opening?.close(); throw error; }
+    if (opening && !opening.open) return;
     // The other members in the row that was tapped, without muted accounts.
     const ids = ref.id === uid ? [] : [...document.querySelectorAll('[data-story]')]
         .filter(item => !item.hidden && item.dataset.story !== uid).map(item => item.dataset.story);
     if (!ids.includes(ref.id)) ids.splice(0, ids.length, ref.id);
     playRajanStories(stories, ids);
+    opening?.close();
+}
+
+// The viewer opens with the tap: the picture of the circle, blurred, until the stories are here.
+function openingRajanStory(id) {
+    const known = [...rajanStoryCache?.docs || [], ...rajanStoryCache?.close || []].find(doc => doc.id === id)?.data();
+    if (!known?.photo) return null;
+    const view = element('dialog', null, 'story-view');
+    const frame = element('div', null, 'story-frame');
+    const back = element('img', null, 'story-back');
+    back.alt = '';
+    back.src = known.photo;
+    const head = element('header', null, 'story-head');
+    const person = element('span', null, 'person');
+    person.append(rajanAvatar(known.username, id), element('strong', known.username));
+    const close = rajanSocialButton('', () => view.close());
+    close.innerHTML = rajanIcon('close');
+    close.setAttribute('aria-label', 'Close story');
+    head.append(person, close);
+    frame.append(back, head);
+    view.setAttribute('aria-label', 'Story is opening');
+    view.append(frame);
+    view.onclose = () => view.remove();
+    document.body.append(view);
+    view.showModal();
+    return view;
 }
 
 // With a highlight, the stories may be older than a day and nothing counts as a view.
