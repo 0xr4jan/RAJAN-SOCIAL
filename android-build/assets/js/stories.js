@@ -1,37 +1,72 @@
-// Full-screen story viewer. Each account has one story, so the viewer moves from member to member.
+// Full-screen story viewer. It plays all stories of one member, then moves to the next member.
 
 const rajanStoryHearts = new Set();
 let rajanStoryMuted = false;
 
-async function loadRajanStory(id) {
-    for (const name of ['stories', 'closeStories']) {
-        let snap;
-        try { snap = await db.collection(name).doc(id).get({source: 'server'}); }
-        catch (error) {
-            // The rules refuse a story that is older than 24 hours, was removed or is for others.
-            if (error.code === 'permission-denied') continue;
-            throw error;
-        }
-        const data = snap.data();
-        if (data && Date.now() < data.createdAt.toMillis() + storyDay) {
-            return {id, ref: snap.ref, snap, data, close: name === 'closeStories'};
-        }
-    }
-    throw new Error('Story expired.');
+// Ids of stories this device has already shown, newest last.
+function rajanStorySeen() {
+    try { return JSON.parse(localStorage.getItem('rajan_seen:' + auth.currentUser.uid)) || []; } catch { return []; }
+}
+function markRajanStorySeen(id) {
+    const seen = rajanStorySeen();
+    if (seen.includes(id)) return;
+    try { localStorage.setItem('rajan_seen:' + auth.currentUser.uid, JSON.stringify([...seen, id].slice(-300))); } catch {}
+    document.querySelectorAll('[data-newest="' + id + '"]').forEach(item => item.classList.add('seen'));
+}
+
+function rajanStory(snap, uid, item) {
+    const close = (item ? snap.ref.parent.parent : snap.ref).parent.id === 'closeStories';
+    return {id: snap.id, uid, item, close, ref: snap.ref, data: snap.data()};
+}
+
+// The member's stories from the last 24 hours, oldest first.
+async function loadRajanStories(uid) {
+    // The rules refuse stories that have expired, never existed or are for others.
+    const allowed = error => { if (error.code !== 'permission-denied') throw error; return null; };
+    const now = Date.now();
+    const active = story => story.data.createdAt.toMillis() + storyDay > now;
+    const tracks = await Promise.all(['stories', 'closeStories'].map(async name => {
+        const latest = db.collection(name).doc(uid);
+        const items = await latest.collection('items').where('createdAt', '>', new Date(now - storyDay + 60000))
+            .orderBy('createdAt').limit(50).get({source: 'server'}).catch(allowed);
+        if (items?.size) return items.docs.map(doc => rajanStory(doc, uid, true));
+        // A story saved under older rules exists only here.
+        const single = await latest.get({source: 'server'}).catch(allowed);
+        return single?.exists && !single.data().itemId ? [rajanStory(single, uid, false)] : [];
+    }));
+    const stories = tracks.flat().filter(active).sort((a, b) => a.data.createdAt.toMillis() - b.data.createdAt.toMillis());
+    if (!stories.length) throw new Error('Story expired.');
+    return stories;
 }
 
 async function viewRajanStory(ref) {
     const uid = rajanSocialUser().uid;
-    let story = await loadRajanStory(ref.id);
-    // The other stories in the row that was tapped, without muted accounts.
+    const stories = await loadRajanStories(ref.id);
+    // The other members in the row that was tapped, without muted accounts.
     const ids = ref.id === uid ? [] : [...document.querySelectorAll('[data-story]')]
         .filter(item => !item.hidden && item.dataset.story !== uid).map(item => item.dataset.story);
     if (!ids.includes(ref.id)) ids.splice(0, ids.length, ref.id);
+    playRajanStories(stories, ids);
+}
+
+// With a highlight, the stories may be older than a day and nothing counts as a view.
+function playRajanStories(stories, ids, highlight) {
+    const uid = rajanSocialUser().uid;
+    // Start at the first story this device has not shown yet.
+    const fresh = list => {
+        const seen = rajanStorySeen();
+        return highlight ? 0 : Math.max(0, list.findIndex(item => !seen.includes(item.id)));
+    };
+    let at = fresh(stories);
+    // Drawing the page again removes this viewer, so changes show once it closes.
+    let changed = false;
+    let story = stories[at];
 
     const view = element('dialog', null, 'story-view');
     // Anything in this set holds the story still: a held finger, an open menu, typing.
     const holds = new Set();
     let video = null;
+    let releaseVideo = null;
     let music = null;
     let expiry = 0;
     let turn = 0;
@@ -43,7 +78,15 @@ async function viewRajanStory(ref) {
         music?.hold(holds.size > 0);
         if (!video) return;
         if (holds.size) video.pause();
-        else video.play().catch(() => {});
+        else {
+            const clip = video;
+            clip.play().catch(error => {
+                // Some browsers refuse sound without a new tap.
+                if (error.name !== 'NotAllowedError' || clip.muted) return;
+                clip.muted = true;
+                clip.play().catch(() => {});
+            });
+        }
     };
     const overlay = dialog => {
         hold('panel', true);
@@ -51,12 +94,21 @@ async function viewRajanStory(ref) {
         return dialog;
     };
     const move = async step => {
+        if (stories[at + step]) {
+            story = stories[at += step];
+            return render();
+        }
         const mine = ++turn;
         hold('loading', true);
-        for (let i = ids.indexOf(story.id) + step; ids[i]; i += step) {
+        for (let i = ids.indexOf(story.uid) + step; ids[i]; i += step) {
             let next;
-            try { next = await loadRajanStory(ids[i]); } catch { continue; }
-            if (mine === turn && view.open) { story = next; render(); }
+            try { next = await loadRajanStories(ids[i]); } catch { continue; }
+            if (mine === turn && view.open) {
+                stories = next;
+                at = step > 0 ? fresh(next) : next.length - 1;
+                story = stories[at];
+                render();
+            }
             return;
         }
         if (mine !== turn || !view.open) return;
@@ -72,23 +124,35 @@ async function viewRajanStory(ref) {
 
     function render() {
         const mine = ++turn;
-        const {id, data} = story;
+        const {uid: id, data} = story;
         const own = id === uid;
         video?.pause();
         video = null;
+        releaseVideo?.();
+        releaseVideo = null;
         music?.stop();
         music = null;
         holds.clear();
         view.classList.remove('held', 'with-music');
         view.setAttribute('aria-label', 'Story by ' + data.username);
         clearTimeout(expiry);
-        expiry = setTimeout(() => view.close(), data.createdAt.toMillis() + storyDay - Date.now());
+        if (!highlight) {
+            expiry = setTimeout(() => view.close(), data.createdAt.toMillis() + storyDay - Date.now());
+            if (story.item) markRajanStorySeen(story.id);
+        }
 
         const frame = element('div', null, 'story-frame');
         const progress = element('div', null, 'story-progress');
-        const bar = element('i');
+        const bars = stories.map((_, i) => {
+            const part = element('span');
+            const fill = element('i');
+            if (i < at) fill.style.width = '100%';
+            part.append(fill);
+            progress.append(part);
+            return fill;
+        });
+        const bar = bars[at];
         bar.onanimationend = () => { if (mine === turn) move(1); };
-        progress.append(bar);
 
         const head = element('header', null, 'story-head');
         const person = rajanSocialButton('', () => { view.close(); return publicCard(id); });
@@ -97,6 +161,7 @@ async function viewRajanStory(ref) {
         const name = element('strong', data.username);
         name.append(element('time', rajanAgo(data.createdAt.toMillis())));
         text.append(name);
+        if (highlight) text.append(element('small', highlight.title));
         if (story.close) {
             const badge = element('span', null, 'close-badge');
             badge.innerHTML = rajanIcon('star', true);
@@ -150,24 +215,25 @@ async function viewRajanStory(ref) {
                 frame.classList.toggle('fitted', image.naturalHeight < image.naturalWidth * 1.4);
                 // Edited stories are exactly 9:16, so nothing near their edges may be cut off.
                 frame.classList.toggle('whole', image.naturalHeight * 9 === image.naturalWidth * 16);
-                bar.className = 'run';
+                if (!data.video) bar.className = 'run';
             };
             image.src = data.photo;
             frame.prepend(back, image);
-            if (data.music) playMusic(mine, head, text);
+            if (data.video) showVideo(mine, frame, bar, image);
+            if (data.music) playMusic(mine, text);
+            if (data.video || data.music) addSound(head);
         } else showReel(mine, frame, bar, head, text);
 
         if (data.caption) frame.append(element('p', data.caption, 'story-caption'));
         view.replaceChildren(frame, own ? ownBar(data) : replyBar(id, data));
     }
 
-    async function playMusic(mine, head, text) {
-        const {ref, data} = story;
-        view.classList.add('with-music');
-        text.append(element('small', '♫ ' + data.music.name));
+    // One button for the video's own sound and the music.
+    function addSound(head) {
         const sound = iconButton('', 'sound', async () => {
             rajanStoryMuted = !rajanStoryMuted;
             music?.mute(rajanStoryMuted);
+            if (video) video.muted = rajanStoryMuted;
             paintSound();
         });
         const paintSound = () => {
@@ -176,19 +242,70 @@ async function viewRajanStory(ref) {
         };
         paintSound();
         head.querySelector('.person').after(sound);
+    }
+
+    async function playMusic(mine, text) {
+        const {ref, data} = story;
+        if (!data.video) view.classList.add('with-music');
+        const {name, credit} = data.music;
+        if (credit) {
+            const button = rajanSocialButton('♫ ' + name + ' · ' + credit.artist, async () => {
+                hold('credit', true);
+                rajanMusicCredit(data.music).addEventListener('close', () => hold('credit', false));
+            });
+            button.className = 'story-credit';
+            button.setAttribute('aria-label', 'Music credit: ' + name + ' by ' + credit.artist);
+            text.closest('.story-head').after(button);
+        } else text.append(element('small', '♫ ' + name));
         try {
             const clip = await loadRajanMusic(data.music, ref);
             if (mine !== turn || !view.open) return;
             music = playRajanClip(clip, 0, rajanStoryMuted);
             music.hold(holds.size > 0);
+        } catch (error) { console.warn('Story music:', error); }
+    }
+
+    // The still stays up until the video plays, and is all there is if the video cannot.
+    async function showVideo(mine, frame, bar, still) {
+        const {ref, data} = story;
+        const status = element('p', 'Loading video...', 'story-status');
+        status.setAttribute('role', 'status');
+        frame.append(status);
+        hold('loading', true);
+        const fail = () => {
+            if (mine !== turn) return;
+            status.textContent = 'Video unavailable';
+            bar.className = 'run';
+            hold('loading', false);
+        };
+        try {
+            const parts = await Promise.all(Array.from({length: data.video.parts}, (_, i) =>
+                ref.collection('media').doc('video' + i).get()));
+            if (!parts.every(part => part.exists)) throw new Error('A part is missing');
+            if (mine !== turn || !view.open) return;
+            const url = URL.createObjectURL(new Blob(parts.map(part => part.data().data.toUint8Array()), {type: data.video.type}));
+            const clip = element('video');
+            clip.playsInline = true;
+            clip.muted = rajanStoryMuted;
+            clip.src = url;
+            clip.addEventListener('playing', () => { status.hidden = true; still.hidden = true; }, {once: true});
+            clip.addEventListener('timeupdate', () => {
+                bar.style.width = Math.min(100, 100 * clip.currentTime / data.video.seconds) + '%';
+            });
+            clip.addEventListener('ended', () => { if (mine === turn) move(1); });
+            clip.addEventListener('error', fail);
+            video = clip;
+            releaseVideo = () => URL.revokeObjectURL(url);
+            still.after(clip);
+            hold('loading', false);
         } catch (error) {
-            console.warn('Story music:', error);
-            sound.remove();
+            console.warn('Story video:', error);
+            fail();
         }
     }
 
     async function showReel(mine, frame, bar, head, text) {
-        const {id, data} = story;
+        const {uid: id, data} = story;
         const status = element('p', 'Loading video...', 'story-status');
         status.setAttribute('role', 'status');
         frame.prepend(status);
@@ -264,11 +381,20 @@ async function viewRajanStory(ref) {
         form.onsubmit = event => { event.preventDefault(); if (!send.disabled) send.onclick(); };
         // One heart per story while the app is open.
         const key = id + data.createdAt.toMillis();
+        const mine = turn;
+        const seen = story.item && !highlight ? recordRajanView(story.ref, uid) : Promise.resolve(null);
+        seen.then(view => {
+            if (!view?.liked) return;
+            rajanStoryHearts.add(key);
+            if (mine === turn) paintHeart();
+        });
         const heart = iconButton('Send a heart', 'heart', async () => {
             if (rajanStoryHearts.has(key)) return;
             await deliver('Reacted to your story: ❤️');
             rajanStoryHearts.add(key);
             paintHeart();
+            // The author's list of viewers shows the heart too.
+            if (await seen) await story.ref.collection('views').doc(uid).update({liked: true}).catch(() => {});
         });
         const paintHeart = () => {
             const sent = rajanStoryHearts.has(key);
@@ -277,8 +403,8 @@ async function viewRajanStory(ref) {
         };
         paintHeart();
         form.append(input, send, heart);
-        // A link to a Close Friends story would not open for other people.
-        if (!story.close) form.append(iconButton('Share story', 'send', () => overlay(
+        // A link opens only a member's current public stories.
+        if (!story.close && !highlight) form.append(iconButton('Share story', 'send', () => overlay(
             sendRajanLink('story', id, 'Story by @' + data.username, 'Story by @' + data.username))));
         form.append(status);
         return form;
@@ -292,30 +418,33 @@ async function viewRajanStory(ref) {
             button.append(element('span', label));
             row.append(button);
         };
-        add('New story', 'plus', () => { view.close(); pickRajanStory(); });
+        const {item} = story;
+        if (item) add('Activity', 'eye', () => overlay(rajanStoryActivity(story)));
+        if (item && !story.close) add('Highlight', 'highlight', () => overlay(rajanHighlightPicker(story, () => { changed = true; })));
         if (story.close) add('Close Friends', 'star', () => overlay(closeFriendsPanel()));
-        else {
+        else if (!highlight) {
             add('Send', 'send', () => overlay(sendRajanLink('story', uid, 'Send story', 'My story')));
             add('Mention', 'mention', () => overlay(sendRajanLink('story', uid, 'Mention', 'Mentioned you in my story')));
         }
         add('More', 'dots', () => {
             const menu = overlay(panel('Your story'));
             const options = element('div', null, 'menu-list');
-            const remove = rajanSocialButton('Remove story', async () => {
-                if (!confirm('Remove your story?')) return;
-                await db.runTransaction(async tx => {
-                    const latest = await tx.get(story.ref);
-                    if (!latest.data()?.createdAt.isEqual(data.createdAt)) throw new Error('Story changed. Refresh first.');
-                    tx.delete(story.ref);
-                });
-                await story.ref.collection('media').doc('music').delete()
-                    .catch(error => console.warn('Story music:', error));
+            const option = (label, action) => options.append(rajanSocialButton(label, action));
+            option('New story', () => { menu.close(); view.close(); pickRajanStory(); });
+            option('Story archive', () => { menu.close(); view.close(); return openRajanArchive(); });
+            option('Remove story', async () => {
+                if (!confirm('Remove this story?')) return;
+                await removeRajanStory(story);
+                changed = true;
                 menu.close();
-                view.close();
-                document.querySelectorAll('[data-story="' + uid + '"]').forEach(item => item.remove());
+                stories = stories.filter(other => other !== story);
+                if (stories.length) {
+                    at = Math.min(at, stories.length - 1);
+                    story = stories[at];
+                    render();
+                } else view.close();
             });
-            remove.className = 'danger';
-            options.append(remove);
+            options.lastChild.className = 'danger';
             menu.append(options);
         });
         return row;
@@ -327,15 +456,249 @@ async function viewRajanStory(ref) {
         turn++;
         clearTimeout(expiry);
         video?.pause();
+        releaseVideo?.();
         music?.stop();
         document.removeEventListener('visibilitychange', onHide);
         view.remove();
         document.body.classList.remove('story-open');
+        if (changed) refreshRajanStories();
     };
     document.body.append(view);
     document.body.classList.add('story-open');
     view.showModal();
     render();
+}
+
+// Counts this member once per story. Returns their view, or null when it cannot be saved.
+async function recordRajanView(storyRef, uid) {
+    const ref = storyRef.collection('views').doc(uid);
+    try {
+        const old = await ref.get();
+        if (old.exists) return old.data();
+        const view = {createdAt: firebase.firestore.FieldValue.serverTimestamp(), liked: false};
+        await ref.set(view);
+        return view;
+    } catch (error) {
+        console.warn('Story view:', error);
+        return null;
+    }
+}
+
+// Who has seen the story, newest first. Only its author can read this.
+function rajanStoryActivity(story) {
+    const view = panel('Activity');
+    const rows = element('div');
+    rows.append(element('p', 'Loading...', 'empty'));
+    view.append(rows);
+    (async () => {
+        const seen = await story.ref.collection('views').orderBy('createdAt', 'desc').limit(100).get({source: 'server'});
+        const names = await Promise.all(seen.docs.map(doc => handleFor(doc.id)));
+        view.querySelector('h2').textContent = 'Seen by ' + (seen.size === 100 ? '100+' : seen.size);
+        rows.replaceChildren();
+        seen.docs.forEach((doc, i) => {
+            if (!names[i]) return;
+            const row = element('div', null, 'rs-row');
+            const person = rajanSocialButton('', () => publicCard(doc.id));
+            person.className = 'person';
+            const text = element('span', null, 'person-text');
+            text.append(element('strong', '@' + names[i]), element('small', rajanAgo(doc.data().createdAt.toMillis())));
+            person.append(rajanAvatar(names[i], doc.id), text);
+            row.append(person);
+            if (doc.data().liked) {
+                const heart = element('span', null, 'viewer-heart');
+                heart.innerHTML = rajanIcon('heart', true);
+                heart.setAttribute('role', 'img');
+                heart.setAttribute('aria-label', 'Sent a heart');
+                row.append(heart);
+            }
+            rows.append(row);
+        });
+        if (!rows.children.length) rows.append(element('p', 'No one has seen this story yet.', 'empty'));
+    })().catch(error => rows.replaceChildren(element('p', 'Could not load viewers. ' + error.message, 'empty')));
+    return view;
+}
+
+async function removeRajanStory(story) {
+    const batch = db.batch();
+    batch.delete(story.ref);
+    batch.delete(story.ref.collection('media').doc('music'));
+    for (let i = 0; i < (story.data.video?.parts || 0); i++) batch.delete(story.ref.collection('media').doc('video' + i));
+    if (story.item) {
+        const latest = story.ref.parent.parent;
+        const items = await story.ref.parent.orderBy('createdAt', 'desc').limit(2).get({source: 'server'});
+        // The member's circle goes back to the story before this one, if it is still up.
+        if (items.docs[0]?.id === story.id) {
+            const before = items.docs[1]?.data();
+            if (before && before.createdAt.toMillis() + storyDay > Date.now()) {
+                const {shown, highlight, ...data} = before;
+                batch.set(latest, {...data, itemId: items.docs[1].id});
+            } else batch.delete(latest);
+        }
+    }
+    await batch.commit();
+    if (!story.item) return;
+    const seen = await story.ref.collection('views').limit(100).get().catch(() => ({docs: []}));
+    await Promise.all(seen.docs.map(doc => doc.ref.delete().catch(() => {})));
+    if (story.data.highlight) await dropEmptyRajanHighlight(story.data.highlight);
+}
+
+// Draws the story circles again on whichever screen is open.
+function refreshRajanStories() {
+    if (document.getElementById('profileGrid')) return showProfile();
+    renderRajanStories();
+    renderRajanNotes();
+}
+
+// ================= HIGHLIGHTS =================
+// A highlight is a title and a cover. Its stories carry the highlight's id and stay visible after 24 hours.
+
+const rajanHighlightSets = uid => db.collection('highlights').doc(uid).collection('sets');
+
+async function loadRajanHighlight(uid, setId) {
+    const found = await db.collection('stories').doc(uid).collection('items')
+        .where('shown', '==', true).where('highlight', '==', setId).limit(50).get({source: 'server'});
+    return found.docs.map(doc => rajanStory(doc, uid, true))
+        .sort((a, b) => a.data.createdAt.toMillis() - b.data.createdAt.toMillis());
+}
+
+async function rajanHighlightItems(uid) {
+    const sets = await rajanHighlightSets(uid).orderBy('createdAt', 'desc').limit(30).get({source: 'server'});
+    return sets.docs.map(doc => {
+        const {title, cover} = doc.data();
+        const item = rajanSocialButton('', async () => {
+            const stories = await loadRajanHighlight(uid, doc.id);
+            if (!stories.length) throw new Error('This highlight is empty.');
+            playRajanStories(stories, [uid], {id: doc.id, title});
+        });
+        item.className = 'story';
+        item.setAttribute('aria-label', 'Highlight: ' + title);
+        const ring = element('span', null, 'story-ring none');
+        if (cover) {
+            const image = element('img');
+            image.src = cover;
+            image.alt = '';
+            ring.append(image);
+        } else ring.append(element('strong', '▶'));
+        item.append(ring, element('span', title));
+        return item;
+    });
+}
+
+async function createRajanHighlight(title, stories) {
+    title = title.trim();
+    if (!title) throw new Error('Write a name first.');
+    const {uid} = rajanSocialUser();
+    const photo = stories.find(story => story.data.photo)?.data.photo;
+    const cover = photo ? await rajanSmallPhoto(photo) : '';
+    const old = new Set(stories.map(story => story.data.highlight).filter(Boolean));
+    const ref = rajanHighlightSets(uid).doc();
+    const batch = db.batch();
+    batch.set(ref, {title, cover, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+    stories.forEach(story => batch.update(story.ref, {shown: true, highlight: ref.id}));
+    await batch.commit();
+    stories.forEach(story => Object.assign(story.data, {shown: true, highlight: ref.id}));
+    await Promise.all([...old].map(dropEmptyRajanHighlight));
+}
+
+async function setRajanHighlight(story, setId) {
+    const old = story.data.highlight;
+    await story.ref.update({shown: !!setId, highlight: setId});
+    Object.assign(story.data, {shown: !!setId, highlight: setId});
+    if (old) await dropEmptyRajanHighlight(old);
+}
+
+async function dropEmptyRajanHighlight(setId) {
+    const {uid} = rajanSocialUser();
+    if (!(await loadRajanHighlight(uid, setId)).length) await rajanHighlightSets(uid).doc(setId).delete();
+}
+
+function rajanHighlightForm(onCreate) {
+    const form = element('div', null, 'highlight-form');
+    const input = element('input');
+    input.maxLength = 20;
+    input.placeholder = 'Highlight name';
+    input.setAttribute('aria-label', 'Highlight name');
+    const create = rajanSocialButton('Create', () => onCreate(input.value));
+    create.className = 'primary';
+    form.append(input, create);
+    return form;
+}
+
+// Adds the open story to a highlight, or takes it out.
+function rajanHighlightPicker(story, onChange) {
+    const view = panel('Highlight');
+    const done = async () => {
+        onChange();
+        view.close();
+    };
+    const rows = element('div', null, 'menu-list');
+    view.append(element('p', 'A highlight stays on your profile after 24 hours. All verified members can see it.', 'muted note-hint'),
+        rajanHighlightForm(async title => { await createRajanHighlight(title, [story]); await done(); }), rows);
+    rajanHighlightSets(rajanSocialUser().uid).orderBy('createdAt', 'desc').limit(30).get({source: 'server'}).then(sets => {
+        for (const doc of sets.docs) {
+            const inside = story.data.highlight === doc.id;
+            rows.append(rajanSocialButton((inside ? 'Remove from ' : 'Add to ') + doc.data().title, async () => {
+                await setRajanHighlight(story, inside ? '' : doc.id);
+                await done();
+            }));
+        }
+    }).catch(error => rows.replaceChildren(element('p', 'Could not load highlights. ' + error.message, 'empty')));
+    return view;
+}
+
+// The member's own public stories, old ones too, to build a highlight or delete them.
+async function openRajanArchive() {
+    const {uid} = rajanSocialUser();
+    const view = panel('Story archive');
+    const grid = element('div', null, 'archive-grid');
+    const status = element('p', 'Loading...', 'empty');
+    const picked = new Set();
+    const form = rajanHighlightForm(async title => {
+        await createRajanHighlight(title, [...picked]);
+        view.close();
+        refreshRajanStories();
+    });
+    const remove = rajanSocialButton('Delete selected', async () => {
+        if (!confirm('Delete ' + picked.size + (picked.size === 1 ? ' story?' : ' stories?'))) return;
+        for (const story of picked) await removeRajanStory(story);
+        view.close();
+        refreshRajanStories();
+    });
+    const paint = () => { form.hidden = remove.hidden = !picked.size; };
+    paint();
+    view.append(element('p', 'Only you see old stories here. Choose some to make a highlight for your profile.', 'muted note-hint'),
+        form, remove, status, grid);
+    let items;
+    try {
+        items = await db.collection('stories').doc(uid).collection('items').orderBy('createdAt', 'desc').limit(30).get({source: 'server'});
+    } catch (error) {
+        status.textContent = error.code === 'permission-denied'
+            ? 'Highlights need the latest Firebase rules.' : 'Could not load stories. ' + error.message;
+        return;
+    }
+    status.textContent = 'No stories yet. Stories you add from now on are kept here.';
+    status.hidden = !!items.size;
+    for (const doc of items.docs) {
+        const story = rajanStory(doc, uid, true);
+        const date = story.data.createdAt.toDate().toLocaleDateString('en', {day: 'numeric', month: 'short'});
+        const tile = rajanSocialButton('', async () => {
+            if (!picked.delete(story)) picked.add(story);
+            tile.setAttribute('aria-pressed', String(picked.has(story)));
+            paint();
+        });
+        tile.setAttribute('aria-pressed', 'false');
+        tile.setAttribute('aria-label', 'Story from ' + date);
+        if (story.data.photo) {
+            const image = element('img');
+            image.src = story.data.photo;
+            image.alt = '';
+            tile.append(image);
+        } else tile.append(element('strong', '▶'));
+        const mark = element('i', null, 'archive-mark');
+        mark.innerHTML = rajanIcon('check');
+        tile.append(element('small', (story.data.video ? '▶ ' : '') + date), mark);
+        grid.append(tile);
+    }
 }
 
 // Sends one chat message without leaving the screen.

@@ -1,5 +1,5 @@
-// Full-screen story editor. The photo, drawing, text and stickers become one 9:16 picture;
-// the caption and music are saved beside it.
+// Full-screen story editor. The photo or video, drawing, text and stickers become one 9:16
+// picture or video; the caption and music are saved beside it.
 
 const RAJAN_STORY_W = 720;
 const RAJAN_STORY_H = 1280;
@@ -65,11 +65,120 @@ async function loadRajanStoryPhoto(file) {
     } finally { URL.revokeObjectURL(url); }
 }
 
+// Opens a video file from the phone. The first frame is ready to draw when this returns.
+async function loadRajanStoryVideo(file) {
+    const video = document.createElement('video');
+    const event = name => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('This video took too long to open.')), 20000);
+        video.addEventListener(name, () => { clearTimeout(timer); resolve(); }, {once: true});
+        video.addEventListener('error', () => { clearTimeout(timer); reject(new Error('This video cannot be opened. Try an MP4 video.')); }, {once: true});
+    });
+    video.playsInline = true;
+    video.preload = 'auto';
+    const ready = event('loadeddata');
+    video.src = URL.createObjectURL(file);
+    try {
+        await ready;
+        // Recordings without a stated length show it after a jump to the end.
+        if (video.duration === Infinity) {
+            const known = event('durationchange');
+            video.currentTime = 1e7;
+            await known;
+            const back = event('seeked');
+            video.currentTime = 0;
+            await back;
+        }
+        if (!video.videoWidth || !Number.isFinite(video.duration)) throw new Error('This video cannot be opened. Try an MP4 video.');
+        return video;
+    } catch (error) {
+        URL.revokeObjectURL(video.src);
+        throw error;
+    }
+}
+
+// Browsers record either kind. MP4 also plays on iPhones, so it comes first.
+function rajanVideoType() {
+    return window.MediaRecorder && ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/webm;codecs=vp8,opus', 'video/mp4']
+        .find(type => window.MediaRecorder.isTypeSupported(type));
+}
+
+// Plays the chosen part once and records what paint() draws, which takes as long as the part itself.
+async function recordRajanStory(file, start, seconds, withSound, paint, onProgress) {
+    const type = rajanVideoType();
+    const canvas = rajanCanvas(576, 1024);
+    if (!type || !canvas.captureStream) throw new Error('This browser cannot make story videos. Update it or use Chrome.');
+    const video = await loadRajanStoryVideo(file);
+    const stream = canvas.captureStream(30);
+    let source;
+    let onHide;
+    try {
+        if (withSound) {
+            const audio = openRajanAudio();
+            const out = audio.createMediaStreamDestination();
+            source = audio.createMediaElementSource(video);
+            source.connect(out);
+            stream.addTrack(out.stream.getAudioTracks()[0]);
+        } else video.muted = true;
+        const context = canvas.getContext('2d');
+        context.scale(576 / RAJAN_STORY_W, 1024 / RAJAN_STORY_H);
+        if (start) {
+            const moved = new Promise(resolve => video.addEventListener('seeked', resolve, {once: true}));
+            video.currentTime = start;
+            await moved;
+        }
+        paint(context, video);
+        const recorder = new window.MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: 1500000, audioBitsPerSecond: 64000});
+        const chunks = [];
+        recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+        const stopped = new Promise((resolve, reject) => {
+            recorder.onstop = resolve;
+            recorder.onerror = () => reject(new Error('The video could not be made.'));
+        });
+        // A hidden page stops drawing, so the recording waits for the member to come back.
+        onHide = () => {
+            if (document.hidden) { video.pause(); if (recorder.state === 'recording') recorder.pause(); }
+            else { if (recorder.state === 'paused') recorder.resume(); video.play().catch(() => {}); }
+        };
+        document.addEventListener('visibilitychange', onHide);
+        recorder.start(1000);
+        await video.play();
+        await new Promise((resolve, reject) => {
+            let last = 0;
+            let moved = Date.now();
+            const step = () => {
+                paint(context, video);
+                const done = video.currentTime - start;
+                if (done !== last || document.hidden) { last = done; moved = Date.now(); }
+                onProgress(Math.min(1, done / seconds));
+                if (video.ended || done >= seconds) return resolve();
+                if (Date.now() - moved > 10000) return reject(new Error('The video stopped playing. Try again.'));
+                window.requestAnimationFrame(step);
+            };
+            step();
+        });
+        recorder.stop();
+        await stopped;
+        return new Blob(chunks, {type});
+    } finally {
+        if (onHide) document.removeEventListener('visibilitychange', onHide);
+        video.pause();
+        source?.disconnect();
+        stream.getTracks().forEach(track => track.stop());
+        URL.revokeObjectURL(video.src);
+    }
+}
+
 async function openRajanStoryEditor(file) {
     const W = RAJAN_STORY_W;
     const H = RAJAN_STORY_H;
     const uid = rajanSocialUser().uid;
-    const original = await loadRajanStoryPhoto(file);
+    const video = file.type.startsWith('video/') ? await loadRajanStoryVideo(file) : null;
+    const original = video || await loadRajanStoryPhoto(file);
+    // A video element is sized by the page, so its real size is kept here.
+    if (video) Object.assign(video, {width: video.videoWidth, height: video.videoHeight});
+    const seconds = video ? Math.min(RAJAN_CLIP, video.duration) : 0;
+    let from = 0;
+    let withSound = true;
     const fitted = original.height < original.width * 1.4;
     const cover = Math.max(W / original.width, H / original.height);
     const fit = Math.min(W * (fitted ? .84 : 1) / original.width, H * .68 / original.height);
@@ -107,22 +216,39 @@ async function openRajanStoryEditor(file) {
     };
 
     // ---------- Picture ----------
-    const paintLook = () => {
-        look = rajanStoryEffect(original, RAJAN_STORY_EFFECTS[effect][1]);
-        // Shrinking and enlarging in small steps blurs in every browser.
-        const scale = Math.max(W / look.width, H / look.height);
-        blurred = rajanCanvas(W, H);
-        blurred.getContext('2d').drawImage(look, (W - look.width * scale) / 2, (H - look.height * scale) / 2, look.width * scale, look.height * scale);
-        for (const part of [2, 4, 8, 16, 32, 64, 32, 16, 8, 4]) {
-            const step = rajanCanvas(W / part, H / part);
+    // Shrinking and enlarging in small steps blurs in every browser. A video repeats this for each frame.
+    const blurSteps = [4, 8, 16, 32, 64, 32, 16, 8, 4].map(part => rajanCanvas(W / part, H / part));
+    const paintBlur = source => {
+        const scale = Math.max(W / original.width, H / original.height) / 4;
+        const width = original.width * scale, height = original.height * scale;
+        blurred = source;
+        blurSteps.forEach((step, i) => {
             const smooth = step.getContext('2d');
             smooth.imageSmoothingQuality = 'high';
-            smooth.drawImage(blurred, 0, 0, step.width, step.height);
+            if (i) smooth.drawImage(blurred, 0, 0, step.width, step.height);
+            else withEffect(smooth, () => smooth.drawImage(source, (step.width - width) / 2, (step.height - height) / 2, width, height));
             blurred = step;
-        }
+        });
         const shade = blurred.getContext('2d');
         shade.fillStyle = '#0c101433';
         shade.fillRect(0, 0, blurred.width, blurred.height);
+    };
+    // Photos are recoloured once. Video frames go through the same matrix as a canvas filter.
+    const colors = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const withEffect = (target, draw) => {
+        const filter = video && RAJAN_STORY_EFFECTS[effect][1] && 'filter' in target;
+        if (filter) target.filter = 'url(#rajanStoryColors)';
+        draw();
+        if (filter) target.filter = 'none';
+    };
+    const paintLook = () => {
+        const matrix = RAJAN_STORY_EFFECTS[effect][1];
+        if (video) {
+            const rows = matrix && [0, 4, 8].map(i => [...matrix.slice(i, i + 3), 0, matrix[i + 3] / 255].join(' ')).join(' ');
+            colors.innerHTML = rows ? '<filter id="rajanStoryColors" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">' +
+                '<feColorMatrix values="' + rows + ' 0 0 0 1 0"/></filter>' : '';
+        } else look = rajanStoryEffect(original, matrix);
+        paintBlur(look);
     };
 
     const setFont = (target, item) => {
@@ -219,7 +345,8 @@ async function openRajanStoryEditor(file) {
         target.clearRect(0, 0, W, H);
         strokes.forEach(line => drawStroke(target, line));
     };
-    const paint = target => {
+    const paint = (target, source = look) => {
+        if (video && background === 'blur' && (original.width * photo.s < W - 2 || original.height * photo.s < H - 2)) paintBlur(source);
         if (background === 'blur') {
             target.imageSmoothingQuality = 'high';
             target.drawImage(blurred, 0, 0, W, H);
@@ -230,11 +357,11 @@ async function openRajanStoryEditor(file) {
         target.save();
         place(target, photo);
         // Rounded corners while the photo sits inside the picture.
-        if (look.width * photo.s < W - 2) {
-            box(target, look.width, look.height, 24 / photo.s);
+        if (original.width * photo.s < W - 2) {
+            box(target, original.width, original.height, 24 / photo.s);
             target.clip();
         }
-        target.drawImage(look, -look.width / 2, -look.height / 2);
+        withEffect(target, () => target.drawImage(source, -original.width / 2, -original.height / 2, original.width, original.height));
         target.restore();
         target.drawImage(layer, 0, 0);
         items.forEach(item => drawItem(target, item));
@@ -504,7 +631,9 @@ async function openRajanStoryEditor(file) {
         };
         const listen = (buffer, start) => { trial?.stop(); trial = playRajanClip(buffer, start); };
         const use = next => { trial?.stop(); trial = null; playing?.stop(); playing = null; sheet.close(); setMusic(next); };
+        const time = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
         const list = element('div');
+        list.append(element('h3', 'Social tunes'));
         for (const [tune, {name}] of Object.entries(RAJAN_TUNES)) {
             const row = element('div', null, 'rs-row');
             const play = rajanSocialButton('', async () => {
@@ -534,13 +663,20 @@ async function openRajanStoryEditor(file) {
             const sound = input.files[0];
             input.value = '';
             if (!sound) return;
-            own.disabled = true;
-            own.textContent = 'Opening...';
+            const name = (sound.name.replace(/\.[^.]*$/, '').trim() || 'My sound').slice(0, 60);
+            await choosePart(own, name, () => readRajanSound(sound));
+        };
+        // Opens a recording and lets the member pick 15 seconds of it.
+        const choosePart = async (button, name, load, credit) => {
+            const text = button.textContent;
             const mine = ++turn;
+            trial?.stop();
+            trial = null;
+            button.disabled = true;
+            button.textContent = 'Opening...';
             try {
-                const buffer = await readRajanSound(sound);
+                const buffer = await load();
                 if (mine !== turn) return;
-                const name = (sound.name.replace(/\.[^.]*$/, '').trim() || 'My sound').slice(0, 60);
                 const from = element('input');
                 from.type = 'range';
                 from.min = 0;
@@ -548,7 +684,6 @@ async function openRajanStoryEditor(file) {
                 from.max = Math.max(0, buffer.duration - RAJAN_CLIP);
                 from.value = 0;
                 from.setAttribute('aria-label', 'Start of the clip');
-                const time = seconds => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
                 const label = element('p', null, 'muted note-hint');
                 const describe = () => {
                     label.textContent = time(+from.value) + ' to ' + time(Math.min(buffer.duration, +from.value + RAJAN_CLIP));
@@ -558,17 +693,90 @@ async function openRajanStoryEditor(file) {
                 describe();
                 const pick = rajanSocialButton('Use this part', async () => {
                     const start = +from.value;
-                    use({name, tune: 'own', start, buffer, audio: await cutRajanClip(buffer, start)});
+                    use({name, tune: 'own', start, buffer, credit, audio: await cutRajanClip(buffer, start)});
                 });
                 pick.className = 'primary';
-                list.replaceChildren(element('h3', name), from, label, pick);
-                own.hidden = note.hidden = true;
+                const chosen = element('div');
+                chosen.append(element('h3', name));
+                if (credit) chosen.append(element('p', credit.artist + ' · ' + credit.license, 'muted'));
+                chosen.append(from, label, pick);
+                sheet.append(chosen);
+                own.hidden = note.hidden = list.hidden = library.hidden = true;
                 listen(buffer, 0);
-            } catch (error) { alert(error.message); }
-            finally { own.disabled = false; own.textContent = 'Choose from phone'; }
+            } catch (error) { if (mine === turn) alert(error.message); }
+            finally { button.disabled = false; button.textContent = text; }
         };
-        const note = element('p', 'Up to 15 seconds plays with your story. Use a sound you made or have permission to share.', 'muted note-hint');
-        sheet.append(own, input, note, list);
+
+        const library = element('div', null, 'music-library');
+        const form = element('form', null, 'music-search');
+        const words = element('input');
+        words.type = 'search';
+        words.placeholder = 'Search free music';
+        words.maxLength = 80;
+        words.setAttribute('aria-label', 'Search free music');
+        const go = element('button', 'Search');
+        go.className = 'primary';
+        form.append(words, go);
+        const ideas = element('div', null, 'music-ideas');
+        const found = element('div');
+        const state = element('p', null, 'muted note-hint');
+        state.setAttribute('role', 'status');
+        const more = rajanSocialButton('Show more', async () => find(false));
+        more.hidden = true;
+        let asked = '';
+        let next = 0;
+        let search = 0;
+        const find = async fresh => {
+            const mine = ++search;
+            if (fresh) { asked = words.value.trim(); next = 0; found.replaceChildren(); }
+            if (!asked) return;
+            list.hidden = true;
+            more.hidden = true;
+            state.textContent = 'Searching...';
+            try {
+                const result = await searchRajanMusic(asked, next);
+                if (mine !== search) return;
+                next = result.next;
+                for (const track of result.tracks) {
+                    const row = element('div', null, 'rs-row');
+                    const play = rajanSocialButton('', async () => {
+                        const mine = ++turn;
+                        play.classList.add('loading');
+                        try {
+                            const buffer = await openRajanTrack(track);
+                            if (mine === turn) listen(buffer, 0);
+                        } finally { play.classList.remove('loading'); }
+                    });
+                    play.className = 'person';
+                    play.innerHTML = '<span class="tune-icon">' + rajanIcon('play') + '</span>';
+                    const about = element('span', null, 'track');
+                    about.append(element('strong', track.name),
+                        element('small', track.credit.artist + ' · ' + time(track.seconds) + ' · ' + track.credit.license));
+                    play.append(about);
+                    play.setAttribute('aria-label', 'Play ' + track.name);
+                    const pick = rajanSocialButton('Use', async () => choosePart(pick, track.name, () => openRajanTrack(track), track.credit));
+                    pick.setAttribute('aria-label', 'Use ' + track.name);
+                    row.append(play, pick);
+                    found.append(row);
+                }
+                state.textContent = found.children.length ? '' : 'No free music found for "' + asked + '". Try another word.';
+                more.hidden = next === null || !result.tracks.length;
+            } catch (error) { if (mine === search) state.textContent = error.message; }
+        };
+        form.onsubmit = event => { event.preventDefault(); words.blur(); find(true); };
+        words.oninput = () => {
+            if (words.value) return;
+            search++;
+            found.replaceChildren();
+            state.textContent = '';
+            more.hidden = true;
+            list.hidden = false;
+        };
+        for (const idea of RAJAN_MUSIC_IDEAS)
+            ideas.append(rajanSocialButton(idea, async () => { words.value = idea; await find(true); }));
+        library.append(form, ideas, state, found, more);
+        const note = element('p', 'Up to 15 seconds plays with your story. From your phone, use a sound you made or have permission to share. Search results come from Wikimedia Commons, and your story credits the artist.', 'muted note-hint');
+        sheet.append(library, list, own, input, note);
     }
 
     // ---------- Drawing and effects ----------
@@ -626,12 +834,16 @@ async function openRajanStoryEditor(file) {
         openTray(row);
     }
     function openMore() {
-        const sheet = panel('Photo and background');
+        const sheet = panel(video ? 'Video and background' : 'Photo and background');
         const options = element('div', null, 'menu-list');
         const option = (label, action) => options.append(rajanSocialButton(label, async () => { sheet.close(); action(); change(); }));
         option('Fill the screen', () => Object.assign(photo, {x: W / 2, y: H / 2, r: 0, s: cover}));
-        option('Show the whole photo', () => Object.assign(photo, {x: W / 2, y: H / 2, r: 0, s: fit}));
+        option(video ? 'Show the whole video' : 'Show the whole photo', () => Object.assign(photo, {x: W / 2, y: H / 2, r: 0, s: fit}));
         option('Blurred background', () => { background = 'blur'; });
+        if (video) option(withSound ? 'Turn off the video\'s sound' : 'Turn on the video\'s sound', () => {
+            withSound = !withSound;
+            video.muted = !withSound;
+        });
         sheet.append(options, element('h3', 'Background colour'), colorRow(background, color => { background = color; sheet.close(); change(); }));
     }
 
@@ -649,10 +861,28 @@ async function openRajanStoryEditor(file) {
         if (busy) return false;
         busy = true;
         view.classList.add('sending');
+        select(null);
         try {
-            const whole = await saveStory(picture(), null, {
+            let clip;
+            if (video) {
+                playing?.hold(true);
+                status.textContent = 'Preparing video...';
+                video.pause();
+                video.currentTime = from;
+                await new Promise(resolve => video.addEventListener('seeked', resolve, {once: true}));
+            }
+            const still = picture();
+            if (video) {
+                const blob = await recordRajanStory(file, from, seconds, withSound, paint, done => {
+                    status.textContent = 'Preparing video ' + Math.round(done * 100) + '%';
+                });
+                clip = {blob, seconds: Math.round(seconds * 10) / 10 || .1};
+            }
+            const whole = await saveStory(still, null, {
+                video: clip,
+                onProgress: done => { status.textContent = 'Uploading ' + Math.round(done * 100) + '%'; },
                 caption: caption.value.trim(),
-                music: music && {name: music.name, tune: music.tune},
+                music: music && {name: music.name, tune: music.tune, ...(music.credit && {credit: music.credit})},
                 audio: music?.audio,
                 close
             });
@@ -665,7 +895,9 @@ async function openRajanStoryEditor(file) {
             return true;
         } finally {
             busy = false;
+            status.textContent = '';
             view.classList.remove('sending');
+            if (view.open) resume();
         }
     };
     const shareClose = async () => {
@@ -695,7 +927,7 @@ async function openRajanStoryEditor(file) {
     const tools = element('div', null, 'editor-tools');
     tools.append(iconButton('Text', 'text', async () => editText()), iconButton('Stickers', 'sticker', async () => openStickers()),
         iconButton('Music', 'music', openMusic), iconButton('Draw', 'brush', async () => openDrawing()),
-        iconButton('Effects', 'effects', async () => openEffects()), iconButton('Photo and background', 'down', async () => openMore()));
+        ...(video && !('filter' in context) ? [] : [iconButton('Effects', 'effects', async () => openEffects())]), iconButton('Photo and background', 'down', async () => openMore()));
     const caption = element('input', null, 'editor-caption');
     caption.maxLength = 200;
     caption.placeholder = 'Add a caption...';
@@ -709,15 +941,68 @@ async function openRajanStoryEditor(file) {
     friends.append('Close Friends');
     const bar = element('div', null, 'editor-share');
     bar.append(mine, friends, iconButton('Share options', 'next', async () => openShare(), 'editor-next'));
+    const status = element('p', null, 'editor-status');
+    status.setAttribute('role', 'status');
+    // Plays the chosen part again and again behind the text and stickers.
+    const resume = () => {
+        if (!video) return;
+        playing?.hold(false);
+        video.play().catch(() => {});
+        const frame = () => {
+            if (!view.open || busy) return;
+            if (video.ended || video.currentTime >= from + seconds || video.currentTime < from - .5) {
+                video.currentTime = from;
+                video.play().catch(() => {});
+            }
+            redraw();
+            window.requestAnimationFrame(frame);
+        };
+        frame();
+    };
+    const trim = element('label', null, 'editor-trim');
+    if (video && video.duration > RAJAN_CLIP + .5) {
+        const time = value => Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2, '0');
+        const slider = element('input');
+        const label = element('span');
+        slider.type = 'range';
+        slider.min = 0;
+        slider.max = video.duration - RAJAN_CLIP;
+        slider.step = .1;
+        slider.value = 0;
+        slider.setAttribute('aria-label', 'Part of the video');
+        slider.oninput = () => {
+            from = +slider.value;
+            changed = true;
+            video.currentTime = from;
+            label.textContent = time(from) + ' to ' + time(from + RAJAN_CLIP);
+        };
+        label.textContent = '0:00 to ' + time(RAJAN_CLIP);
+        trim.append(slider, label);
+    } else trim.hidden = true;
     pill.hidden = selection.hidden = tray.hidden = true;
-    stage.append(canvas, iconButton('Back', 'back', async () => leave(), 'editor-back'), pill, tools, bin, selection, tray);
-    view.append(stage, caption, bar);
+    stage.append(canvas, iconButton('Back', 'back', async () => leave(), 'editor-back'), pill, tools, bin, selection, tray, status);
+    if (video) {
+        // Browsers decode a video only while it is part of the page.
+        video.className = 'editor-source';
+        colors.setAttribute('class', 'editor-source');
+        stage.prepend(video, colors);
+    }
+    view.append(stage, trim, caption, bar);
 
-    const onHide = () => playing?.hold(document.hidden);
+    const onHide = () => {
+        if (busy) return;
+        playing?.hold(document.hidden);
+        if (document.hidden) video?.pause();
+        else video?.play().catch(() => {});
+    };
     document.addEventListener('visibilitychange', onHide);
     view.oncancel = event => { event.preventDefault(); leave(); };
     view.onclose = () => {
         playing?.stop();
+        if (video) {
+            video.pause();
+            URL.revokeObjectURL(video.src);
+        }
         document.removeEventListener('visibilitychange', onHide);
         document.body.classList.remove('story-editing');
         view.remove();
@@ -727,4 +1012,5 @@ async function openRajanStoryEditor(file) {
     document.body.append(view);
     document.body.classList.add('story-editing');
     view.showModal();
+    resume();
 }

@@ -1,4 +1,5 @@
-// Story music: tunes made by the app itself, or up to 15 seconds of a sound file from the phone.
+// Story music: tunes made by the app itself, or up to 15 seconds of a sound file from the phone
+// or of a freely licensed recording from Wikimedia Commons.
 
 const RAJAN_CLIP = 15;
 const RAJAN_RATE = 32000;
@@ -175,6 +176,91 @@ async function readRajanSound(file) {
     } finally { URL.revokeObjectURL(url); }
     return openRajanAudio().decodeAudioData(await file.arrayBuffer())
         .catch(() => { throw new Error('This sound file cannot be played.'); });
+}
+
+// ---------- Free music library ----------
+// Only licences that let anyone reuse and cut the music. ShareAlike is left out, because the
+// member's whole story would have to carry the same licence.
+const RAJAN_MUSIC_LICENSE = /^(CC0|Public domain|CC BY \d\.\d)$/;
+const RAJAN_MUSIC_IDEAS = ['Sitar', 'Tabla', 'Bansuri', 'Hindi song', 'Raga', 'Bhajan', 'Guitar', 'Piano', 'Drums', 'Electronic', 'Jazz', 'Violin'];
+const rajanPlainText = html => new window.DOMParser().parseFromString(html || '', 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+
+function rajanLibraryTrack(page) {
+    const info = page.videoinfo?.[0];
+    const about = info?.extmetadata;
+    if (!about || about.NonFree?.value || !(info.duration >= 10 && info.duration <= 600)) return null;
+    let license = rajanPlainText(about.LicenseShortName?.value);
+    if (license === 'CC0 1.0') license = 'CC0';
+    const artist = rajanPlainText(about.Artist?.value).slice(0, 120);
+    if (!RAJAN_MUSIC_LICENSE.test(license) || (!artist && license.startsWith('CC BY'))) return null;
+    // Commons makes an MP3 copy of most recordings, which every phone can play.
+    const copies = [...(info.derivatives || []).map(copy => ({src: copy.src, type: copy.type || ''})), {src: info.url, type: info.mime || ''}];
+    const copy = copies.find(({type}) => /mpeg|mp3/.test(type)) || copies.find(({type}) => document.createElement('audio').canPlayType(type));
+    if (!copy || !/^https:\/\/upload\.wikimedia\.org\//.test(copy.src)) return null;
+    return {
+        name: page.title.replace(/^File:/, '').replace(/\.[^.]*$/, '').replaceAll('_', ' ').trim().slice(0, 60),
+        seconds: info.duration,
+        src: copy.src,
+        credit: {
+            artist: artist || 'Unknown artist',
+            license,
+            page: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_')).replaceAll('%3A', ':')
+        }
+    };
+}
+
+// Most results have another licence, so this reads on until a screen of usable ones is found.
+async function searchRajanMusic(words, offset = 0) {
+    const tracks = [];
+    for (let tries = 0; tries < 4 && tracks.length < 10 && offset !== null; tries++) {
+        const query = new URLSearchParams({
+            action: 'query', format: 'json', formatversion: 2, origin: '*',
+            generator: 'search', gsrnamespace: 6, gsrlimit: 50, gsroffset: offset,
+            // LL-Q files are single spoken words.
+            gsrsearch: words + ' filetype:audio -intitle:"LL-Q" -intitle:pronunciation',
+            prop: 'videoinfo', viprop: 'url|size|mime|extmetadata|derivatives', viextmetadatalanguage: 'en',
+            viextmetadatafilter: 'LicenseShortName|Artist|NonFree'
+        });
+        const response = await fetch('https://commons.wikimedia.org/w/api.php?' + query).catch(() => null);
+        const data = response?.ok ? await response.json().catch(() => null) : null;
+        if (!data || data.error) throw new Error('The music library did not open. Check your internet and try again.');
+        const pages = Object.values(data.query?.pages || {}).sort((a, b) => a.index - b.index);
+        tracks.push(...pages.map(rajanLibraryTrack).filter(Boolean));
+        offset = data.continue?.gsroffset ?? null;
+    }
+    return {tracks, next: offset};
+}
+
+async function openRajanTrack(track) {
+    const response = await fetch(track.src).catch(() => null);
+    if (!response?.ok) throw new Error('This track did not open. Try another one.');
+    return openRajanAudio().decodeAudioData(await response.arrayBuffer())
+        .catch(() => { throw new Error('This track cannot be played here. Try another one.'); });
+}
+
+// The licence asks for the artist, a link to the source and licence, and a note about changes.
+function rajanMusicCredit({name, credit}) {
+    const view = panel('Music');
+    const link = (text, href) => {
+        const item = element('a', text);
+        item.href = href;
+        item.target = '_blank';
+        item.rel = 'noopener';
+        return item;
+    };
+    const line = (label, value) => {
+        const row = element('p', label + ': ', 'music-credit');
+        row.append(value);
+        return row;
+    };
+    const version = credit.license.match(/^CC BY (\d\.\d)$/)?.[1];
+    const terms = version ? 'https://creativecommons.org/licenses/by/' + version + '/' :
+        credit.license === 'CC0' ? 'https://creativecommons.org/publicdomain/zero/1.0/' : null;
+    view.append(element('h3', name), line('Artist', credit.artist),
+        line('Licence', terms ? link(credit.license, terms) : credit.license),
+        line('Source', link('Wikimedia Commons', credit.page)),
+        element('p', 'This story uses a part of up to 15 seconds, in mono.', 'muted note-hint'));
+    return view;
 }
 
 async function cutRajanClip(buffer, start) {
