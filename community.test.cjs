@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/app.js') + read('js/settings.js') + read('js/stories.js') + read('js/install.js');
+  js = read('js/app.js') + read('js/settings.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -151,7 +151,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,encodeRajanClip,decodeRajanClip};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -453,6 +453,45 @@ async function run() {
   await wait(() => !a.el('#storiesList small'));
   await b.api.renderRajanStories();
   check(!b.el('#storiesList small'), 'owner removes story for both users');
+
+  const wave = Float32Array.from({ length: 32000 }, (_, i) => 0.4 * Math.sin(i / 12));
+  const clip = a.api.encodeRajanClip(wave);
+  const heard = a.api.decodeRajanClip(clip);
+  const noise = wave.reduce((sum, v, i) => sum + (v - heard[i]) ** 2, 0) / wave.reduce((sum, v) => sum + v * v, 0);
+  check(clip.length < 22000 && heard.length === 32000 && noise < 0.001, 'a sound clip survives packing');
+
+  // bravo shares with Close Friends: alpha sees it only while on the list.
+  const closeStory = { caption: 'Sirf doston ke liye', music: { name: 'My tune', tune: 'own' }, audio: clip, close: true };
+  await b.api.saveStory(photo, null);
+  await b.api.saveStory(photo, null, closeStory);
+  check(!(await a.db.collection('stories').doc(b.uid).get().catch(() => null))?.exists, 'a Close Friends story replaces the public one');
+  await a.api.renderRajanStories();
+  check(!a.el('#storiesList small'), 'a member outside the list does not see the Close Friends story');
+  b.api.closeFriendsPanel();
+  await wait(() => b.find('Add @alpha'));
+  await b.find('Add @alpha').onclick();
+  await a.api.renderRajanStories();
+  await wait(() => a.el('#storiesList .close-friends'));
+  await a.el('#storiesList .close-friends').onclick();
+  check(
+    a.el('.story-view').textContent.includes('Sirf doston ke liye') && a.el('.story-view').textContent.includes('My tune') &&
+      !!a.el('.close-badge') && !a.find('Share story'),
+    'a listed member opens the story with its caption and music, without a share link',
+  );
+  a.el('.story-view').close();
+  await b.find('Remove @alpha').onclick();
+  b.el('.rs-panel').close();
+  await a.api.renderRajanStories();
+  check(!a.el('#storiesList .story:nth-child(2)'), 'removing a member from the list hides the story from them');
+  await b.api.saveStory(photo, null, { caption: 'Sabke liye', music: { name: 'Chill evening', tune: 'chill' } });
+  await a.api.renderRajanStories();
+  await a.el('#storiesList .story:nth-child(2)').onclick();
+  check(a.el('.story-caption').textContent === 'Sabke liye' && !a.el('.close-badge'), 'a public story keeps its caption');
+  a.el('.story-view').close();
+  await b.api.renderRajanStories();
+  await b.el('#storiesList .story:nth-child(2)').onclick();
+  await b.find('More').onclick();
+  await b.find('Remove story').onclick();
   await b.find('Comments').onclick();
   await b.find('Delete').onclick();
   await b.find('Like').onclick();

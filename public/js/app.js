@@ -2497,21 +2497,28 @@ async function activityInbox(){
     }catch(err){status.textContent='Could not load notifications. '+err.message}
 }
 const storyDay=86400000;
-async function saveStory(photo,reelId){
+// One story per account: a new one replaces the old one, whichever audience that had.
+// Returns false when the caption and music could not be kept.
+async function saveStory(photo,reelId,{caption,music,audio,close}={}){
     const user=rajanSocialUser(),username=await handleFor(user.uid);
     if(!username)throw Error('Set up a username first.');
-    await db.collection('stories').doc(user.uid).set({username,photo,reelId,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-}
-async function uploadRajanStory(input){
-    const file=input.files[0];if(!file)return;
-    input.value='';
-    if(!confirm('Share this photo with verified members for 24 hours? It replaces your current story.'))return;
-    const b=document.getElementById('addStoryButton');if(b)b.disabled=true;
-    try{await saveStory(await rajanCompressImage(file),null);
-        if(document.getElementById('profileGrid'))await showProfile();
-        else await renderRajanStories();
-        alert('Story share ho gayi! 24 ghante tak dikhegi.')}
-    catch(err){alert('Story failed: '+err.message)}finally{if(b)b.disabled=false}
+    const createdAt=firebase.firestore.FieldValue.serverTimestamp();
+    const story={username,photo,reelId,createdAt};
+    const [ref,other]=(close?['closeStories','stories']:['stories','closeStories']).map(name=>db.collection(name).doc(user.uid));
+    const clip=ref.collection('media').doc('music');
+    const batch=db.batch();
+    batch.set(ref,{...story,...(caption&&{caption}),...(music&&{music})});
+    if(audio)batch.set(clip,{audio,createdAt});else batch.delete(clip);
+    batch.delete(other);
+    batch.delete(other.collection('media').doc('music'));
+    try{await batch.commit();return true}
+    catch(err){
+        if(err.code!=='permission-denied')throw err;
+        if(close)throw Error('Close Friends needs the latest Firebase rules. Your story was not shared.');
+        // Until those rules are published, only a plain story can be saved.
+        await ref.set(story);
+        return !caption&&!music;
+    }
 }
 async function renderRajanStories(){
     const list=document.getElementById('storiesList');
@@ -2524,7 +2531,7 @@ async function renderRajanStories(){
             const data=doc.data();
             const item=rajanStoryItem(doc);
             item.append(element('small','@'+data.username));
-            list.append(markRajanContent(item,doc.id));
+            list.append(markRajanContent(item,doc.id,data.caption));
         }
     }catch(err){list.append(element('small','Stories unavailable. Refresh to try again.'))}
 }
@@ -2554,7 +2561,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActiv
 
 // Browser and Android system bars follow the dark Reels screen.
 if(window.MutationObserver)new window.MutationObserver(()=>{
-    const dark=['reels-page','story-open'].some(name=>document.body.classList.contains(name));
+    const dark=['reels-page','story-open','story-editing'].some(name=>document.body.classList.contains(name));
     document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#0c1014':'#ffffff');
     window.SocialAndroid?.setDarkBars(dark);
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
@@ -2601,6 +2608,13 @@ const RAJAN_ICONS = {
     eye: '<path d="M1.8 12S5.5 5.5 12 5.5 22.2 12 22.2 12 18.5 18.5 12 18.5 1.8 12 1.8 12Z"/><circle cx="12" cy="12" r="3"/>',
     repost: '<path d="M5 14V9a3.5 3.5 0 0 1 3.5-3.5H17M14 2.5l3 3-3 3M19 10v5a3.5 3.5 0 0 1-3.5 3.5H7M10 21.5l-3-3 3-3"/>',
     more: '<path d="M4 8.5h17M4 15.5h11"/>',
+    text: '<path d="M2.5 19 8 5l5.5 14M4.5 14.5h7"/><circle cx="18" cy="15.5" r="3.5"/><path d="M21.5 12v7"/>',
+    sticker: '<path d="M13.5 21H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5h8a5 5 0 0 1 5 5v5.5Z"/><path d="M21 13.5h-3a4.5 4.5 0 0 0-4.5 4.5v3M8.5 8.5v1M15 8.5v1M7.5 13c1 1.600 2.400 2.300 4 2.200"/>',
+    music: '<path d="M9 18V5.500l11-2.500v12.500M9 10l11-2.500"/><circle cx="6.300" cy="18" r="2.700"/><circle cx="17.300" cy="15.500" r="2.700"/>',
+    brush: '<path d="M20.500 3.500c-4 1.500-8 5.500-10 9.500l2.500 2.500c4-2 6.500-7 7.500-12ZM10 13.500c-3 0-4 2-4 4 0 1.500-1 2.500-2.500 3 4 1.500 9 0 9-4.500M5 3v5M2.500 5.500h5"/>',
+    effects: '<path d="M12.500 4H8a4.500 4.500 0 0 0-4.500 4.500V16A4.500 4.500 0 0 0 8 20.500h7.500A4.500 4.500 0 0 0 20 16v-4.500M18 2.500l1 2.800 2.800 1-2.800 1-1 2.800-1-2.800-2.800-1 2.800-1Z"/>',
+    star: '<path d="m12 3 2.700 5.800 6.300.8-4.600 4.300 1.200 6.300L12 17.100l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8Z"/>',
+    next: '<path d="m9 5 7 7-7 7"/>',
     down: '<path d="m5 9 7 7 7-7"/>',
     back: '<path d="M21 12H4m7-8-8 8 8 8"/>',
     compose: '<path d="M12 3.5H8A4.5 4.5 0 0 0 3.5 8v8A4.5 4.5 0 0 0 8 20.5h8a4.5 4.5 0 0 0 4.5-4.5v-4"/><path d="m9 15 .7-3.5L18.5 2.7a1.7 1.7 0 0 1 2.8 2.8L12.5 14.3Z"/>',
@@ -3052,7 +3066,12 @@ function pickRajanStory() {
     input.type = 'file';
     input.accept = 'image/*';
     input.hidden = true;
-    input.onchange = () => uploadRajanStory(input).finally(() => input.remove());
+    input.onchange = async () => {
+        input.remove();
+        if (!input.files[0]) return;
+        try { await openRajanStoryEditor(input.files[0]); }
+        catch (error) { alert('Story failed: ' + error.message); }
+    };
     document.body.append(input);
     input.click();
 }
@@ -3060,7 +3079,23 @@ function pickRajanStory() {
 async function activeRajanStories() {
     const snap = await db.collection('stories').where('createdAt', '>', new Date(Date.now() - storyDay + 60000))
         .orderBy('createdAt', 'desc').limit(20).get({source: 'server'});
-    return snap.docs;
+    // A slow Close Friends lookup must not hold back the public stories.
+    const close = await Promise.race([
+        closeRajanStories().catch(error => { console.warn('Close Friends:', error); return []; }),
+        new Promise(resolve => setTimeout(resolve, 3000, []))
+    ]);
+    const time = doc => doc.data().createdAt.toMillis();
+    return [...snap.docs, ...close].sort((a, b) => time(b) - time(a));
+}
+
+// Close Friends stories by this member and by everyone who has them on their list.
+async function closeRajanStories() {
+    const uid = rajanSocialUser().uid;
+    const lists = await db.collection('closeFriends').where('friendId', '==', uid).limit(100).get({source: 'server'});
+    const found = await Promise.all([uid, ...lists.docs.map(doc => doc.data().ownerId)].map(id =>
+        // The rules refuse a story that has expired or never existed.
+        db.collection('closeStories').doc(id).get({source: 'server'}).catch(() => null)));
+    return found.filter(doc => doc?.exists && doc.data().createdAt.toMillis() + storyDay > Date.now());
 }
 
 // Story circle that disappears when the story expires. The caller adds the label.
@@ -3069,6 +3104,7 @@ function rajanStoryItem(doc) {
     const item = rajanSocialButton('', () => viewRajanStory(doc.ref));
     item.className = 'story';
     item.dataset.story = doc.id;
+    item.classList.toggle('close-friends', doc.ref.parent.id === 'closeStories');
     const ring = element('span', null, 'story-ring');
     if (data.photo) {
         const thumb = element('img');
@@ -3156,10 +3192,10 @@ async function renderRajanNotes() {
     for (const doc of stories) {
         if (doc.id === uid || others.some(note => note.id === doc.id)) continue;
         const item = rajanStoryItem(doc);
-        item.className = 'note';
+        item.classList.replace('story', 'note');
         item.prepend(element('span', doc.data().photo ? 'New story' : 'New reel', 'bubble'));
         item.append(element('span', doc.data().username));
-        list.append(markRajanContent(item, doc.id));
+        list.append(markRajanContent(item, doc.id, doc.data().caption));
     }
 }
 
@@ -3179,8 +3215,8 @@ async function renderRajanProfileNote() {
 async function renderRajanHighlight(uid) {
     const list = document.querySelector('.highlights');
     try {
-        const doc = await db.collection('stories').doc(uid).get({source: 'server'});
-        if (!doc.exists || !list?.isConnected) return;
+        const doc = (await loadRajanStory(uid)).snap;
+        if (!list?.isConnected) return;
         const item = rajanStoryItem(doc);
         item.append(element('span', 'Story'));
         list.append(item);

@@ -1,17 +1,23 @@
 // Full-screen story viewer. Each account has one story, so the viewer moves from member to member.
 
 const rajanStoryHearts = new Set();
+let rajanStoryMuted = false;
 
 async function loadRajanStory(id) {
-    let snap;
-    try { snap = await db.collection('stories').doc(id).get({source: 'server'}); }
-    catch (error) {
-        // The rules refuse a story that is older than 24 hours or was removed.
-        throw error.code === 'permission-denied' ? new Error('Story expired.') : error;
+    for (const name of ['stories', 'closeStories']) {
+        let snap;
+        try { snap = await db.collection(name).doc(id).get({source: 'server'}); }
+        catch (error) {
+            // The rules refuse a story that is older than 24 hours, was removed or is for others.
+            if (error.code === 'permission-denied') continue;
+            throw error;
+        }
+        const data = snap.data();
+        if (data && Date.now() < data.createdAt.toMillis() + storyDay) {
+            return {id, ref: snap.ref, snap, data, close: name === 'closeStories'};
+        }
     }
-    const data = snap.data();
-    if (!data || Date.now() >= data.createdAt.toMillis() + storyDay) throw new Error('Story expired.');
-    return {id, ref: snap.ref, data};
+    throw new Error('Story expired.');
 }
 
 async function viewRajanStory(ref) {
@@ -26,6 +32,7 @@ async function viewRajanStory(ref) {
     // Anything in this set holds the story still: a held finger, an open menu, typing.
     const holds = new Set();
     let video = null;
+    let music = null;
     let expiry = 0;
     let turn = 0;
 
@@ -33,6 +40,7 @@ async function viewRajanStory(ref) {
         if (on) holds.add(reason);
         else holds.delete(reason);
         view.classList.toggle('held', holds.size > 0);
+        music?.hold(holds.size > 0);
         if (!video) return;
         if (holds.size) video.pause();
         else video.play().catch(() => {});
@@ -68,8 +76,10 @@ async function viewRajanStory(ref) {
         const own = id === uid;
         video?.pause();
         video = null;
+        music?.stop();
+        music = null;
         holds.clear();
-        view.classList.remove('held');
+        view.classList.remove('held', 'with-music');
         view.setAttribute('aria-label', 'Story by ' + data.username);
         clearTimeout(expiry);
         expiry = setTimeout(() => view.close(), data.createdAt.toMillis() + storyDay - Date.now());
@@ -87,6 +97,12 @@ async function viewRajanStory(ref) {
         const name = element('strong', data.username);
         name.append(element('time', rajanAgo(data.createdAt.toMillis())));
         text.append(name);
+        if (story.close) {
+            const badge = element('span', null, 'close-badge');
+            badge.innerHTML = rajanIcon('star', true);
+            badge.append('Close Friends');
+            text.append(badge);
+        }
         person.append(rajanAvatar(data.username, id), text);
         head.append(person);
         if (!own) head.append(iconButton('More options', 'more', () => {
@@ -132,13 +148,43 @@ async function viewRajanStory(ref) {
             image.onload = () => {
                 // Tall photos fill the screen; others sit on a blurred copy of themselves.
                 frame.classList.toggle('fitted', image.naturalHeight < image.naturalWidth * 1.4);
+                // Edited stories are exactly 9:16, so nothing near their edges may be cut off.
+                frame.classList.toggle('whole', image.naturalHeight * 9 === image.naturalWidth * 16);
                 bar.className = 'run';
             };
             image.src = data.photo;
             frame.prepend(back, image);
+            if (data.music) playMusic(mine, head, text);
         } else showReel(mine, frame, bar, head, text);
 
+        if (data.caption) frame.append(element('p', data.caption, 'story-caption'));
         view.replaceChildren(frame, own ? ownBar(data) : replyBar(id, data));
+    }
+
+    async function playMusic(mine, head, text) {
+        const {ref, data} = story;
+        view.classList.add('with-music');
+        text.append(element('small', '♫ ' + data.music.name));
+        const sound = iconButton('', 'sound', async () => {
+            rajanStoryMuted = !rajanStoryMuted;
+            music?.mute(rajanStoryMuted);
+            paintSound();
+        });
+        const paintSound = () => {
+            sound.innerHTML = rajanIcon(rajanStoryMuted ? 'muted' : 'sound');
+            sound.setAttribute('aria-label', rajanStoryMuted ? 'Turn sound on' : 'Turn sound off');
+        };
+        paintSound();
+        head.querySelector('.person').after(sound);
+        try {
+            const clip = await loadRajanMusic(data.music, ref);
+            if (mine !== turn || !view.open) return;
+            music = playRajanClip(clip, 0, rajanStoryMuted);
+            music.hold(holds.size > 0);
+        } catch (error) {
+            console.warn('Story music:', error);
+            sound.remove();
+        }
     }
 
     async function showReel(mine, frame, bar, head, text) {
@@ -230,8 +276,11 @@ async function viewRajanStory(ref) {
             heart.classList.toggle('liked', sent);
         };
         paintHeart();
-        form.append(input, send, heart, iconButton('Share story', 'send', () => overlay(
-            sendRajanLink('story', id, 'Story by @' + data.username, 'Story by @' + data.username))), status);
+        form.append(input, send, heart);
+        // A link to a Close Friends story would not open for other people.
+        if (!story.close) form.append(iconButton('Share story', 'send', () => overlay(
+            sendRajanLink('story', id, 'Story by @' + data.username, 'Story by @' + data.username))));
+        form.append(status);
         return form;
     }
 
@@ -244,8 +293,11 @@ async function viewRajanStory(ref) {
             row.append(button);
         };
         add('New story', 'plus', () => { view.close(); pickRajanStory(); });
-        add('Send', 'send', () => overlay(sendRajanLink('story', uid, 'Send story', 'My story')));
-        add('Mention', 'mention', () => overlay(sendRajanLink('story', uid, 'Mention', 'Mentioned you in my story')));
+        if (story.close) add('Close Friends', 'star', () => overlay(closeFriendsPanel()));
+        else {
+            add('Send', 'send', () => overlay(sendRajanLink('story', uid, 'Send story', 'My story')));
+            add('Mention', 'mention', () => overlay(sendRajanLink('story', uid, 'Mention', 'Mentioned you in my story')));
+        }
         add('More', 'dots', () => {
             const menu = overlay(panel('Your story'));
             const options = element('div', null, 'menu-list');
@@ -256,6 +308,8 @@ async function viewRajanStory(ref) {
                     if (!latest.data()?.createdAt.isEqual(data.createdAt)) throw new Error('Story changed. Refresh first.');
                     tx.delete(story.ref);
                 });
+                await story.ref.collection('media').doc('music').delete()
+                    .catch(error => console.warn('Story music:', error));
                 menu.close();
                 view.close();
                 document.querySelectorAll('[data-story="' + uid + '"]').forEach(item => item.remove());
@@ -273,6 +327,7 @@ async function viewRajanStory(ref) {
         turn++;
         clearTimeout(expiry);
         video?.pause();
+        music?.stop();
         document.removeEventListener('visibilitychange', onHide);
         view.remove();
         document.body.classList.remove('story-open');
@@ -322,5 +377,55 @@ function sendRajanLink(kind, id, title, message) {
         });
         if (!rows.children.length) rows.append(element('p', 'Follow someone to send them this story.', 'empty'));
     })().catch(error => rows.replaceChildren(element('p', 'Could not load people. ' + error.message, 'empty')));
+    return view;
+}
+
+// The people who can open this member's Close Friends stories.
+async function rajanCloseFriendIds() {
+    const list = await db.collection('closeFriends').where('ownerId', '==', rajanSocialUser().uid).limit(100).get({source: 'server'});
+    return list.docs.map(doc => doc.data().friendId);
+}
+
+function closeFriendsPanel() {
+    const uid = rajanSocialUser().uid;
+    const view = panel('Close Friends');
+    const rows = element('div');
+    rows.append(element('p', 'Loading...', 'empty'));
+    view.append(element('p', 'Only these people can open your Close Friends stories. They are not told when you add or remove them.', 'muted note-hint'), rows);
+    (async () => {
+        const [listed, followed] = await Promise.all([rajanCloseFriendIds(), rajanFollowedIds()]);
+        const members = new Set(listed);
+        const people = [...new Set([...listed, ...followed])];
+        const names = await Promise.all(people.map(handleFor));
+        rows.replaceChildren();
+        people.forEach((id, i) => {
+            if (!names[i]) return;
+            const row = element('div', null, 'rs-row');
+            const person = element('span', null, 'person');
+            person.append(rajanAvatar(names[i], id), element('strong', '@' + names[i]));
+            const paint = () => {
+                toggle.textContent = members.has(id) ? 'Remove' : 'Add';
+                toggle.setAttribute('aria-label', toggle.textContent + ' @' + names[i]);
+                toggle.classList.toggle('listed', members.has(id));
+            };
+            const toggle = rajanSocialButton('', async () => {
+                const ref = db.collection('closeFriends').doc(uid + '_' + id);
+                if (members.has(id)) {
+                    await ref.delete();
+                    members.delete(id);
+                } else {
+                    if (members.size >= 100) throw new Error('You can add up to 100 people.');
+                    await ref.set({ownerId: uid, friendId: id, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
+                    members.add(id);
+                }
+                paint();
+            });
+            paint();
+            row.append(person, toggle);
+            rows.append(row);
+        });
+        if (!rows.children.length) rows.append(element('p', 'Follow someone to add them here.', 'empty'));
+    })().catch(error => rows.replaceChildren(element('p', error.code === 'permission-denied'
+        ? 'Close Friends needs the latest Firebase rules.' : 'Could not load people. ' + error.message, 'empty')));
     return view;
 }
