@@ -59,6 +59,7 @@ const setup = async (handle, withCode) => {
     apps: [app],
     auth: Object.assign(() => auth, { EmailAuthProvider: f.auth.EmailAuthProvider, Auth: { Persistence: { LOCAL: f.auth.Auth.Persistence.NONE } } }),
     firestore: Object.assign(() => db, {
+      FieldPath: f.firestore.FieldPath,
       FieldValue: f.firestore.FieldValue,
       Timestamp: f.firestore.Timestamp,
     }),
@@ -153,7 +154,7 @@ const setup = async (handle, withCode) => {
     firebase,
     alert: (s) => alerts.push(s),
     confirm: () => true,
-    console: { error: (s, e) => errors.push([s, e?.code]), warn: () => {}, log: () => {} },
+    console: { error: (s, e) => errors.push([s, e?.code]), warn: (s, e) => s === 'Direct read:' && console.log(s, e.message, e.cause?.code || ''), log: () => {} },
     navigator: w.navigator,
     location: w.location,
     fetch: fakeFetch,
