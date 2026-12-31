@@ -57,3 +57,45 @@ test('friend reel found beyond first 100, with older-page navigation',async()=>{
  const fn=run(snippet('function loadRajanFriendsPages(','const RAJAN_SITE'),{document,rajanReelsTab:'friends',rajanReelsUnsub:null,db:{collection:()=>({orderBy:()=>query})},cinemaActive:null,stopCinema:()=>{},element:(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e},rajanReelCard:doc=>{const e=document.createElement('article');e.dataset.id=doc.id;return e},alert:assert.fail},'loadRajanFriendsPages');
  fn(document.querySelector('main'),new Set(['friend']));await new Promise(resolve=>setImmediate(resolve));assert.equal(document.querySelector('article')?.dataset.id,'friend-reel');
 });
+
+test('Seen updates when only the parent receipt changes; older history is accessible',async()=>{
+ const {window}=new JSDOM('<main id="chatMessages"></main>');
+ let parentCallback,msgCallback,unsubs=0,scrolls=0,reads=0;
+ const stamp=n=>({toMillis:()=>n});
+ const messages=Array.from({length:101},(_,i)=>({id:String(i).padStart(3,'0'),data:()=>({senderId:'a',text:'M'+i,createdAt:stamp(i+1)})}));
+ const query={limitToLast:()=>({onSnapshot:cb=>{msgCallback=cb;return ()=>unsubs++}}),endBefore:cursor=>({limitToLast:()=>({get:async()=>({docs:messages.slice(0,messages.indexOf(cursor))})})})};
+ const ref={onSnapshot:cb=>{parentCallback=cb;return ()=>unsubs++},collection:()=>({orderBy:()=>query}),update:async()=>reads++};
+ const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{scrollTo:()=>scrolls++,scrollY:0},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
+ const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),env,'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
+ api.loadChatMessages('a_b',false);
+ parentCallback({exists:true,data:()=>({members:['a','b'],lastReadAt:{}})});
+ msgCallback({docs:messages.slice(-100)});
+ const last=window.document.querySelector('p:last-of-type');
+ const before=scrolls;
+ assert.equal(window.document.querySelector('small'),null);
+ parentCallback({exists:true,data:()=>({members:['a','b'],lastReadAt:{b:stamp(101)}})});
+ assert.equal(window.document.querySelector('small').textContent,'Seen');
+ assert.equal(last,window.document.querySelector('p:last-of-type'));
+ assert.equal(scrolls,before);
+ await window.document.querySelector('.chat-older').onclick();
+ assert.equal(window.document.querySelectorAll('p').length,101);
+ assert.equal(window.document.querySelector('p').textContent,'M0');
+ assert.equal(window.document.querySelector('.chat-older').hidden,true);
+ assert.equal(reads,0);
+ api.stop(); assert.equal(unsubs,2);
+});
+test('simultaneous save actions preserve both items and retain other profile fields',async()=>{
+ const profile={username:'member',saved:[]}; let reads=0;
+ const db={collection:()=>({doc:()=>({})}),runTransaction:async cb=>{let written;const result=await cb({get:async()=>{reads++;return {data:()=>({...profile,saved:[...profile.saved]})}},set:(ref,data,opt)=>{assert.equal(opt.merge,true);written=data}});Object.assign(profile,written);return result}};
+ const fn=run(snippet('let rajanMe = null;','async function loadRajanMe'),{auth:{currentUser:{uid:'a'}},db},'toggleRajanSaved');
+ await Promise.all([fn({uid:'a'},'posts/one'),fn({uid:'a'},'reels/two')]);
+ assert.deepEqual(profile.saved,['posts/one','reels/two']);assert.equal(profile.username,'member');assert.equal(reads,2);
+ await fn({uid:'a'},'posts/one');assert.deepEqual(profile.saved,['reels/two']);
+});
+test('posts and reels with matching IDs receive independent view counts',async()=>{
+ const counts=new Map(), markers=new Set();
+ const db={collection:kind=>({doc:id=>({collection:sub=>({doc:uid=>({path:[kind,id,sub,uid].join('/'),get:async()=>({data:()=>({count:counts.get([kind,id,sub,uid].join('/'))||0})})})})})}),runTransaction:async cb=>cb({get:async r=>({exists:markers.has(r.path)}),set:(r,data)=>{if('count' in data)counts.set(r.path,(counts.get(r.path)||0)+1);else markers.add(r.path)}})};
+ const fn=run(snippet('const rajanViewed = new Set();','async function paintRajanViews'),{auth:{currentUser:{uid:'a'}},db,firebase:{firestore:{FieldValue:{serverTimestamp:()=>1,increment:()=>1}}}},'rajanViewCount');
+ assert.equal(await fn('posts','same','b'),1);assert.equal(await fn('reels','same','b'),1);
+ assert.equal(await fn('posts','same','b'),1);assert.equal(markers.size,2);
+});
