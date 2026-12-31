@@ -51,7 +51,7 @@ const setup = async (handle) => {
     d = w.document;
   const el = (s) => d.querySelector(s),
     find = (label, root = d) =>
-      Array.from(root.querySelectorAll('button')).find((b) => b.textContent.trim() === label);
+      Array.from(root.querySelectorAll('button')).find((b) => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
   const alerts = [],
     media = [],
     watchers = [],
@@ -78,10 +78,12 @@ const setup = async (handle) => {
     observe(target) {
       this.target = target;
     }
+    unobserve() {}
     disconnect() {
       this.target = null;
     }
   }
+  w.scrollTo = () => {};
   w.IntersectionObserver = IO;
   w.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -128,7 +130,7 @@ const setup = async (handle) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,openCinema,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -152,7 +154,7 @@ const setup = async (handle) => {
   c.uid = auth.currentUser.uid;
   check(
     auth.currentUser.emailVerified &&
-      el('h2').textContent === 'Welcome ' + handle + ' test' &&
+      w.localStorage.getItem('rajan_user') === handle + ' test' &&
       w.localStorage.getItem('rajan_username') === handle,
     handle + ' signup, verify, email login, stored name and normalized handle',
   );
@@ -171,51 +173,65 @@ async function run() {
   check(a.el('#postUploadStatus').textContent === 'Post successfully saved!', 'app upload form saves a photo post');
   const post = (await a.db.collection('posts').where('userId', '==', a.uid).get()).docs[0].ref;
   await wait(() => a.el('#feed article') && b.el('#feed article'));
+  await a.find('More options').onclick();
+  await b.find('More options').onclick();
+  const ownerMenu = !!a.find('Delete post'),
+    memberMenu = !!b.find('Delete post');
+  a.el('dialog[open]').close();
+  b.el('dialog[open]').close();
   check(
-    !!a.find('DELETE POST') && !b.find('DELETE POST') && b.el('.post-caption').textContent === 'Demo photo',
+    ownerMenu && !memberMenu && b.el('.post-caption').textContent === 'alpha Demo photo',
     'photo feed visible and deletion control owner-only',
   );
-  await b.find('LIKE / UNLIKE').onclick();
-  check(!!b.find('UNLIKE · 1'), 'transactional photo like and total');
-  await b.find('COMMENTS').onclick();
+  await b.find('Like').onclick();
+  check(b.find('Unlike')?.textContent === '1', 'transactional photo like and total');
+  await b.find('Comments').onclick();
   b.el('.social-actions textarea').value = 'Test comment';
-  await b.find('SEND COMMENT').onclick();
+  await b.find('Post').onclick();
   check(b.el('.social-actions').textContent.includes('@bravo: Test comment'), 'comment publication and view');
+  await b.find('Save').onclick();
+  check((await b.db.collection('users').doc(b.uid).get()).data().saved[0] === 'posts/' + post.id, 'photo saved to the private profile');
   b.api.showSearch();
+  await wait(() => b.el('#exploreGrid img'));
+  check(true, 'explore grid shows the newest photos');
+  await b.api.savedPanel();
+  await wait(() => b.el('dialog[open] .profile-grid-item img'));
+  b.el('dialog[open]').close();
+  check(true, 'saved photo opens from the saved list');
   b.el('#searchInput').value = ' ALPhA ';
   await b.api.searchUsers();
-  await wait(() => b.find('FOLLOW'));
+  await wait(() => b.find('Follow'));
   check(b.el('#searchResults').textContent.includes('@alpha'), 'username lookup with mixed case');
-  await b.find('FOLLOW').onclick();
-  check(!!b.find('UNFOLLOW'), 'follow from search');
+  await b.find('Follow').onclick();
+  check(!!b.find('Following'), 'follow from search');
   await b.api.publicCard(a.uid);
   check(
-    b.el('dialog h2').textContent === '@alpha' &&
+    b.el('dialog[open] h2').textContent === '@alpha' &&
       !!b.el('.rs-grid img') &&
-      !b.el('dialog').textContent.includes('@example.test'),
+      !b.el('dialog[open]').textContent.includes('@example.test'),
     'member profile shows author photo without private email',
   );
-  b.el('dialog').close();
+  b.el('dialog[open]').close();
   await a.api.activityInbox();
-  const alerts = a.el('dialog').textContent;
+  const alerts = a.el('dialog[open]').textContent;
   check(
     ['followed you', 'liked your photo', 'commented on your photo'].every((label) => alerts.includes(label)),
     'in-app follow, like, comment notifications',
   );
-  a.el('dialog').close();
+  a.el('dialog[open]').close();
   await a.api.peopleList(a.uid, 'followingId');
-  check(!!a.find('@bravo'), 'followers list');
-  a.el('dialog').close();
+  check(a.el('dialog[open] .person strong').textContent === '@bravo', 'followers list');
+  a.el('dialog[open]').close();
   await b.api.peopleList(b.uid, 'followerId');
-  check(!!b.find('@alpha'), 'following list');
-  b.el('dialog').close();
+  check(b.el('dialog[open] .person strong').textContent === '@alpha', 'following list');
+  b.el('dialog[open]').close();
   await a.api.saveStory(photo, null);
   b.api.showHome();
   await wait(() => b.el('#storiesList small'));
   check(b.el('#storiesList').textContent.includes('@alpha'), '24h story appears for a second verified user');
   await b.el('#storiesList .story:nth-child(2)').onclick();
-  check(!!b.el('dialog img') && !b.find('Remove story'), 'photo story is viewable with owner-only removal');
-  b.el('dialog').close();
+  check(!!b.el('dialog[open] img') && !b.find('Remove story'), 'photo story is viewable with owner-only removal');
+  b.el('dialog[open]').close();
   await a.api.showProfile();
   await wait(() => a.el('#profileFollowersCount').textContent !== '—');
   check(
@@ -229,10 +245,10 @@ async function run() {
   );
   await a.el('#profileGrid button').onclick();
   check(
-    !!a.el('dialog img') && a.el('dialog').textContent.includes('Demo photo') && !!a.find('COMMENTS'),
+    !!a.el('dialog[open] img') && a.el('dialog[open]').textContent.includes('Demo photo') && !!a.find('Comments'),
     'own photo opens with correct caption and social actions',
   );
-  a.el('dialog').close();
+  a.el('dialog[open]').close();
   await b.api.showProfile();
   check(
     b.el('#profilePostCount').textContent === '0' && !b.el('#profileGrid img'),
@@ -264,10 +280,10 @@ async function run() {
   await wait(() => b.el('#storiesList .story:nth-child(2) strong'));
   await b.el('#storiesList .story:nth-child(2)').onclick();
   check(
-    b.el('dialog video')?.src === 'https://example.test/film.mp4',
+    b.el('dialog[open] video')?.src === 'https://example.test/film.mp4',
     'replacement reel story loads for viewer',
   );
-  b.el('dialog').close();
+  b.el('dialog[open]').close();
   const reelDoc = (await a.db.collection('reels').get()).docs[0];
   const privateReel = {
     ...reelDoc.data(),
@@ -310,20 +326,20 @@ async function run() {
   const full = b.el('#reelsList').classList.contains('rs-cinema');
   await b.find('Exit').onclick();
   check(full && !b.el('#reelsList').classList.contains('rs-cinema'), 'fullscreen fallback enters and exits');
-  await b.find('LIKE / UNLIKE').onclick();
-  await b.find('COMMENTS').onclick();
+  await b.find('Like').onclick();
+  await b.find('Comments').onclick();
   b.el('.social-actions textarea').value = 'Nice demo';
-  await b.find('SEND COMMENT').onclick();
+  await b.find('Post').onclick();
   check(
-    !!b.find('UNLIKE · 1') && b.el('.social-actions').textContent.includes('@bravo: Nice demo'),
+    b.find('Unlike')?.textContent === '1' && b.el('.social-actions').textContent.includes('@bravo: Nice demo'),
     'like and comment on reel',
   );
   await b.api.showProfile();
   await b.api.switchRajanProfileTab('tagged', b.el('.profile-tabs button:nth-child(3)'));
   check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tagged tab lists reels that tag the member');
   await b.el('#profileGrid .profile-grid-item').onclick();
-  check(!!b.el('dialog video'), 'tagged reel from another member opens');
-  b.el('dialog').close();
+  check(!!b.el('dialog[open] video'), 'tagged reel from another member opens');
+  b.el('dialog[open]').close();
   b.api.showReels();
   await wait(() => b.el('.load-reel'));
   await a.api.showProfile();
@@ -339,9 +355,9 @@ async function run() {
   const formats = new Set();
   for (const tile of tiles) {
     await tile.onclick();
-    const video = a.el('dialog video');
+    const video = a.el('dialog[open] video');
     if (video) formats.add(new URL(video.src).hostname === 'example.test' ? 'direct' : 'private');
-    a.el('dialog').close();
+    a.el('dialog[open]').close();
   }
   check(
     formats.has('direct') && formats.has('private'),
@@ -364,7 +380,7 @@ async function run() {
   await a.api.sendChatMessage(chatId);
   b.api.showMessages();
   await wait(() => b.el('#chatList').textContent.includes('Hello test'));
-  check(b.el('#chatList').textContent.includes('NEW MESSAGE'), 'private message delivered and unread');
+  check(b.el('.unread-dot').getAttribute('aria-label') === 'New message', 'private message delivered and unread');
   await b.api.showChat(chatId, 'alpha');
   await wait(() => b.el('#chatMessages').textContent.includes('Hello test'));
   b.el('#chatText').value = 'Reply';
@@ -379,19 +395,19 @@ async function run() {
   await wait(() => !a.el('#storiesList small'));
   await b.api.renderRajanStories();
   check(!b.el('#storiesList small'), 'owner removes story for both users');
-  await b.find('COMMENTS').onclick();
-  await b.find('DELETE COMMENT').onclick();
-  await b.find('LIKE / UNLIKE').onclick();
+  await b.find('Comments').onclick();
+  await b.find('Delete').onclick();
+  await b.find('Like').onclick();
   check(
-    b.el('.social-actions').textContent.includes('No comments') && !!b.find('LIKE · 0'),
+    b.el('.social-actions').textContent.includes('No comments') && b.find('Like')?.textContent === '0',
     'comment deletion and unlike',
   );
   b.api.showSearch();
   b.el('#searchInput').value = 'alpha';
   await b.api.searchUsers();
-  await wait(() => b.find('UNFOLLOW'));
-  await b.find('UNFOLLOW').onclick();
-  check(!!b.find('FOLLOW'), 'unfollow');
+  await wait(() => b.find('Following'));
+  await b.find('Following').onclick();
+  check(!!b.find('Follow'), 'unfollow');
   await post.delete();
   await wait(() => !a.el('#feed article'));
   check(true, 'owner photo removal updates feed');
