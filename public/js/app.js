@@ -3146,7 +3146,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActiv
 // Browser and Android system bars follow the dark Reels screen.
 if(window.MutationObserver)new window.MutationObserver(()=>{
     const dark=['reels-page','story-open','story-editing'].some(name=>document.body.classList.contains(name));
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#06282c':'#ffffff');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#04231a':'#ffffff');
     window.SocialAndroid?.setDarkBars(dark);
 }).observe(document.body,{attributes:true,attributeFilter:['class']});
 
@@ -3175,9 +3175,9 @@ function rajanCreate() {
 
 // Two speech bubbles that overlap: the Social logo. The same leaf shape is used for photos and cards.
 const RAJAN_MARK = '<svg class="mark" aria-hidden="true" viewBox="0 0 64 56">' +
-    '<path fill="#ffb627" d="M2 46V23a21 21 0 1 1 21 21H4a2 2 0 0 1-2-2Z"/>' +
-    '<path fill="#0b5c63" d="M62 54V33a21 21 0 1 0-21 21h19a2 2 0 0 0 2-2Z"/>' +
-    '<path fill="#e8501f" d="M41 12a21 21 0 0 0-18 31.900A21 21 0 0 0 41 12Z"/></svg>';
+    '<path fill="#b4ec3f" d="M2 46V23a21 21 0 1 1 21 21H4a2 2 0 0 1-2-2Z"/>' +
+    '<path fill="#00865a" d="M62 54V33a21 21 0 1 0-21 21h19a2 2 0 0 0 2-2Z"/>' +
+    '<path fill="#045c40" d="M41 12a21 21 0 0 0-18 31.900A21 21 0 0 0 41 12Z"/></svg>';
 
 const RAJAN_ICONS = {
     chats: '<path d="M2.500 15.500V9a6 6 0 0 1 6-6h2a6 6 0 0 1 0 12.500Z"/><path d="M19 9.500a5.500 5.500 0 0 1 2.500 4.600V21H14a5.500 5.500 0 0 1-4.500-2.300"/>',
@@ -3352,7 +3352,7 @@ function rajanAvatar(name, uid) {
         node.innerHTML = rajanMyAvatarContent();
     } else {
         const pick = [...(name || '')].reduce((sum, ch) => (sum * 31 + ch.codePointAt(0)) % 360, 7);
-        node.style.background = ['#0b5c63', '#b23c12', '#2f6b3a', '#8a5a00', '#3b4f8f', '#8c2f4b'][pick % 6];
+        node.style.background = ['#00865a', '#b23c12', '#2f6b3a', '#8a5a00', '#3b4f8f', '#8c2f4b'][pick % 6];
         node.style.color = 'white';
         if (uid) rajanAvatarPhoto(uid).then(photo => {
             if (!photo) return;
