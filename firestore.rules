@@ -38,6 +38,17 @@ service cloud.firestore {
       return verified() && exists(/databases/$(database)/documents/moderators/$(request.auth.uid));
     }
 
+    // A member who started deleting their account. leavingAt can be set once and never taken back,
+    // so nobody can use the wider deletes below and then carry on.
+    function leaving() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('leavingAt', null) != null;
+    }
+
+    // The app asks for release/v35 to learn that these rules are published. The document does not exist.
+    match /release/v35 {
+      allow get: if signedIn();
+    }
+
     match /users/{userId} {
       allow read, delete: if ownUser(userId);
       // The signup transaction creates both the private profile and the public username.
@@ -48,7 +59,9 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == userId));
       // Profile photo, display name and bio remain editable; identity is immutable.
       allow update: if ownUser(userId)
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'username']);
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'username'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['leavingAt'])
+          || (!('leavingAt' in resource.data) && request.resource.data.leavingAt == request.time));
     }
 
     match /usernames/{username} {
@@ -60,7 +73,10 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.username == username
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
-      allow update, delete: if false;
+      allow update: if false;
+      // A name becomes free only together with its account.
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
     function chatMember(members) {
@@ -107,6 +123,19 @@ service cloud.firestore {
         && after[request.auth.uid] == request.time;
     }
 
+    // A member who leaves takes their name and their last message out of the chat. The other one keeps the rest.
+    function leavesChat() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return leaving()
+        && after.diff(before).affectedKeys().hasOnly(['usernames', 'lastMessage', 'lastSenderId', 'lastMessageAt'])
+        && after.usernames.diff(before.usernames).affectedKeys().hasOnly([request.auth.uid])
+        && after.usernames[request.auth.uid] == 'Deleted account'
+        && (after.get('lastMessage', '') == '' || after.lastMessage == before.lastMessage)
+        && (!('lastSenderId' in after) || after.lastSenderId == before.lastSenderId)
+        && (!('lastMessageAt' in after) || after.lastMessageAt == before.lastMessageAt);
+    }
+
     match /chats/{chatId} {
       allow read: if chatMember(resource.data.members);
       allow create: if signedIn()
@@ -130,8 +159,11 @@ service cloud.firestore {
             && request.resource.data.lastSenderId == request.auth.uid
             && request.resource.data.lastMessageAt == request.time
             && request.resource.data.updatedAt == request.time)
+          || leavesChat()
         );
-      allow delete: if false;
+      // The last of the two to leave removes the chat itself.
+      allow delete: if chatMember(resource.data.members) && leaving()
+        && resource.data.usernames[resource.data.members[0] == request.auth.uid ? resource.data.members[1] : resource.data.members[0]] == 'Deleted account';
 
       match /messages/{messageId} {
         function memberOfParent() {
@@ -145,7 +177,8 @@ service cloud.firestore {
           && request.resource.data.senderId == request.auth.uid
           && validMessage(request.resource.data.text)
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if memberOfParent() && resource.data.senderId == request.auth.uid && leaving();
       }
     }
 
@@ -201,7 +234,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['posts', 'reels', 'comments', 'reports'])
         && validCount('posts', 30) && validCount('reels', 30) && validCount('comments', 300)
         && validCount('reports', 30);
-      allow list, delete: if false;
+      allow list: if false;
+      allow delete: if ownUser(uid) && !existsAfter(/databases/$(database)/documents/users/$(uid));
     }
 
     // The same commit must count exactly this document, so one count never covers two.
@@ -335,10 +369,10 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['option', 'createdAt'])
         && request.resource.data.option in ['A', 'B']
         && request.resource.data.createdAt == request.time;
-      allow delete: if false;
+      allow delete: if verified() && request.auth.uid == uid && leaving();
     }
 
-    // One permanent view per member. The total can only grow together with a new view.
+    // One permanent view per member, until they leave. The total can only grow together with a new view.
     match /{kind}/{contentId}/views/{uid} {
       allow get: if verified() && request.auth.uid == uid;
       allow create: if verified() && visibleContent(kind, contentId)
@@ -346,7 +380,8 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/$(kind)/$(contentId)).data.userId != uid
         && request.resource.data.keys().hasOnly(['createdAt'])
         && request.resource.data.createdAt == request.time;
-      allow list, update, delete: if false;
+      allow delete: if verified() && (kind == 'posts' || kind == 'reels') && request.auth.uid == uid && leaving();
+      allow list, update: if false;
     }
 
     match /{kind}/{contentId}/stats/views {
@@ -450,7 +485,8 @@ service cloud.firestore {
       allow delete: if verified()
         && (resource.data.followerId == request.auth.uid
           || (resource.data.followingId == request.auth.uid
-            && existsAfter(/databases/$(database)/documents/blocks/$(request.auth.uid + '_' + resource.data.followerId))));
+            && (leaving()
+              || existsAfter(/databases/$(database)/documents/blocks/$(request.auth.uid + '_' + resource.data.followerId)))));
       allow update: if false;
     }
 
@@ -622,7 +658,8 @@ service cloud.firestore {
         && linkId == request.auth.uid + '_' + request.resource.data.friendId
         && exists(/databases/$(database)/documents/users/$(request.resource.data.friendId))
         && request.resource.data.createdAt == request.time;
-      allow delete: if verified() && resource.data.ownerId == request.auth.uid;
+      allow delete: if verified() && (resource.data.ownerId == request.auth.uid
+        || (resource.data.friendId == request.auth.uid && leaving()));
       allow update: if false;
     }
 

@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V35**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V36**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -56,6 +56,7 @@ RAJAN-SOCIAL/
 │   │   ├── app.js
 │   │   ├── settings.js
 │   │   ├── safety.js
+│   │   ├── account-delete.js
 │   │   ├── stories.js
 │   │   ├── story-editor.js
 │   │   ├── story-audio.js
@@ -139,6 +140,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 - `firestore.rules` limits each member to 30 photos, 30 shorts and 300 comments per 24 hours. The same numbers are in `RAJAN_LIMITS` in `public/js/essentials.js`. Deploy the site before publishing these rules: V32 works with older rules, but older app versions cannot post under the new ones.
 - A block is enforced by `firestore.rules`: it stops follows, chats, comments, likes, votes, reposts and story access. Posts are readable by every signed-in member, so the app itself hides the posts of two members from each other.
 - Reports are readable only by moderators, who are listed in the `moderators` collection. Only the project owner can add one: `node scripts/add-moderator.mjs USERNAME` (add `--remove` to undo). Moderators can delete reported content but cannot read chats; a report carries the exact messages that the reporter chose. Accounts are closed in the Firebase console. When a moderator deletes a gallery Short, its video file stays in the private bucket.
+- Members delete their own account under Settings > Account (`public/js/account-delete.js`). The app does this itself, so a new kind of member data must be added there and to its test. It sets `leavingAt` on the profile first; `firestore.rules` allows the wider deletes only after that, and it cannot be undone. The option explains itself but stays off until the V35 rules are published.
 - Update `public/privacy.html` whenever the app stores something new or uses a new service.
 - Never commit Firebase Admin service-account keys, Supabase service-role keys, email app passwords, access tokens or signed playback URLs. Keep secrets on the server.
 - Report security issues privately to the repository owner; do not post credentials or private user data in a public issue.
@@ -150,7 +152,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V25 ([PR #21](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/21)) | Cross-tab logout privacy, duplicate message prevention, atomic chat writes, safer reel cleanup and Friends feed pagination |
 | V26 ([PR #22](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/22)) | Multiple stories, video stories and highlights |
 | V27 ([PR #27](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/27)) | Live Seen status, older messages, transactional saved items, independent view/repost counts and navigation guards |
-| V35 | Chats no longer open empty; the last message decides the chat order, also while it is saving; no jump while reading old messages; no duplicate from a restored draft; Hindi keyboard Enter; empty chats are listed only for the member who opened them; a weak connection keeps the member logged in and is no longer shown as "nothing here"; own photos and Shorts newest first; profile photo background; video retry; Shorts draft removed on log out; the saved copy for offline use matches the new version; Back button in the Android app |
+| V36 | Chats no longer open empty; the last message decides the chat order, also while it is saving; no jump while reading old messages; no duplicate from a restored draft; Hindi keyboard Enter; empty chats are listed only for the member who opened them; a weak connection keeps the member logged in and is no longer shown as "nothing here"; own photos and Shorts newest first; profile photo background; video retry; Shorts draft removed on log out; the saved copy for offline use matches the new version; Back button in the Android app |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

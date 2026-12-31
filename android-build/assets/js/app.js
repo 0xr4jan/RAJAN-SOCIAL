@@ -174,6 +174,7 @@ async function openRajanAccount(user, snapshot) {
   if (!userDoc.exists) return showRajanCompleteSignup(user);
   if (!user.emailVerified) return startRajanOtp(user, "Email verify karein. ");
   const data = userDoc.data() || {};
+  if (data.leavingAt) return showRajanLeaving(user);
   if (await checkRajanDevice(user, data.devices)) return;
   localStorage.setItem("rajan_user", data.displayName || data.username || user.email || "User");
   if (data.username) localStorage.setItem("rajan_username", data.username);
@@ -2545,8 +2546,11 @@ function showMessages() {
         const requests = [];
         const chats = [];
         // Unblocking brings the chat back. A chat that the other member only opened appears with its first message.
-        const open = latestChats.filter(doc => !(doc.data().members || []).some(rajanBlockedByMe)
-            && (doc.data().lastMessage || current.uid in (doc.data().lastReadAt || {})));
+        const open = latestChats.filter(doc => {
+            const data = doc.data();
+            return !(data.members || []).some(rajanBlockedByMe) && !rajanEmptiedChat(data)
+                && (data.lastSenderId || data.lastMessage || current.uid in (data.lastReadAt || {}));
+        });
         await Promise.all(open.map(async doc =>
             (await isRajanRequest(doc.data(), current.uid) ? requests : chats).push(doc)));
         if (drawing !== version || !list.isConnected) return;
@@ -2667,6 +2671,14 @@ async function showChat(chatId, otherUsername, known) {
 
         document.getElementById("chatMenu").onclick = rajanSocialButton("", () => rajanChatMenu(chatId, otherId, otherUsername || "User")).onclick;
 
+        if (chatSnap.data().usernames?.[otherId] === RAJAN_LEFT) {
+            document.getElementById("chatMenu").hidden = true;
+            const bar = document.querySelector(".chat-input-area");
+            bar.classList.add("request-bar");
+            bar.replaceChildren(element("p", "This account was deleted."));
+            loadChatMessages(chatId, true);
+            return;
+        }
         if (rajanBlocked(otherId)) {
             showRajanBlockedBar(chatId, otherId, otherUsername || "User");
             loadChatMessages(chatId, true);
@@ -2816,8 +2828,9 @@ function loadChatMessages(chatId, request) {
     };
     const parentUnsub = chatRef.onSnapshot(snapshot => {
         if (!valid()) return;
-        // A chat is never deleted. It looks missing without a connection, and for a moment when the read
-        // receipt is saved before the chat itself has arrived. The chat follows, so nothing is cleared.
+        // A chat is deleted only when both members have deleted their accounts. It also looks missing without a
+        // connection, and for a moment when the read receipt is saved before the chat itself has arrived.
+        // The chat follows then, so nothing is cleared.
         if (!snapshot.exists) return;
         if (!snapshot.data().members?.includes(current.uid)) {
             active = false;
