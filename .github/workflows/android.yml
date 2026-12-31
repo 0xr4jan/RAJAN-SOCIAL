@@ -16,6 +16,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # TEMPORARY: is it the memory?
+    strategy: {fail-fast: false, matrix: {ram: [3072, 6144], n: [1, 2]}}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,7 +51,7 @@ jobs:
           echo no | avdmanager create avd --name test --package "$image"
           # This makes the key that the emulator accepts when it starts.
           adb start-server
-          printf 'hw.lcd.width=540\nhw.lcd.height=1080\nhw.lcd.density=240\nhw.ramSize=3072\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
+          printf 'hw.lcd.width=540\nhw.lcd.height=1080\nhw.lcd.density=240\nhw.ramSize=${{ matrix.ram }}\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
           emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           trap 'tail -n 30 emulator.log' ERR
           timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ]; do sleep 2; done'
@@ -76,7 +78,7 @@ jobs:
       - name: Show Google's test ads
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          trap 'adb logcat -d -b crash; adb logcat -d -s SocialAds ActivityManager lowmemorykiller | tail -40; adb shell dumpsys activity com.rajan.social.test/com.rajan.social.MainActivity | grep -A40 "View Hier" | cut -c1-200' ERR
+          trap 'bash android-build/why.sh' ERR
           node android-build/check-ads.mjs
           adb logcat -d -b crash > crash.log
           if grep -q "FATAL EXCEPTION" crash.log; then cat crash.log; exit 1; fi
@@ -89,7 +91,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: social-android-test
+          name: social-android-test-${{ matrix.ram }}-${{ matrix.n }}
           path: |
             android-build/build/outputs/apk/debug/*.apk
             screen.png
