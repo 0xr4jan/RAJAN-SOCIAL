@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v50';
+const RAJAN_VERSION = 'v52';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -67,7 +67,8 @@ function applyRajanSettings() {
     document.documentElement.classList.toggle('hide-counts', !!settings.hideCounts);
     document.querySelectorAll('[data-owner]').forEach(hideRajanContent);
     refreshRajanSettings();
-    if (rajanFeed?.ready) keepRajanStart(rajanFeed, 1000);
+    // Not after a failed read: saving asks for the profile again, so without a connection this would never end.
+    if (rajanFeed?.ready && !rajanMe?.failed) keepRajanStart(rajanFeed, 1000);
 }
 function rajanNotifies(label) {
     return !(rajanSettings().notifyOff || []).includes(label.split(' ')[0]);
