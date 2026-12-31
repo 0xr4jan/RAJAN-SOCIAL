@@ -173,6 +173,7 @@ async function openRajanAccount(user, snapshot) {
   if (!userDoc.exists) return showRajanCompleteSignup(user);
   if (!user.emailVerified) return startRajanOtp(user, "Email verify karein. ");
   const data = userDoc.data() || {};
+  if (data.leavingAt) return showRajanLeaving(user);
   if (await checkRajanDevice(user, data.devices)) return;
   localStorage.setItem("rajan_user", data.displayName || data.username || user.email || "User");
   if (data.username) localStorage.setItem("rajan_username", data.username);
@@ -2498,7 +2499,7 @@ function showMessages() {
         const requests = [];
         const chats = [];
         // Unblocking brings the chat back.
-        const open = latestChats.filter(doc => !(doc.data().members || []).some(rajanBlockedByMe));
+        const open = latestChats.filter(doc => !(doc.data().members || []).some(rajanBlockedByMe) && !rajanEmptiedChat(doc.data()));
         await Promise.all(open.map(async doc =>
             (await isRajanRequest(doc.data(), current.uid) ? requests : chats).push(doc)));
         if (drawing !== version || !list.isConnected) return;
@@ -2614,6 +2615,14 @@ async function showChat(chatId, otherUsername, known) {
 
         document.getElementById("chatMenu").onclick = rajanSocialButton("", () => rajanChatMenu(chatId, otherId, otherUsername || "User")).onclick;
 
+        if (chatSnap.data().usernames?.[otherId] === RAJAN_LEFT) {
+            document.getElementById("chatMenu").hidden = true;
+            const bar = document.querySelector(".chat-input-area");
+            bar.classList.add("request-bar");
+            bar.replaceChildren(element("p", "This account was deleted."));
+            loadChatMessages(chatId, true);
+            return;
+        }
         if (rajanBlocked(otherId)) {
             showRajanBlockedBar(chatId, otherId, otherUsername || "User");
             loadChatMessages(chatId, true);
