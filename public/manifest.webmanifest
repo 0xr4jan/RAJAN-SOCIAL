@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "RAJAN SOCIAL",
-  "short_name": "RAJAN",
-  "description": "Connect with people on RAJAN SOCIAL",
+  "name": "Social",
+  "short_name": "Social",
+  "description": "Connect with people on Social",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
