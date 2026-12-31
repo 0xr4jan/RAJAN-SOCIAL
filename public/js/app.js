@@ -18,137 +18,145 @@ function rajanAuthError(error) {
   return messages[error.code] || error.message || "Kuch galat hua. Dobara try karein.";
 }
 
+// Auth and Firestore are separate services. A failed signup must be resumable, not
+// automatically delete a Firebase account (the database commit may actually have succeeded).
+async function ensureRajanSignupProfile(user, displayName, username) {
+  if (auth.currentUser?.uid !== user.uid) throw Error("Login changed.");
+  if (!displayName || !/^[a-z0-9_]{3,20}$/.test(username)) throw Error("Valid name aur username bhariye.");
+  const uid = user.uid;
+  const userRef = db.collection("users").doc(uid);
+  const usernameRef = db.collection("usernames").doc(username);
+  return db.runTransaction(async tx => {
+    const existing = await tx.get(userRef);
+    // Never change an existing member's identity or profile during a repeat signup.
+    if (existing.exists) return { existing: true, legacy: !existing.data()?.username };
+    const claimed = await tx.get(usernameRef);
+    if (claimed.exists && claimed.data()?.uid !== uid) throw Error("RAJAN_USERNAME_TAKEN");
+    if (!claimed.exists) tx.set(usernameRef, { uid, username });
+    tx.set(userRef, { uid, email: user.email, displayName, username,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    return { existing: false, legacy: false };
+  });
+}
+
 async function signup() {
+  if (rajanAuthActionInProgress) return;
   const email = document.getElementById("username").value.trim().toLowerCase();
   const password = document.getElementById("password").value;
   const displayName = document.getElementById("displayName").value.trim();
   const username = document.getElementById("newUsername").value.trim().toLowerCase();
 
-  if (!email || !password || !displayName || !username) {
-    alert("Sabhi fields bhariye.");
-    return;
-  }
+  if (!email || !password || !displayName || !username) return alert("Sabhi fields bhariye.");
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) return alert("Username 3-20 characters ka hona chahiye. Sirf a-z, 0-9 aur _ use karein.");
+  if (password.length < 6) return alert("Password kam se kam 6 characters ka rakhein.");
 
-  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
-    alert("Username 3-20 characters ka hona chahiye. Sirf a-z, 0-9 aur _ use karein.");
-    return;
-  }
-
-  if (password.length < 6) {
-    alert("Password kam se kam 6 characters ka hona chahiye.");
-    return;
-  }
-
-  let newUser = null;
-  let accountSaved = false;
+  let user = null;
+  let saved = false;
   rajanAuthActionInProgress = true;
-
   try {
     await rajanPersistenceReady;
-
-    const result = await auth.createUserWithEmailAndPassword(email, password);
-    newUser = result.user;
-
-    const uid = newUser.uid;
-    const usernameRef = db.collection("usernames").doc(username);
-    const userRef = db.collection("users").doc(uid);
-
-    await db.runTransaction(async transaction => {
-      const usernameDoc = await transaction.get(usernameRef);
-
-      if (usernameDoc.exists) {
-        throw new Error("RAJAN_USERNAME_TAKEN");
-      }
-
-      transaction.set(usernameRef, { uid, username });
-      transaction.set(userRef, {
-        uid,
-        email,
-        displayName,
-        username,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-    });
-
-    accountSaved = true;
-
-    await startRajanOtp(newUser, "Account ban gaya! ");
-
-  } catch (error) {
-    if (newUser && !accountSaved) {
-      try {
-        await newUser.delete();
-      } catch (cleanupError) {
-        console.error("Incomplete account cleanup:", cleanupError);
+    try {
+      user = (await auth.createUserWithEmailAndPassword(email, password)).user;
+    } catch (error) {
+      if (error.code !== "auth/email-already-in-use") throw error;
+      // Only resume the account if Firebase authenticates the same email and password.
+      try { user = (await auth.signInWithEmailAndPassword(email, password)).user; }
+      catch (loginError) {
+        if (["auth/wrong-password", "auth/invalid-credential", "auth/user-not-found"].includes(loginError.code)) {
+          alert("Is Email par account pehle se hai. Sahi password se Login karein ya Forgot Password use karein.");
+          return;
+        }
+        throw loginError;
       }
     }
-
+    const profile = await ensureRajanSignupProfile(user, displayName, username);
+    saved = true;
+    if (profile.legacy) alert("Existing account mil gaya. Purana profile surakshit hai; username ke liye support se sampark karein.");
+    else if (profile.existing && user.emailVerified) alert("Account pehle se bana hai. Login ho raha hai.");
+    await continueRajanAccount(user, profile.existing ? "Account mil gaya! " : "Account ban gaya! ");
+  } catch (error) {
     if (error.message === "RAJAN_USERNAME_TAKEN") {
-      alert("Yeh Username pehle se liya ja chuka hai. Dusra Username chunein.");
+      alert("Yeh Username pehle se liya ja chuka hai. Isi Email aur Password ke saath dusra Username chunein.");
+    } else if (user && !saved) {
+      alert("Account setup poora nahi hua: " + rajanAuthError(error) + ". Isi Email aur Password se dobara Create account karein.");
+    } else if (saved) {
+      alert("Account save ho gaya. Email verification ya Login dobara try karein: " + rajanAuthError(error));
     } else {
       alert("Signup Error: " + rajanAuthError(error));
     }
-  } finally {
-    rajanAuthActionInProgress = false;
-  }
+    // Leave the email account intact for a safe retry. Never delete an existing or ambiguous account.
+    if (user && auth.currentUser?.uid === user.uid) {
+      try { await auth.signOut(); } catch (cleanupError) { console.warn("Signup sign-out:", cleanupError); }
+    }
+  } finally { rajanAuthActionInProgress = false; }
 }
 
 async function login() {
+  if (rajanAuthActionInProgress) return;
   const email = document.getElementById("username").value.trim();
   const password = document.getElementById("password").value;
-
-  if (!email || !password) {
-    alert("Email aur Password bhariye.");
-    return;
-  }
-
+  if (!email || !password) return alert("Email aur Password bhariye.");
   rajanAuthActionInProgress = true;
-
   try {
     await rajanPersistenceReady;
-
-    const result = await auth.signInWithEmailAndPassword(email, password);
-    const user = result.user;
-
-    if (!user.emailVerified) {
-      await startRajanOtp(user, "Email abhi verify nahi hua hai. ");
-      return;
-    }
-
-    await openRajanAccount(user);
-
-  } catch (error) {
-    alert("Login Error: " + rajanAuthError(error));
-  } finally {
-    rajanAuthActionInProgress = false;
-  }
+    const {user} = await auth.signInWithEmailAndPassword(email, password);
+    await continueRajanAccount(user, "Email abhi verify nahi hua hai. ");
+  } catch (error) { alert("Login Error: " + rajanAuthError(error)); }
+  finally { rajanAuthActionInProgress = false; }
 }
 
-async function openRajanAccount(user) {
-  const userRef = db.collection("users").doc(user.uid);
-  const userDoc = await userRef.get();
+async function continueRajanAccount(user, intro) {
+  const snapshot = await db.collection("users").doc(user.uid).get();
+  if (auth.currentUser?.uid !== user.uid) return;
+  if (!snapshot.exists) return showRajanCompleteSignup(user);
+  if (!user.emailVerified) return startRajanOtp(user, intro);
+  return openRajanAccount(user, snapshot);
+}
 
-  if (!userDoc.exists) {
-    await userRef.set({
-      uid: user.uid,
-      email: user.email,
-      createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
-  }
+function showRajanCompleteSignup(user) {
+  if (auth.currentUser?.uid !== user.uid) return;
+  document.body.className = "";
+  const form = element("form", null, "login");
+  const name = element("input");
+  name.placeholder = "Full name"; name.autocomplete = "name";
+  name.required = true; name.maxLength = 80;
+  const handle = element("input");
+  handle.placeholder = "Username"; handle.autocapitalize = "none";
+  handle.autocomplete = "username"; handle.required = true; handle.maxLength = 20;
+  const status = element("p", null, "otp-status");
+  status.setAttribute("role", "status");
+  const submit = element("button", "Complete registration", "primary");
+  submit.type = "submit";
+  const leave = element("button", "Doosre account se login karein", "quiet");
+  leave.type = "button";
+  leave.onclick = async () => { await auth.signOut(); location.reload(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || auth.currentUser?.uid !== user.uid) return;
+    submit.disabled = true;
+    rajanAuthActionInProgress = true;
+    try {
+      await ensureRajanSignupProfile(user, name.value.trim(), handle.value.trim().toLowerCase());
+      await continueRajanAccount(user, "Account ban gaya! ");
+    } catch (error) {
+      status.textContent = error.message === "RAJAN_USERNAME_TAKEN" ? "Yeh username liya ja chuka hai. Dusra chunein." : rajanAuthError(error);
+    } finally { submit.disabled = false; rajanAuthActionInProgress = false; }
+  };
+  form.append(element("h1", "Complete your account"),
+    element("p", "Email: " + user.email + ". Registration poora karne ke liye naam aur username chunein."),
+    name, handle, status, submit, leave);
+  document.body.replaceChildren(form);
+}
 
-  const data = userDoc.exists ? userDoc.data() : {};
-
-  localStorage.setItem(
-    "rajan_user",
-    data.displayName || data.username || user.email || "User"
-  );
-
-  if (data.username) {
-    localStorage.setItem("rajan_username", data.username);
-  } else {
-    localStorage.removeItem("rajan_username");
-  }
-
+async function openRajanAccount(user, snapshot) {
+  const userDoc = snapshot || await db.collection("users").doc(user.uid).get();
+  if (auth.currentUser?.uid !== user.uid) return;
+  if (!userDoc.exists) return showRajanCompleteSignup(user);
+  if (!user.emailVerified) return startRajanOtp(user, "Email verify karein. ");
+  const data = userDoc.data() || {};
+  localStorage.setItem("rajan_user", data.displayName || data.username || user.email || "User");
+  if (data.username) localStorage.setItem("rajan_username", data.username);
+  else localStorage.removeItem("rajan_username");
   showHome();
   openSharedLink();
 }
@@ -196,6 +204,7 @@ async function sendRajanVerificationLink(user, intro) {
   alert(intro + (sent
     ? "Email par verification link bheja gaya hai. Email verify karke Login karein."
     : "Verification email abhi nahi gaya. Thodi der baad Login karein."));
+  if (!document.getElementById("username") || !document.getElementById("password")) location.reload();
 }
 
 async function finishRajanOtp(user) {
@@ -1970,49 +1979,22 @@ async function initializeRajanAuth() {
       }
 
       if (!user.emailVerified) {
-        // The address may have been verified since this login was saved.
         try {
           await user.reload();
           await user.getIdToken(true);
-        } catch (error) {
-          console.warn("Account refresh:", error);
-        }
-        if (rajanAuthActionInProgress || auth.currentUser?.uid !== user.uid) return;
-        if (!auth.currentUser.emailVerified) {
-          try {
-            await startRajanOtp(auth.currentUser, "Aapka Email verify nahi hai. ");
-          } catch (error) {
-            alert("Login Error: " + rajanAuthError(error));
-          }
-          return;
-        }
+        } catch (error) { console.warn("Account refresh:", error); }
       }
-
-      try {
-        const userDoc = await db.collection("users").doc(user.uid).get();
-        if (auth.currentUser?.uid !== user.uid) return;
-        const data = userDoc.exists ? userDoc.data() : {};
-
-        localStorage.setItem(
-          "rajan_user",
-          data.displayName || data.username || user.email || "User"
-        );
-
-        if (data.username) {
-          localStorage.setItem("rajan_username", data.username);
-        } else {
-          localStorage.removeItem("rajan_username");
+      if (rajanAuthActionInProgress || auth.currentUser?.uid !== user.uid) return;
+      rajanAuthActionInProgress = true;
+      try { await continueRajanAccount(auth.currentUser, "Aapka Email verify nahi hai. "); }
+      catch (error) {
+        if (auth.currentUser?.uid === user.uid) {
+          console.error("Auto login profile error:", error);
+          alert("Account load nahi hua. Internet check karke Login karein: " + rajanAuthError(error));
+          // Reload on successful sign-out; do not expose the app if its profile failed to load.
+          try { await auth.signOut(); } catch (logoutError) { console.warn(logoutError); }
         }
-
-        if (!rajanAuthActionInProgress) { showHome(); openSharedLink(); }
-
-      } catch (error) {
-        if (auth.currentUser?.uid !== user.uid) return;
-        console.error("Auto login profile error:", error);
-        localStorage.setItem("rajan_user", user.email || "User");
-
-        if (!rajanAuthActionInProgress) showHome();
-      }
+      } finally { rajanAuthActionInProgress = false; }
     });
 
   } catch (error) {
