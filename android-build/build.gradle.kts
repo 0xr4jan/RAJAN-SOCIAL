@@ -33,7 +33,7 @@ android {
         minSdk = 24
         // Unchanged from the hand-made build. Google Play needs 36, which also changes how
         // the status bar and the Back button work, so raise it together with those.
-        targetSdk = (findProperty("trialTarget") ?: "28").toString().toInt()
+        targetSdk = 28
         versionCode = 15
         versionName = "38"
         manifestPlaceholders["appLabel"] = "Social"
@@ -78,6 +78,6 @@ android {
 }
 
 dependencies {
-    implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:${findProperty("trialSdk") ?: "1.7.0"}")
+    implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0")
     implementation("com.google.android.ump:user-messaging-platform:4.0.0")
 }
