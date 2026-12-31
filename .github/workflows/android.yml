@@ -76,9 +76,9 @@ jobs:
       - name: Show Google's test ads
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          trap 'adb logcat -d -b crash; adb logcat -d -s SocialAds' ERR
+          trap 'adb logcat -d -b crash; adb logcat -d -s SocialAds ActivityManager lowmemorykiller | tail -40; adb shell dumpsys activity com.rajan.social.test/com.rajan.social.MainActivity | grep -A40 "View Hier" | cut -c1-200' ERR
           node android-build/check-ads.mjs
-          adb logcat -d -s AndroidRuntime:E > crash.log
+          adb logcat -d -b crash > crash.log
           if grep -q "FATAL EXCEPTION" crash.log; then cat crash.log; exit 1; fi
 
       - name: TEMPORARY pictures

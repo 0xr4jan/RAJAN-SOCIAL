@@ -26,27 +26,40 @@ const run = expression => new Promise((done, fail) => {
     socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
 });
 const picture = name => writeFileSync(name + '.png', adb('exec-out', 'screencap', '-p'));
-const views = () => {
-    adb('shell', 'uiautomator', 'dump', '/sdcard/ads.xml');
-    return adb('exec-out', 'cat', '/sdcard/ads.xml').toString();
+// The spaces that show now, with the views inside them. The screen reader's list, which other tools
+// read, leaves out everything that lies on top of a web page.
+const shown = () => {
+    const lines = adb('shell', 'dumpsys', 'activity', APP + '/com.rajan.social.MainActivity').toString().split('\n');
+    const depth = line => line.search(/\S/);
+    return lines.flatMap((line, i) => {
+        if (!/AdSpaces\$Space\{\w+ V/.test(line)) return [];
+        const after = lines.slice(i + 1), end = after.findIndex(next => depth(next) <= depth(line));
+        return [after.slice(0, end < 0 ? undefined : end).join('\n')];
+    });
+};
+const alive = () => {
+    if (adb('shell', 'pidof', APP).toString().trim() !== pid) throw new Error('The app closed');
 };
 const until = async (what, test) => {
     for (let i = 0; i < 20; i++) {
+        alive();
         if (await test()) return console.log('ok   ' + what);
         await sleep(2000);
     }
     picture('failed');
     throw new Error('Not seen: ' + what);
 };
-const nativeShown = () => views().includes(APP + ':id/ad_headline');
+const nativeShown = () => shown().some(ad => ad.includes('id/ad_headline'));
+const bannerShown = () => shown().some(ad => ad.includes('.WebView') && !ad.includes('id/ad_headline'));
 
-await run(`showHome();
+const openFeed = () => run(`showHome();
     document.getElementById('feed').replaceChildren(...rajanFeedAds()(Array.from({length: 6}, (_, i) => {
         const card = element('article', 'Photo ' + (i + 1), 'post');
         card.style.height = '420px';
         return card;
     })));
     document.querySelector('.ad-space').scrollIntoView({block: 'center'})`);
+await openFeed();
 await until('a native ad in the feed', nativeShown);
 await sleep(3000);
 picture('ad-feed');
@@ -68,7 +81,7 @@ await run(`document.getElementById('createSheet').close()`);
 await until('the ad again after the panel closes', nativeShown);
 
 await run('showSearch()');
-await until('a banner in search', () => /Test Ad|android.webkit.WebView[\s\S]*android.webkit.WebView/.test(views()));
+await until('a banner in search', bannerShown);
 await sleep(4000);
 picture('ad-search');
 if (nativeShown()) throw new Error('The feed ad is still there in search');
@@ -78,4 +91,13 @@ await sleep(2000);
 if (await run(`document.querySelectorAll('.ad-space').length`)) throw new Error('An ad in chats');
 picture('ad-none');
 console.log('ok   no ads in chats');
+
+// Each visit brings another test ad: pictures, videos, long and short texts.
+for (let i = 1; i <= 8; i++) {
+    await openFeed();
+    await until('native ad ' + i, nativeShown);
+    await sleep(2500);
+    alive();
+    if (i % 3 === 0) picture('ad-feed-' + i);
+}
 process.exit(0);
