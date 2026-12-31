@@ -13,13 +13,14 @@ The feed audience is `everyone` for signed-in users. Private storage does not ma
 
 ## Local regression tests
 
-Use Node.js 22 or 24 and Java 21 in a clean checkout. From the repository root run:
+Use Node.js 24.12 or newer and Java 21 in a clean checkout. From the repository root run:
 
 ```sh
-npm install --no-save --package-lock=false firebase@13.5.1 @firebase/rules-unit-testing@6.0.0 firebase-tools@14.27.0
-node --test rajan-upload.test.cjs
-npx firebase emulators:exec --project demo-rajan-social --only firestore "node --test firestore-rules.test.cjs"
+npm ci
+npm test
 ```
+
+`npm test` runs `rajan-upload.test.cjs`, then `firestore-rules.test.cjs` and `community.test.cjs`, each in its own fresh local Firebase emulator so data from one cannot affect the other. The same command runs on every pull request, and a failure on `main` stops the GitHub Pages deploy.
 
 The Firestore tests use a disposable demo database. The upload tests mock HTTP and Firestore. Neither set proves a live cloud upload.
 
