@@ -416,6 +416,8 @@ async function checkRajanDevice(user, devices = {}) {
         // A login made after the request is a new one and stays.
         if (mine?.out && rajanTimeValue(mine.out) > Date.parse((await user.getIdTokenResult()).authTime)) {
             await forgetRajanDevice(user.uid);
+            // Keeps the sign-out from reloading the page before its message is read.
+            rajanAuthActionInProgress = true;
             await signOutRajanHere();
             alert('Aapke doosre device se yahan logout kiya gaya hai. Dobara Login karein.');
             window.location.reload();
