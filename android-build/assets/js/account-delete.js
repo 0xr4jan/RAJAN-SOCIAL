@@ -125,7 +125,8 @@ async function deleteRajanAccount(user, password, tell) {
     tell('Checking your password...');
     await confirmPassword();
     const profile = db.collection('users').doc(user.uid);
-    const saved = await profile.get({source: 'server'});
+    // The password check renews the connection, and a read at that moment would fail as if there were none.
+    const saved = await rajanServerDoc(profile);
     // Without a profile an earlier try got as far as the login itself.
     if (saved.exists) {
         if (!saved.data().leavingAt) await profile.update({leavingAt: firebase.firestore.FieldValue.serverTimestamp()});
