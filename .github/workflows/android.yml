@@ -75,16 +75,14 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           cp android-build/build/outputs/apk/debug/social-debug.apk t28.apk
-          (cd android-build && ./gradlew -q assembleDebug -PtrialTarget=35)
-          cp android-build/build/outputs/apk/debug/social-debug.apk t35.apk
-          for apk in t28 t35; do for off in false true; do
-            adb uninstall com.rajan.social.test || true; adb install $apk.apk
-            adb shell am force-stop com.rajan.social.test
+          for v in 1.6.0 1.4.0 1.2.0; do
+            (cd android-build && ./gradlew -q assembleDebug -PtrialSdk=$v) || { echo "BUILD $v failed"; continue; }
+            adb uninstall com.rajan.social.test || true; adb install android-build/build/outputs/apk/debug/social-debug.apk
             adb logcat -c
-            adb shell am start -W -n com.rajan.social.test/com.rajan.social.TrialActivity --ez novalidator $off
-            for i in $(seq 20); do sleep 3; if adb logcat -d -s SocialTrial | grep -q END; then break; fi; done
-            adb logcat -d -s SocialTrial
-          done; done
+            adb shell am start -W -n com.rajan.social.test/com.rajan.social.TrialActivity
+            for i in $(seq 15); do sleep 3; if adb logcat -d -s SocialTrial | grep -q END; then break; fi; done
+            echo "SDK $v"; adb logcat -d -s SocialTrial
+          done
           git clone -q --depth 1 https://github.com/googleads/gma-next-gen-sdk-android-examples /tmp/ex
           cd /tmp/ex/java/NextGenExample
           sed -i 's/startDestination="@id\/MenuFragment"/startDestination="@id\/NativeFragment"/' app/src/main/res/navigation/nav_graph.xml
@@ -104,7 +102,16 @@ jobs:
             sleep 8
           done
           adb exec-out screencap -p > "$GITHUB_WORKSPACE/ad-example.png"
-          adb logcat -d --pid=$(adb shell pidof com.example.nextgenexample) | grep -i "native ad\|NO_FILL\|FATAL\|consent" | cut -c1-300 | head -20
+          adb logcat -d --pid=$(adb shell pidof com.example.nextgenexample) | grep "NextGenExample\|FATAL" | grep -v ":  " | cut -c1-300 | head -40
+          git clone -q --depth 1 https://github.com/googleads/googleads-mobile-android-examples /tmp/old
+          cd /tmp/old/java/admob/NativeAdvancedExample
+          chmod +x gradlew; ./gradlew -q assembleDebug || true
+          adb install app/build/outputs/apk/debug/app-debug.apk || true
+          adb logcat -c
+          adb shell monkey -p com.google.example.gms.nativeadvancedexample -c android.intent.category.LAUNCHER 1 || true
+          sleep 35
+          adb exec-out screencap -p > "$GITHUB_WORKSPACE/ad-legacy.png"
+          adb logcat -d --pid=$(adb shell pidof com.google.example.gms.nativeadvancedexample) | grep " Ads \|FATAL\|MainActivity" | cut -c1-300 | tail -20 || true
           cd "$GITHUB_WORKSPACE"
           adb uninstall com.rajan.social.test || true; adb install t28.apk
           adb logcat -c

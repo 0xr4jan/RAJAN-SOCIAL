@@ -78,6 +78,6 @@ android {
 }
 
 dependencies {
-    implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0")
+    implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:${findProperty("trialSdk") ?: "1.7.0"}")
     implementation("com.google.android.ump:user-messaging-platform:4.0.0")
 }
