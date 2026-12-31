@@ -28,3 +28,7 @@ android-build/*.jks
 *.backup
 *.bak
 *.before-*
+
+# Firebase CLI debug logs (can contain account details)
+firebase-debug.log
+firebase-debug.*.log
