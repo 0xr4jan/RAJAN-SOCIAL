@@ -1563,7 +1563,7 @@ function rajanReelCard(doc) {
     tap.onclick = () => {
         if (!video.getAttribute("src")) load.click();
         else if (video.paused) video.play().catch(() => {});
-        else video.pause();
+        else { card.stoppedByTap = true; video.pause(); }
     };
     const paintPlaying = playing => {
         card.classList.toggle("playing", playing);
@@ -1604,7 +1604,7 @@ function rajanReelCard(doc) {
         card.classList.toggle("wide", video.videoWidth > video.videoHeight * .8);
     });
     video.addEventListener("waiting", () => message("Buffering..."));
-    video.addEventListener("play", () => paintPlaying(true));
+    video.addEventListener("play", () => { card.stoppedByTap = false; paintPlaying(true); });
     video.addEventListener("pause", () => paintPlaying(false));
     video.addEventListener("playing", () => { message(""); load.hidden = true; });
     video.addEventListener("error", () => {
@@ -1907,7 +1907,7 @@ function showReels() {
         <span></span>
       </header>
 
-      <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause()">
+      <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause();resumeCinema()">
         <header><h2>New short</h2>
           <button type="button" onclick="this.closest('dialog').close()">Close</button></header>
         <section class="reel-upload-box">
@@ -2263,6 +2263,7 @@ async function openProfileMedia(kind, doc) {
             video.controls = true;
             video.playsInline = true;
             video.muted = true;
+            video.loop = true;
             video.src = src;
             video.onerror = () => {
                 if (view.open) video.replaceWith(element("p", "Video unavailable. Reopen to retry."));
@@ -3310,6 +3311,21 @@ function playRajanShort(video){
     });
 }
 let cinemaObserver,cinemaActive;
+// Shorts play by themselves unless Data saver is on in Social's own settings. The phone's data saver only stops
+// loading ahead, and its "remove animations" (which battery savers also turn on) is about effects, not videos.
+function startRajanShort(video){
+    if(rajanSettings().dataSaver)return;
+    if(video.getAttribute('src')&&!video.error){playRajanShort(video);return}
+    // Nothing is loaded yet, or the link that was prepared ahead no longer works.
+    const load=video.closest('article').querySelector('.load-reel');
+    if(load&&!load.disabled)load.click();
+}
+// Goes on with the short on screen after the app or the upload sheet was in front of it.
+function resumeCinema(){
+    const video=cinemaActive;
+    if(!video?.isConnected||!video.paused||document.hidden||document.querySelector('#reelSheet[open]'))return;
+    if(!video.closest('article').stoppedByTap)startRajanShort(video);
+}
 function stopCinema(){
     cinemaObserver?.disconnect();cinemaObserver=null;
     cinemaActive?.pause();cinemaActive=null;
@@ -3329,20 +3345,20 @@ function watchVideo(video){
     cinemaObserver??=new IntersectionObserver(entries=>{
         for(const e of entries){
             const v=e.target;
-            if(!v.isConnected||e.intersectionRatio<0.6||document.hidden){
+            if(!v.isConnected||e.intersectionRatio<0.6){
                 v.pause();if(cinemaActive===v)cinemaActive=null;continue;
             }
             if(cinemaActive!==v)cinemaActive?.pause();
             cinemaActive=v;
+            // It starts when the app is in front again.
+            if(document.hidden){v.pause();continue}
             tidyRajanVideos(v);
-            if(rajanSettings().dataSaver||matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData)continue;
-            if(v.getAttribute('src'))playRajanShort(v);
-            else {const b=v.closest('article').querySelector('.load-reel');if(b&&!b.disabled&&b.textContent==='LOAD VIDEO')b.click()}
+            startRajanShort(v);
         }
     },{threshold:[0,.6]});
     cinemaObserver.observe(video);
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActive?.pause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActive?.pause();else resumeCinema()});
 
 // Every screen is black, so the Android system bars stay dark.
 window.SocialAndroid?.setDarkBars(true);
