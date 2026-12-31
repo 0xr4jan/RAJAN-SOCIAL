@@ -17,7 +17,7 @@ for (const [name, selected, link, status, expected] of [
     const env={
         auth:{currentUser:{uid:'me',getIdToken:async()=>'test'}},
         document:{getElementById:id=>id.endsWith('Btn')?button:{files:[selected],value:id.endsWith('Url')?link:''}},
-        db:{collection:()=>({doc:()=>({get:async()=>({exists:false})}),add:data=>writes.push(data)})},
+        db:{collection:()=>({doc:()=>({id:"reel",get:async()=>({exists:false}),set:async data=>writes.push(data)})})},
         firebase:{firestore:{FieldValue:{serverTimestamp:()=>1}}},
         alert:m=>alerts.push(m),console:{error(){}},
         fetch:async(url,opt)=>{
@@ -57,8 +57,9 @@ for(const [name, returnOrigin, good] of [['signed playback',origin,true],['untru
 test('delete owned private reel and metadata',async()=>{
     const events=[];
     const auth={currentUser:{uid:'me',getIdToken:async()=>'test'}};
-    const db={collection:()=>({doc:()=>({get:async()=>({exists:true,data:()=>({userId:'me',storagePath:path})}),delete:async()=>events.push('doc')})})};
+    let exists=true;
+    const db={collection:()=>({doc:()=>({get:async()=>({exists,data:()=>({userId:'me',storagePath:path})}),delete:async()=>{events.push('doc');exists=false}})})};
     const fetch=async(url,opt)=>{assert.equal(JSON.parse(opt.body).path,path);events.push('storage');return {ok:true,json:async()=>({success:true})}};
     await Function('auth','fetch','db','confirm','alert',code+';return deleteRajanReel("reel",{})')(auth,fetch,db,()=>true,assert.fail);
-    assert.deepEqual(events,['storage','doc']);
+    assert.deepEqual(events,['doc','storage']);
 });
