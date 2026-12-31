@@ -1,0 +1,156 @@
+# RAJAN SOCIAL
+
+RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
+
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V27** · [Latest release PR #23](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/23)
+
+[![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
+
+## Features
+
+| Area | Functionality |
+| --- | --- |
+| Accounts | Sign up, log in, password reset, email verification, unique usernames and user search |
+| Profiles | Profile photos, bio, links, followers and following, saved content and settings |
+| Photo posts | Photo upload, captions, real-time feed, likes, comments, reposts, views and owner deletion |
+| Reels | Gallery MP4/WebM upload (maximum 50 MiB), direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing and Friends feed |
+| Messaging | Private two-member chats, message requests, live read receipts and older-message pagination |
+| Stories | 24-hour stories, editor, caption, stickers, drawing, audio, Close Friends, multiple stories, video stories and highlights |
+| Mobile experience | Responsive web interface, installable progressive web app (PWA) and service-worker caching |
+
+The source implements the newer Stories and Highlights features, but their full production availability depends on publishing the corresponding Firestore rules and testing them. See **Release status** below.
+
+## Architecture
+
+```text
+Web / Android WebView
+        |
+        v
+GitHub Pages (public/)
+        |
+        +--> Firebase Authentication
+        |      Email/password, verification, ID tokens
+        |
+        +--> Cloud Firestore
+        |      Profiles, posts, reels, messages, stories and interactions
+        |
+        +--> Supabase Edge Functions
+               reel-upload: validates Firebase ID token
+                     |
+                     +--> Private rajan-reels bucket
+                          Signed upload and temporary playback URLs
+               email-otp: email verification code delivery (optional setup)
+```
+
+## Project structure
+
+```text
+RAJAN-SOCIAL/
+├── public/
+│   ├── index.html
+│   ├── css/style.css
+│   ├── js/
+│   │   ├── app.js
+│   │   ├── settings.js
+│   │   ├── stories.js
+│   │   ├── story-editor.js
+│   │   ├── story-audio.js
+│   │   └── install.js
+│   ├── sw.js
+│   └── manifest.webmanifest
+├── firestore.rules
+├── firebase.json
+├── supabase/functions/email-otp/
+├── scripts/setup-email-otp.mjs
+├── android-build/
+├── bug-fix.test.cjs
+├── rajan-upload.test.cjs
+├── firestore-rules.test.cjs
+├── email-otp.test.cjs
+├── community.test.cjs
+└── .github/workflows/static.yml
+```
+
+The live `reel-upload` Edge Function is managed in Supabase. See [REEL_UPLOAD.md](REEL_UPLOAD.md) for its integration and release checks. The Android directory contains Android wrapper/build assets; the primary deployed application is the web/PWA.
+
+## Getting started
+
+### Prerequisites
+
+- Git
+- Node.js 24.12 or later and npm
+- Java 21 for Firebase emulators
+- Python 3 (optional, to preview static files)
+
+```sh
+git clone https://github.com/0xr4jan/RAJAN-SOCIAL.git
+cd RAJAN-SOCIAL
+npm ci
+npm test
+```
+
+To preview the web UI locally:
+
+```sh
+python3 -m http.server 8081 --directory public
+```
+
+Open http://localhost:8081. The web app contains its Firebase project configuration; a local static preview can still connect to live services. Use disposable test accounts only when authorized, and use the emulator test suite for isolated data tests.
+
+### Cloud setup
+
+| Service | Configuration |
+| --- | --- |
+| Firebase | Project ID `rajan-social-73292`; enable Authentication, configure authorized domains, and provision Firestore |
+| Firestore | Review and test `firestore.rules` against the active rules before publishing |
+| Supabase | Private `rajan-reels` bucket, MP4/WebM, 50 MiB upload limit, and an authenticated `reel-upload` Edge Function |
+| Email OTP | Follow [EMAIL_OTP.md](EMAIL_OTP.md); Firebase verification links are the fallback |
+| Hosting | GitHub Pages using the included GitHub Actions workflow |
+
+## Tests and deployment
+
+Run all automated tests from the repository root with `npm test`.
+
+| Command | Coverage |
+| --- | --- |
+| `npm run test:upload` | Mock storage upload, URL validation, signed playback and deletion |
+| `npm run test:bugfix` | Chat concurrency, logout privacy, reel cleanup, feed pagination, read receipts, saves and views |
+| `npm run test:rules` | Firestore access-control tests using the emulator |
+| `npm run test:otp` | Email verification tests using Auth and Firestore emulators |
+| `npm run test:community` | Application regression tests using local emulators |
+
+Every pull request and push to `main` runs the tests. GitHub Pages deploys the `public/` directory only after the main-branch tests pass. Check [Actions](https://github.com/0xr4jan/RAJAN-SOCIAL/actions) for results.
+
+Preferred release process: create a branch, test locally, open a pull request, wait for CI, merge, verify deployment, and confirm the version on the live website. Firebase rules and Supabase Edge Functions require separate, explicitly validated deployments. Updating GitHub Pages does not publish those services.
+
+## Security and privacy
+
+- Firebase Authentication supplies the member identity. Verified email and Firestore security rules restrict protected operations.
+- User profiles are private; the username directory and public avatar records support discovery.
+- Private chats are limited to their two members. Send operations save the message and conversation preview atomically.
+- Gallery reels use private object storage with an owner-specific path and temporary signed viewing URLs. A reel shared with the Everyone audience can be viewed by other signed-in members; private storage does not make it owner-only.
+- Never commit Firebase Admin service-account keys, Supabase service-role keys, email app passwords, access tokens or signed playback URLs. Keep secrets on the server.
+- Report security issues privately to the repository owner; do not post credentials or private user data in a public issue.
+
+## Release status
+
+| Release | Improvements |
+| --- | --- |
+| V25 ([PR #21](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/21)) | Cross-tab logout privacy, duplicate message prevention, atomic chat writes, safer reel cleanup and Friends feed pagination |
+| V26 ([PR #22](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/22)) | Multiple stories, video stories and highlights |
+| V27 ([PR #23](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/23)) | Live Seen status, older messages, transactional saved items, independent view/repost counts and navigation guards |
+
+V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
+
+### Remaining validation
+
+- Review and publish the latest Stories, Video Stories and Highlights Firestore rules. The live rules were observed to be older than the repository rules at the last release check.
+- Run live account-to-account tests for chat, stories, highlights and reels.
+- Verify failed-upload cleanup on live Supabase and reconcile any existing orphan files safely.
+- Continue performance, accessibility and mobile-device testing.
+
+## Contributing
+
+Open a GitHub issue describing the problem, expected behavior and steps to reproduce. For fixes, keep changes focused, preserve privacy and existing rules, and include regression tests where practical.
+
+Maintained by [0xr4jan](https://github.com/0xr4jan).
