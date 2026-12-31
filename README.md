@@ -56,6 +56,7 @@ RAJAN-SOCIAL/
 │   │   ├── app.js
 │   │   ├── settings.js
 │   │   ├── safety.js
+│   │   ├── account-delete.js
 │   │   ├── stories.js
 │   │   ├── story-editor.js
 │   │   ├── story-audio.js
@@ -139,6 +140,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 - `firestore.rules` limits each member to 30 photos, 30 shorts and 300 comments per 24 hours. The same numbers are in `RAJAN_LIMITS` in `public/js/essentials.js`. Deploy the site before publishing these rules: V32 works with older rules, but older app versions cannot post under the new ones.
 - A block is enforced by `firestore.rules`: it stops follows, chats, comments, likes, votes, reposts and story access. Posts are readable by every signed-in member, so the app itself hides the posts of two members from each other.
 - Reports are readable only by moderators, who are listed in the `moderators` collection. Only the project owner can add one: `node scripts/add-moderator.mjs USERNAME` (add `--remove` to undo). Moderators can delete reported content but cannot read chats; a report carries the exact messages that the reporter chose. Accounts are closed in the Firebase console. When a moderator deletes a gallery Short, its video file stays in the private bucket.
+- Members delete their own account under Settings > Account (`public/js/account-delete.js`). The app does this itself, so a new kind of member data must be added there and to its test. It sets `leavingAt` on the profile first; `firestore.rules` allows the wider deletes only after that, and it cannot be undone. The option explains itself but stays off until the V35 rules are published.
 - Update `public/privacy.html` whenever the app stores something new or uses a new service.
 - Never commit Firebase Admin service-account keys, Supabase service-role keys, email app passwords, access tokens or signed playback URLs. Keep secrets on the server.
 - Report security issues privately to the repository owner; do not post credentials or private user data in a public issue.

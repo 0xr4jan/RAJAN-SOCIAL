@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v34';
+const RAJAN_VERSION = 'v35';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -176,6 +176,9 @@ function accountPanel() {
         openRajanProfileEditor('rajanEditDisplayName');
     }), rajanSocialButton('Logged-in devices', () => { view.close(); return devicesPanel(); }),
         rajanSocialButton('Change password', sendRajanPasswordLink));
+    const leave = rajanSocialButton('Delete account', () => { view.close(); return deleteAccountPanel(); });
+    leave.classList.add('danger');
+    view.append(leave);
 }
 
 async function sendRajanPasswordLink() {
@@ -401,6 +404,7 @@ function helpPanel() {
         ['I forgot my password', 'Open Account and tap Change password. If you are logged out, type your email on the login page and tap Forgot password.'],
         ['My short does not upload', 'Use an MP4 or WebM video of up to 50 MiB, and a verified email address.'],
         ['How do I delete a photo or short?', 'Tap the three dots on your own photo or short, then Delete.'],
+        ['How do I delete my account?', 'Open Account and tap Delete account. You need your password.'],
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
@@ -441,7 +445,7 @@ async function showSettings() {
     // [icon, label, action, value, extra search words, second line]
     const sections = [
         ['Your account', [
-            ['account', 'Account', accountPanel, null, 'email username joined', 'Password, security, personal details'],
+            ['account', 'Account', accountPanel, null, 'email username joined delete account remove close', 'Password, security, personal details'],
             ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
         ]],
         ['How you use Social', [
