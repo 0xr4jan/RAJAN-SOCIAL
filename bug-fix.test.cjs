@@ -34,7 +34,7 @@ function reel({writeFails=false,ambiguous=false,deleteFails=false,storageFails=f
  Object.defineProperty(window.document.querySelector('input[type=file]'),'files',{value:[{type:'video/mp4',size:1000}]});
  const stored=new Set(initial?[path]:[]),alerts=[];let metadata=initial,failStorage=storageFails;
  const ref={id:'r1',get:async()=>({exists:metadata,data:()=>({userId:'a',storagePath:path})}),set:async()=>{if(ambiguous)metadata=true;if(writeFails)throw Error('write failed');metadata=true},delete:async()=>{if(deleteFails)throw Error('delete failure');metadata=false}};
- const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
+ const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},startRajanSaving:()=>()=>{},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
  return {api,stored,alerts,metadata:()=>metadata,restore:()=>failStorage=false,localStorage:window.localStorage};
 }
 test('failed metadata publication cleans orphan video',async()=>{
@@ -300,6 +300,25 @@ test('the device list keeps a newer request to log out',async()=>{
   assert.equal('devices.d1' in change,false);assert.equal(change['devices.d1.name'],'Phone');assert.equal('devices.d1.out' in change,cleared);
  }
 });
+test('a shared video is kept for the page; other files and big videos are refused',async()=>{
+ const store=new Map(), handlers={}, site='https://example.test/RAJAN-SOCIAL/';
+ const caches={delete:async name=>store.delete(name),open:async name=>({put:async(key,response)=>store.set(name,response)})};
+ const Answer=Object.assign(function(...args){return new Response(...args)},{redirect:(to,status)=>({to,status})});
+ Function('self','caches','Response',fs.readFileSync(__dirname+'/public/sw.js','utf8'))({location:new URL(site+'sw.js'),addEventListener:(name,fn)=>handlers[name]=fn},caches,Answer);
+ const share=async(...files)=>{
+  const body=new FormData();files.forEach(file=>body.append('video',file));let answer;
+  handlers.fetch({request:new Request(site+'share-video',{method:'POST',body}),respondWith:value=>answer=value});
+  const {to,status}=await answer;assert.equal(status,303);return to;
+ };
+ const kept=()=>store.get('social-shared-video');
+ assert.equal(await share(new File(['abc'],'मेरा.mp4',{type:'video/mp4'})),'./#shared-video');
+ assert.equal(decodeURIComponent(kept().headers.get('X-Name')),'मेरा.mp4');assert.equal(await kept().text(),'abc');
+ assert.equal(await share(new File(['a'],'a.WEBM')),'./#shared-video');assert.equal(kept().headers.get('Content-Type'),'video/webm');
+ assert.equal(await share(new File(['a'],'a.mov',{type:'video/quicktime'})),'./#shared-video=type');assert.equal(kept(),undefined);
+ assert.equal(await share(new File([new Uint8Array(50*1024*1024+1)],'a.mp4',{type:'video/mp4'})),'./#shared-video=big');assert.equal(kept(),undefined);
+ assert.equal(await share(),'./#shared-video=failed');
+ const other={request:new Request(site+'elsewhere',{method:'POST'}),respondWith:assert.fail};handlers.fetch(other);
+});
 
 test('OTP verification prevents a competing resend or link request', async () => {
  const replies=[{wait:0},{error:'wrong',left:4},{wait:0}];
@@ -335,4 +354,14 @@ test('pasting six Hindi digits with spaces verifies once without truncation', as
  input.value='१२३ ४५६'.slice(0,input.maxLength);
  await input.oninput();
  assert.equal(replies.length,0);
+});
+
+test('every file names the same version, or members would not be offered the update',()=>{
+ const read=file=>fs.readFileSync(__dirname+'/public/'+file,'utf8');
+ const version=/RAJAN_VERSION = 'v(\d+)'/.exec(read('js/settings.js'))[1];
+ assert.ok(read('sw.js').startsWith('const CACHE_NAME = "rajan-social-social-v'+version+'";'));
+ for(const file of ['index.html','sw.js','privacy.html','js/essentials.js'])
+  for(const [link,found] of read(file).matchAll(/\?v=(?:social-v)?(\d+)/g))assert.equal(found,version,file+': '+link);
+ const scripts=[...read('index.html').matchAll(/src="(js\/[^"]+)"/g)].map(match=>match[1]);
+ for(const script of scripts)assert.ok(read('sw.js').includes('"./'+script+'"'),script+' is missing in sw.js');
 });

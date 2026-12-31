@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v44';
+const RAJAN_VERSION = 'v46';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -487,6 +487,7 @@ async function showSettings() {
             ['like', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
         ['Your app and media', [
+            ...(rajanUpdates ? [['update', 'App update', rajanUpdateRow, () => rajanUpdateReady ? 'New version' : RAJAN_VERSION, 'version new refresh']] : []),
             ...(canInstallRajan() ? [['install', 'Install app', installRajanApp, null, 'download phone home screen']] : []),
             ['access', 'Accessibility', accessibilityPanel, null, 'text size font'],
             ['signal', 'Data usage and media quality', dataPanel, null, 'data saver autoplay']
