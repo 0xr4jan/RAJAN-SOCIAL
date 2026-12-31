@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/app.js') + read('js/settings.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
+  js = read('js/essentials.js') + read('js/app.js') + read('js/settings.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -40,7 +40,8 @@ const wait = async (pred, timeout = 5000) => {
     await new Promise((r) => setTimeout(r, 35));
   }
 };
-const clients = [];
+const clients = [],
+  totals = { served: 0 };
 const photo = 'data:image/jpeg;base64,/9j/2Q==';
 const otpService = emailOtpService({ projectId, authHost, dbHost });
 // Without the code service, signup falls back to Firebase's verification link.
@@ -73,6 +74,13 @@ const setup = async (handle, withCode) => {
     errors = [];
   const fakeFetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
+    if (url.startsWith('https://firestore.googleapis.com/') && url.endsWith(':runAggregationQuery')) {
+      const answer = await fetch(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
+        method: 'POST', headers: opts.headers, body: opts.body,
+      });
+      if (answer.ok) totals.served++;
+      return answer;
+    }
     if (url.endsWith('/functions/v1/email-otp')) {
       if (!withCode) throw Error('service not set up');
       return otpService.call(opts.headers.Authorization.replace('Bearer ', ''), body);
@@ -151,7 +159,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -337,7 +345,7 @@ async function run() {
     videoUrl: '',
     createdAt: stamp(),
   };
-  await a.db.collection('reels').add(privateReel);
+  await a.api.addRajanCounted('reels', a.db.collection('reels').doc(), privateReel);
   b.api.showReels();
   await wait(() => b.el('.reel-card video:not([src])'));
   const v = b.el('.reel-card video:not([src])'),
@@ -564,9 +572,12 @@ async function run() {
   await post.delete();
   await wait(() => !a.el('#feed article'));
   check(true, 'owner photo removal updates feed');
-  const batch = a.db.batch();
+  // Lets the test share more than a member may in one day.
+  const resetLimit = (uid) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/limits/' + uid, {
+    method: 'DELETE', headers: { Authorization: 'Bearer owner' },
+  });
   for (let i = 1; i <= 14; i++)
-    batch.set(a.db.collection('posts').doc('photo' + i), {
+    await a.api.addRajanCounted('posts', a.db.collection('posts').doc('photo' + i), {
       userId: a.uid,
       displayName: 'alpha test',
       username: 'alpha',
@@ -575,7 +586,6 @@ async function run() {
       mediaType: 'image/jpeg',
       createdAt: stamp(),
     });
-  await batch.commit();
   await a.api.showProfile();
   check(
     a.el('#profilePostCount').textContent === '12+' &&
@@ -641,13 +651,16 @@ async function run() {
       a.d.querySelectorAll('#feed article').length === 14,
     'a repost labels the existing card without a duplicate',
   );
-  const newer = a.db.batch();
+  await resetLimit(a.uid);
   for (let i = 1; i <= 30; i++)
-    newer.set(a.db.collection('posts').doc('newer' + i), {
+    await a.api.addRajanCounted('posts', a.db.collection('posts').doc('newer' + i), {
       userId: a.uid, displayName: 'alpha test', username: 'alpha', caption: 'Newer ' + i,
       mediaData: photo, mediaType: 'image/jpeg', createdAt: stamp(),
     });
-  await newer.commit();
+  await a.api.addRajanCounted('posts', a.db.collection('posts').doc('newer31'), {
+    userId: a.uid, displayName: 'alpha test', username: 'alpha', caption: 'Too many',
+    mediaData: photo, mediaType: 'image/jpeg', createdAt: stamp(),
+  }).then(() => check(false, 'daily limit'), (error) => check(error.message.includes('limit (30)'), 'the 31st photo of a day is refused with a reason'));
   a.api.showHome();
   await wait(() => labels(a).length);
   check(
@@ -794,6 +807,76 @@ async function run() {
   b.w.standalone = true;
   await b.api.showSettings();
   check(!row('Install app'), 'an installed app does not offer the install');
+  // Drafts, addresses, search filters, deleting several items, tour and devices.
+  const type = (c, selector, text) => {
+    c.el(selector).value = text;
+    c.el(selector).dispatchEvent(new c.w.Event('input', { bubbles: true }));
+  };
+  b.api.showHome();
+  type(b, '#caption', 'Adhoora caption');
+  await b.api.showChat(chatId, 'alpha');
+  type(b, '#chatText', 'Adhoora message');
+  b.api.showHome();
+  check(b.el('#caption').value === 'Adhoora caption', 'an unshared caption comes back');
+  await b.api.showChat(chatId, 'alpha');
+  check(b.el('#chatText').value === 'Adhoora message', 'an unsent message comes back');
+  await b.el('#sendChatBtn').onclick();
+  await b.api.showChat(chatId, 'alpha');
+  check(b.el('#chatText').value === '' && b.w.location.hash === '#chats', 'a sent message leaves no draft, and the screen has an address');
+  b.w.history.replaceState(null, '', '#settings');
+  b.api.openRajanStart();
+  check(!!b.el('#settingsList'), 'a reload opens the same screen again');
+  b.w.history.replaceState(null, '', '#profile=alpha');
+  b.api.openRajanStart();
+  await wait(() => b.el('dialog[open] h2')?.textContent === '@alpha');
+  check(b.w.location.hash === '', 'a profile link opens the member');
+  closeAll();
+  await b.api.shareRajanProfile();
+  check(b.alerts.at(-1).includes('copy') || b.alerts.at(-1).endsWith('#profile=bravo'), 'sharing a profile gives its link');
+  b.api.showSearch();
+  await wait(() => b.el('#exploreGrid [data-kind]'));
+  const shown = () => [...b.d.querySelectorAll('#exploreGrid [data-kind]:not(.filtered)')];
+  b.api.filterRajanSearch(b.find('Shorts'));
+  const onlyShorts = shown().length === 2 && shown().every((tile) => tile.dataset.kind === 'Shorts');
+  b.api.filterRajanSearch(b.find('All'));
+  b.el('#searchInput').value = '#DEMO';
+  await b.api.searchUsers();
+  check(onlyShorts && shown().length === 2, 'search filters by kind and finds hashtags');
+  await a.api.showSettings();
+  await [...a.d.querySelectorAll('.set-row')].find((node) => node.textContent.startsWith('Your activity')).onclick();
+  await a.find('Photos', a.el('dialog[open]')).onclick();
+  const tilesBefore = a.d.querySelectorAll('dialog[open] .profile-grid-item').length;
+  await a.find('Select').onclick();
+  for (const tile of [...a.d.querySelectorAll('dialog[open] .profile-grid-item')].slice(0, 2)) tile.click();
+  await a.find('Delete 2').onclick();
+  check(
+    a.d.querySelectorAll('dialog[open]').length === 1 && a.d.querySelectorAll('dialog[open] .profile-grid-item').length === tilesBefore - 2 &&
+      (await a.db.collection('posts').where('userId', '==', a.uid).get()).size === tilesBefore - 2,
+    'two picked photos are deleted together',
+  );
+  a.el('dialog[open]').close();
+  a.w.localStorage.removeItem('rajan_tour:' + a.uid);
+  a.w.history.replaceState(null, '', '/RAJAN-SOCIAL/');
+  a.api.openRajanStart();
+  for (let i = 0; i < 4; i++) await a.find('Next', a.el('.tour')).onclick();
+  const lastStep = a.el('.tour-spot').textContent.endsWith('You');
+  await a.find('Done').onclick();
+  a.api.openRajanStart();
+  check(lastStep && !a.el('.tour') && !a.el('.tour-spot'), 'the tour points at each button and runs once');
+
+  const devices = async () => (await b.db.collection('users').doc(b.uid).get()).data().devices;
+  const here = b.w.localStorage.getItem('rajan_device');
+  await b.db.collection('users').doc(b.uid).update({ 'devices.dold': { name: 'Chrome on Android', seen: stamp() } });
+  await b.api.devicesPanel();
+  check(b.d.querySelectorAll('.device-row').length === 2 && b.el('.device-row').parentNode.textContent.includes('This device'), 'the member sees every logged-in device');
+  await b.find('Log out', b.el('dialog[open]')).onclick();
+  check(!!(await devices()).dold.out && !(await devices())[here].out && b.el('dialog[open]').textContent.includes('Will be logged out'), 'another device is marked for log out');
+  closeAll();
+  const past = { [here]: { out: f.firestore.Timestamp.fromMillis(Date.now() - 86400000) } };
+  check(!(await b.api.checkRajanDevice(b.auth.currentUser, past)) && !!b.auth.currentUser, 'a login made after that request stays');
+  const kicked = await b.api.checkRajanDevice(b.auth.currentUser, { [here]: { out: f.firestore.Timestamp.fromMillis(Date.now() + 60000) } });
+  check(kicked && !b.auth.currentUser, 'a device that was logged out elsewhere signs itself out');
+  check(totals.served > 10, 'totals come from server counts');
   check(
     clients.every((c) => !c.errors.length),
     'no application errors',

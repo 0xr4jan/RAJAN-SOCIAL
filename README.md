@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V31** · [Latest release PR #27](https://github.com/0xr4jan/RAJAN-SOCIAL/pull/27)
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V32**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -50,6 +50,7 @@ RAJAN-SOCIAL/
 │   ├── index.html
 │   ├── css/style.css
 │   ├── js/
+│   │   ├── essentials.js
 │   │   ├── app.js
 │   │   ├── settings.js
 │   │   ├── stories.js
@@ -129,6 +130,9 @@ Preferred release process: create a branch, test locally, open a pull request, w
 - User profiles are private; the username directory and public avatar records support discovery.
 - Private chats are limited to their two members. Send operations save the message and conversation preview atomically.
 - Gallery reels use private object storage with an owner-specific path and temporary signed viewing URLs. A reel shared with the Everyone audience can be viewed by other signed-in members; private storage does not make it owner-only.
+- A content security policy in `public/index.html` limits where the page loads code from and sends data to. A new outside service must be added there.
+- Members can see and log out their devices. This is a request that the other device follows when it next opens Social; changing the password is what revokes every login.
+- `firestore.rules` limits each member to 30 photos, 30 shorts and 300 comments per 24 hours. The same numbers are in `RAJAN_LIMITS` in `public/js/essentials.js`. Deploy the site before publishing these rules: V32 works with older rules, but older app versions cannot post under the new ones.
 - Never commit Firebase Admin service-account keys, Supabase service-role keys, email app passwords, access tokens or signed playback URLs. Keep secrets on the server.
 - Report security issues privately to the repository owner; do not post credentials or private user data in a public issue.
 

@@ -34,7 +34,7 @@ function reel({writeFails=false,ambiguous=false,deleteFails=false,storageFails=f
  Object.defineProperty(window.document.querySelector('input[type=file]'),'files',{value:[{type:'video/mp4',size:1000}]});
  const stored=new Set(initial?[path]:[]),alerts=[];let metadata=initial,failStorage=storageFails;
  const ref={id:'r1',get:async()=>({exists:metadata,data:()=>({userId:'a',storagePath:path})}),set:async()=>{if(ambiguous)metadata=true;if(writeFails)throw Error('write failed');metadata=true},delete:async()=>{if(deleteFails)throw Error('delete failure');metadata=false}};
- const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
+ const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
  return {api,stored,alerts,metadata:()=>metadata,restore:()=>failStorage=false,localStorage:window.localStorage};
 }
 test('failed metadata publication cleans orphan video',async()=>{
@@ -120,7 +120,7 @@ function signupFixture({existingAuth=false, existingProfile=null, taken=false, w
  }};
  const code=snippet('function rajanAuthError(','// ================= EMAIL CODE');
  // Replace the screen renderer in this focused test; UI behavior is covered separately.
- const api=run(code,{auth,db,document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,firebase,console:quiet,alert:m=>alerts.push(m),startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),showHome:()=>home.push(1),openSharedLink:()=>{},element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
+ const api=run(code,{auth,db,document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,firebase,console:quiet,alert:m=>alerts.push(m),startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),openRajanStart:()=>home.push(1),checkRajanDevice:async()=>false,element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
  return {api,window,alerts,otp,home,writes,records,auth,deletes:()=>deletes};
 }
 test('existing authentication with missing profile safely completes signup using original credentials',async()=>{

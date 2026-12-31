@@ -575,3 +575,24 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .story-view .story-credit { flex: none; align-self: flex-start; max-width: calc(100% - 28px); min-height: 28px; margin-left: 14px; overflow: hidden; color: #cfe3e2; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .music-library > p:empty { display: none; }
 .rs-panel > .primary:has(+ input[type=file]) { margin-top: 14px; }
+
+/* Tour: a card above the navigation, with a ring on the button it talks about. */
+.tour { position: fixed; z-index: 19; bottom: calc(var(--nav) + 16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(100% - 24px, 440px); padding: 16px 18px; border-radius: var(--card); background: var(--surface); box-shadow: 0 6px 28px #06282c40; }
+.tour strong { font: 700 20px/1.2 var(--display); }
+.tour-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.tour-row small { flex: 1; }
+.tour-row button { min-height: 44px; padding: 8px 18px; border-radius: 16px; font: 600 16px/1.2 var(--display); }
+.bottom-nav .tour-spot > span { outline: 3px solid white; outline-offset: -3px; }
+
+.more-options summary { min-height: 44px; padding: 12px 0; font: 600 16px/1.3 var(--display); color: var(--brand); cursor: pointer; }
+.more-options > div { display: grid; gap: 8px; }
+.search-kinds { padding: 4px var(--pad) 12px; }
+.search-kinds button { background: var(--surface); }
+.filtered { display: none; }
+.device-row { padding: 10px 0; }
+.device-row :is(strong, small) { display: block; }
+.pick-bar { display: flex; gap: 8px; margin: 10px 0; }
+.pick-bar button { min-height: 44px; padding: 8px 18px; border-radius: 16px; background: var(--fill); font: 600 16px/1.2 var(--display); }
+.pick-bar .danger { color: var(--danger); }
+.profile-grid-item.picked { outline: 3px solid var(--marigold); }
+.profile-grid-item.picked > * { opacity: .6; }

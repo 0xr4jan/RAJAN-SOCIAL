@@ -1,14 +1,15 @@
-const CACHE_NAME = "rajan-social-social-v31";
+const CACHE_NAME = "rajan-social-social-v32";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=31",
-  "./js/app.js?v=social-v31",
-  "./js/settings.js?v=social-v31",
-  "./js/stories.js?v=social-v31",
-  "./js/story-audio.js?v=social-v31",
-  "./js/story-editor.js?v=social-v31",
-  "./js/install.js?v=social-v31",
+  "./css/style.css?v=32",
+  "./js/essentials.js?v=social-v32",
+  "./js/app.js?v=social-v32",
+  "./js/settings.js?v=social-v32",
+  "./js/stories.js?v=social-v32",
+  "./js/story-audio.js?v=social-v32",
+  "./js/story-editor.js?v=social-v32",
+  "./js/install.js?v=social-v32",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",

@@ -1,5 +1,6 @@
 // Run only against a local emulator: firebase emulators:exec --only firestore --project demo-rajan-social 'node --test firestore-rules.test.cjs'
 const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {resolve}=require('node:path');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
@@ -17,6 +18,16 @@ function reel(uid, extra={}){return {userId:uid,displayName:'Alice',username:'al
 // The exact document written by uploadPost() in public/js/app.js.
 const jpeg='data:image/jpeg;base64,';
 function photoPost(uid, extra={}){return {userId:uid,displayName:'Alice',username:uid,caption:'photo',mediaData:jpeg+'/9j/2Q==',mediaType:'image/jpeg',createdAt:serverTimestamp(),...extra};}
+// Photos, shorts and comments are saved together with the member's count, like addRajanCounted() does.
+// The count starts fresh each time, so that only the document under test can be refused.
+async function share(ref,data,count){
+ const [uid,kind]=[data.userId||'alice',ref.path.includes('/comments/')?'comments':ref.path.split('/')[0]];
+ if(!count)await env.withSecurityRulesDisabled(async c=>deleteDoc(doc(c.firestore(),'limits',uid)));
+ const batch=writeBatch(ref.firestore);
+ batch.set(ref,data);
+ batch.set(doc(ref.firestore,'limits',uid),{[kind]:count||{start:serverTimestamp(),count:1,last:ref.path}},{merge:true});
+ return batch.commit();
+}
 before(async()=>{
  if(!process.env.FIRESTORE_EMULATOR_HOST)throw Error('Emulator required; refusing production.');
  env=await initializeTestEnvironment({projectId:'demo-rajan-social',firestore:{rules:readFileSync(resolve(__dirname,'firestore.rules'),'utf8')}});
@@ -69,12 +80,12 @@ test('messages, read receipts, and previews stay within chat',async()=>{
 });
 test('private reels accept own storage path, preserve HTTPS links, deny wrong owners',async()=>{
  const ref=(db,id)=>doc(db,'reels',id);
- await assertSucceeds(setDoc(ref(alice,'private'),reel('alice')));
+ await assertSucceeds(share(ref(alice,'private'),reel('alice')));
  const direct=reel('alice',{videoUrl:'https://example.test/video.mp4'});delete direct.storagePath;
- await assertSucceeds(setDoc(ref(alice,'direct'),direct));
- await assertFails(setDoc(ref(alice,'invalid-path'),reel('alice',{storagePath:'bob/12345678-1234-1234-1234-123456789abc.mp4'})));
- await assertFails(setDoc(ref(alice,'both'),reel('alice',{videoUrl:'https://example.test/video.mp4'})));
- await assertFails(setDoc(ref(alice,'spoof'),reel('bob')));
+ await assertSucceeds(share(ref(alice,'direct'),direct));
+ await assertFails(share(ref(alice,'invalid-path'),reel('alice',{storagePath:'bob/12345678-1234-1234-1234-123456789abc.mp4'})));
+ await assertFails(share(ref(alice,'both'),reel('alice',{videoUrl:'https://example.test/video.mp4'})));
+ await assertFails(share(ref(alice,'spoof'),reel('bob')));
  await assertFails(getDoc(ref(anon,'private')));
  await assertSucceeds(getDoc(ref(bob,'private')));
  await assertFails(deleteDoc(ref(bob,'private')));
@@ -86,7 +97,7 @@ test('legacy login, profile edits, photos and posts still work',async()=>{
  await assertSucceeds(setDoc(profile(legacy,'legacy'),{photoData:'data:image/jpeg;base64,test',updatedAt:serverTimestamp()},{merge:true}));
  await assertFails(getDoc(profile(alice,'legacy')));
  const post=(db)=>doc(db,'posts','legacy-post');
- await assertSucceeds(setDoc(post(legacy),photoPost('legacy',{username:''})));
+ await assertSucceeds(share(post(legacy),photoPost('legacy',{username:''})));
  await assertSucceeds(getDoc(post(alice)));
  await assertFails(getDoc(post(anon)));
  await assertFails(updateDoc(post(alice),{caption:'forged'}));
@@ -125,20 +136,20 @@ test('reject invalid handles, unrelated usernames, and forged chat metadata',asy
 test('path types, extensions and owner checks survive malformed input',async()=>{
  const ref=doc(alice,'reels','storage-checks');
  for(const bad of [null,42,'alice/../video.mp4','alice/12345678-1234-1234-1234-123456789abc.html','alice/12345678-1234-1234-1234-123456789abc.mp4/other']){
-  await assertFails(setDoc(ref,reel('alice',{storagePath:bad})));
+  await assertFails(share(ref,reel('alice',{storagePath:bad})));
  }
  const invalid=reel('alice',{videoUrl:''});delete invalid.storagePath;
  await assertFails(setDoc(ref,invalid));
  await assertFails(setDoc(ref,{...invalid,videoUrl:'http://example.test/clip.mp4'}));
- await assertSucceeds(setDoc(ref,reel('alice',{storagePath:'alice/12345678-1234-1234-1234-123456789abc.webm'})));
+ await assertSucceeds(share(ref,reel('alice',{storagePath:'alice/12345678-1234-1234-1234-123456789abc.webm'})));
  await assertFails(updateDoc(ref,{userId:'bob'}));
- await assertFails(setDoc(doc(anon,'reels','bad'),reel('alice')));
+ await assertFails(share(doc(anon,'reels','bad'),reel('alice')));
 });
 
 test('poll votes are one per verified member and only on reels with a poll',async()=>{
  const vote=(db,reelId,uid)=>doc(db,'reels',reelId,'votes',uid), data={option:'A',createdAt:serverTimestamp()};
- await assertSucceeds(setDoc(doc(alice,'reels','poll'),reel('alice',{poll:{question:'Q?',optionA:'Yes',optionB:'No'}})));
- await assertSucceeds(setDoc(doc(alice,'reels','no-poll'),reel('alice')));
+ await assertSucceeds(share(doc(alice,'reels','poll'),reel('alice',{poll:{question:'Q?',optionA:'Yes',optionB:'No'}})));
+ await assertSucceeds(share(doc(alice,'reels','no-poll'),reel('alice')));
  await assertSucceeds(setDoc(vote(bob,'poll','bob'),data));
  await assertSucceeds(setDoc(vote(bob,'poll','bob'),{...data,option:'B'}));
  await assertFails(setDoc(vote(bob,'poll','carol'),data));
@@ -155,7 +166,7 @@ test('poll votes are one per verified member and only on reels with a poll',asyn
 test('social activity is scoped to existing posts/reels and verified users', async()=>{
  const postId='social-post';
  const post=db=>doc(db,'posts',postId);
- await assertSucceeds(setDoc(post(alice),photoPost('alice')));
+ await assertSucceeds(share(post(alice),photoPost('alice')));
  const ref=(db,kind,id,sub,key)=>doc(db,kind,id,sub,key);
  const like=(db,uid='bob')=>ref(db,'posts',postId,'likes',uid);
  const stamp={createdAt:serverTimestamp()};
@@ -170,17 +181,17 @@ test('social activity is scoped to existing posts/reels and verified users', asy
  await assertSucceeds(deleteDoc(like(bob)));
  const comment=(db,id='comment1')=>ref(db,'posts',postId,'comments',id);
  const data={userId:'bob',username:'bobby',text:'Hello',createdAt:serverTimestamp()};
- await assertSucceeds(setDoc(comment(bob),data));
- await assertFails(setDoc(comment(carol,'forged'),data));
- await assertFails(setDoc(comment(bob,'forged-name'),{...data,username:'alice'}));
- await assertFails(setDoc(comment(bob,'too-long'),{...data,text:'x'.repeat(501)}));
+ await assertSucceeds(share(comment(bob),data));
+ await assertFails(share(comment(carol,'forged'),data));
+ await assertFails(share(comment(bob,'forged-name'),{...data,username:'alice'}));
+ await assertFails(share(comment(bob,'too-long'),{...data,text:'x'.repeat(501)}));
  await assertFails(updateDoc(comment(bob),{text:'edited'}));
  await assertFails(deleteDoc(comment(carol)));
  await assertFails(getDoc(comment(anon)));
  await assertSucceeds(getDocs(query(collection(post(alice),'comments'),orderBy('createdAt','desc'),limit(30))));
  await assertSucceeds(deleteDoc(comment(alice)));
  await assertSucceeds(setDoc(ref(bob,'reels','storage-checks','likes','bob'),stamp));
- await assertSucceeds(setDoc(ref(bob,'reels','storage-checks','comments','comment1'),data));
+ await assertSucceeds(share(ref(bob,'reels','storage-checks','comments','comment1'),data));
  await assertSucceeds(deleteDoc(post(alice)));
  await assertFails(getDocs(query(collection(post(alice),'comments'),limit(30))));
 });
@@ -334,7 +345,7 @@ test('story items: many per account, private after 24 hours unless shown in a hi
  for(const kind of ['stories','closeStories'])await assertSucceeds(deleteDoc(doc(alice,kind,'alice')));
 });
 test('views: one per member, never the owner, and the total moves only with a new view',async()=>{
- await assertSucceeds(setDoc(doc(alice,'posts','seen'),photoPost('alice')));
+ await assertSucceeds(share(doc(alice,'posts','seen'),photoPost('alice')));
  const mine=(db,uid,id='seen')=>doc(db,'posts',id,'views',uid), total=(db,id='seen')=>doc(db,'posts',id,'stats','views');
  const view=(db,uid,{id='seen',by=1}={})=>{const b=writeBatch(db);b.set(mine(db,uid,id),{createdAt:serverTimestamp()});b.set(total(db,id),{count:increment(by)},{merge:true});return b.commit();};
  await assertSucceeds(getDoc(total(bob)));
@@ -414,29 +425,29 @@ test('email code records are closed to every app',async()=>{
 });
 const newPost=(db,id)=>doc(db,'posts',id);
 test('photo posts: the app payload is accepted up to its limits',async()=>{
- await assertSucceeds(setDoc(newPost(alice,'normal'),photoPost('alice')));
- await assertSucceeds(setDoc(newPost(alice,'no-caption'),photoPost('alice',{caption:''})));
- await assertSucceeds(setDoc(newPost(alice,'no-handle'),photoPost('alice',{username:''})));
+ await assertSucceeds(share(newPost(alice,'normal'),photoPost('alice')));
+ await assertSucceeds(share(newPost(alice,'no-caption'),photoPost('alice',{caption:''})));
+ await assertSucceeds(share(newPost(alice,'no-handle'),photoPost('alice',{username:''})));
  const body=716800-jpeg.length;
- await assertSucceeds(setDoc(newPost(alice,'largest'),photoPost('alice',{displayName:'n'.repeat(80),caption:'\u0939'.repeat(2000),mediaData:jpeg+'A'.repeat(body)})));
- await assertFails(setDoc(newPost(alice,'too-large'),photoPost('alice',{mediaData:jpeg+'A'.repeat(body+1)})));
+ await assertSucceeds(share(newPost(alice,'largest'),photoPost('alice',{displayName:'n'.repeat(80),caption:'\u0939'.repeat(2000),mediaData:jpeg+'A'.repeat(body)})));
+ await assertFails(share(newPost(alice,'too-large'),photoPost('alice',{mediaData:jpeg+'A'.repeat(body+1)})));
 });
 test('photo posts: login, verified email and own identity are required',async()=>{
  const unverified=env.authenticatedContext('alice',{email_verified:false}).firestore();
  const noClaim=env.authenticatedContext('alice').firestore();
- await assertFails(setDoc(newPost(anon,'anon'),photoPost('alice')));
- await assertFails(setDoc(newPost(unverified,'unverified'),photoPost('alice')));
- await assertFails(setDoc(newPost(noClaim,'no-claim'),photoPost('alice')));
- await assertFails(setDoc(newPost(bob,'other-owner'),photoPost('alice')));
- await assertFails(setDoc(newPost(bob,'other-handle'),photoPost('bob',{username:'alice'})));
+ await assertFails(share(newPost(anon,'anon'),photoPost('alice')));
+ await assertFails(share(newPost(unverified,'unverified'),photoPost('alice')));
+ await assertFails(share(newPost(noClaim,'no-claim'),photoPost('alice')));
+ await assertFails(share(newPost(bob,'other-owner'),photoPost('alice')));
+ await assertFails(share(newPost(bob,'other-handle'),photoPost('bob',{username:'alice'})));
  const nameless=env.authenticatedContext('nameless',{email_verified:true}).firestore();
- await assertSucceeds(setDoc(newPost(nameless,'no-profile'),photoPost('nameless',{username:''})));
- await assertFails(setDoc(newPost(nameless,'no-profile-handle'),photoPost('nameless',{username:'alice'})));
+ await assertSucceeds(share(newPost(nameless,'no-profile'),photoPost('nameless',{username:''})));
+ await assertFails(share(newPost(nameless,'no-profile-handle'),photoPost('nameless',{username:'alice'})));
 });
 test('photo posts: missing, extra, mistyped and oversized fields are refused',async()=>{
  for(const key of Object.keys(photoPost('alice'))){
   const data=photoPost('alice');delete data[key];
-  await assertFails(setDoc(newPost(alice,'missing-'+key),data));
+  await assertFails(share(newPost(alice,'missing-'+key),data));
  }
  const bad={
   extra:[{likes:9999},{verified:true}],
@@ -448,7 +459,7 @@ test('photo posts: missing, extra, mistyped and oversized fields are refused',as
   createdAt:[{createdAt:new Date(0)},{createdAt:new Date(Date.now()+864e5)},{createdAt:'now'}],
  };
  for(const [name,cases] of Object.entries(bad))for(const [i,extra] of cases.entries()){
-  await assertFails(setDoc(newPost(alice,`bad-${name}-${i}`),photoPost('alice',extra)));
+  await assertFails(share(newPost(alice,`bad-${name}-${i}`),photoPost('alice',extra)));
  }
 });
 test('photo posts: edits are limited to a valid caption and only owners delete',async()=>{
@@ -499,4 +510,41 @@ test('video stories: parts stay private until the story exists and follow its au
  await assertFails(fresh(part(bob,'stories')));await assertSucceeds(fresh(part(alice,'stories')));
  await assertFails(deleteDoc(part(bob,'stories')));
  for(const kind of ['stories','closeStories']){await assertSucceeds(deleteDoc(part(alice,kind)));await assertSucceeds(deleteDoc(part(alice,kind,1)));await assertSucceeds(deleteDoc(item(alice,kind)));}
+});
+test('each member has a daily count for photos, shorts and comments',async()=>{
+ const limits=(db,uid='bob')=>doc(db,'limits',uid);
+ const post=(id)=>newPost(bob,id), data=()=>photoPost('bob',{username:'bobby'});
+ const stored=(count,hoursAgo)=>env.withSecurityRulesDisabled(async c=>setDoc(limits(c.firestore()),{posts:{start:new Date(Date.now()-hoursAgo*36e5),count,last:'posts/x'}}));
+ const next=id=>({count:increment(1),last:'posts/'+id}), fresh=id=>({start:serverTimestamp(),count:1,last:'posts/'+id});
+ await assertFails(setDoc(post('uncounted'),data()));
+ await assertSucceeds(share(post('q1'),data()));
+ await assertSucceeds(share(post('q2'),data(),next('q2')));
+ assert.equal((await getDoc(limits(bob))).data().posts.count,2);
+ // A count must grow by one, name this document, and cannot be reset early or removed.
+ await assertFails(share(post('q3'),data(),next('other')));
+ await assertFails(share(post('q3'),data(),{count:2,last:'posts/q3'}));
+ await assertFails(share(post('q3'),data(),fresh('q3')));
+ await assertFails(setDoc(limits(bob),{},{}));
+ await assertFails(deleteDoc(limits(bob)));
+ await assertFails(getDoc(limits(alice)));
+ // One count for two photos.
+ const two=writeBatch(bob);two.set(post('q4'),data());two.set(post('q5'),data());two.set(limits(bob),{posts:next('q5')},{merge:true});
+ await assertFails(two.commit());
+ await stored(29,1);
+ await assertSucceeds(share(post('q6'),data(),next('q6')));
+ await assertFails(share(post('q7'),data(),next('q7')));
+ await assertFails(share(post('q7'),data(),fresh('q7')));
+ await stored(30,25);
+ await assertSucceeds(share(post('q7'),data(),fresh('q7')));
+});
+test('shorts need a verified email and the own handle',async()=>{
+ const unverified=env.authenticatedContext('alice',{email_verified:false}).firestore();
+ await assertFails(share(doc(unverified,'reels','unverified'),reel('alice')));
+ await assertFails(share(doc(alice,'reels','other-handle'),reel('alice',{username:'bobby'})));
+ await assertSucceeds(share(doc(alice,'reels','own-handle'),reel('alice')));
+});
+test('the device list stays in the private profile',async()=>{
+ await assertSucceeds(updateDoc(profile(alice,'alice'),{'devices.d1':{name:'Chrome on Android',seen:serverTimestamp()}}));
+ await assertSucceeds(updateDoc(profile(alice,'alice'),{'devices.d1.out':serverTimestamp()}));
+ await assertFails(updateDoc(profile(bob,'alice'),{'devices.d1':deleteField()}));
 });
