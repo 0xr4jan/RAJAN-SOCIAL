@@ -313,10 +313,10 @@ function playRajanStories(stories, ids, highlight) {
         try {
             const reel = await db.collection('reels').doc(data.reelId).get();
             const d = reel.data();
-            if (!d || d.userId !== id) throw new Error('Clip unavailable');
+            if (!d || d.userId !== id) throw new Error('Short unavailable');
             const src = validRajanStoragePath(d.storagePath, d.userId)
                 ? await rajanReelViewUrl(auth.currentUser, reel.id, d.storagePath) : d.videoUrl;
-            if (!/^https:\/\//.test(src)) throw new Error('Clip unavailable');
+            if (!/^https:\/\//.test(src)) throw new Error('Short unavailable');
             if (mine !== turn || !view.open) return;
             const clip = element('video');
             video = clip;
@@ -342,14 +342,14 @@ function playRajanStories(stories, ids, highlight) {
             clip.addEventListener('error', () => {
                 if (mine !== turn) return;
                 status.hidden = false;
-                status.textContent = 'Clip unavailable';
+                status.textContent = 'Short unavailable';
                 bar.className = 'run';
             });
             frame.prepend(clip);
             hold('loading', false);
         } catch {
             if (mine !== turn) return;
-            status.textContent = 'Clip unavailable';
+            status.textContent = 'Short unavailable';
             bar.className = 'run';
         }
     }
@@ -389,9 +389,9 @@ function playRajanStories(stories, ids, highlight) {
             rajanStoryHearts.add(key);
             if (mine === turn) paintHeart();
         });
-        const heart = iconButton('Send a flower', 'heart', async () => {
+        const heart = iconButton('Send a like', 'like', async () => {
             if (rajanStoryHearts.has(key)) return;
-            await deliver('Reacted to your story: 🌼');
+            await deliver('Reacted to your story: 👍');
             rajanStoryHearts.add(key);
             paintHeart();
             // The author's list of viewers shows the heart too.
@@ -399,7 +399,7 @@ function playRajanStories(stories, ids, highlight) {
         });
         const paintHeart = () => {
             const sent = rajanStoryHearts.has(key);
-            heart.innerHTML = rajanIcon('heart', sent);
+            heart.innerHTML = rajanIcon('like', sent);
             heart.classList.toggle('liked', sent);
         };
         paintHeart();
@@ -507,9 +507,9 @@ function rajanStoryActivity(story) {
             row.append(person);
             if (doc.data().liked) {
                 const heart = element('span', null, 'viewer-heart');
-                heart.innerHTML = rajanIcon('heart', true);
+                heart.innerHTML = rajanIcon('like', true);
                 heart.setAttribute('role', 'img');
-                heart.setAttribute('aria-label', 'Sent a flower');
+                heart.setAttribute('aria-label', 'Sent a like');
                 row.append(heart);
             }
             rows.append(row);
