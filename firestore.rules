@@ -386,18 +386,42 @@ service cloud.firestore {
       allow update: if false;
     }
 
+    // Story fields shared by both audiences. Music is a built-in tune or the member's own clip.
+    function activeStory(story) {
+      return story.data.createdAt > request.time - duration.value(24, 'h');
+    }
+
+    function validStory(uid, story) {
+      return story.keys().hasOnly(['username', 'photo', 'reelId', 'createdAt', 'caption', 'music'])
+        && story.createdAt == request.time
+        && validUsername(story.username)
+        && get(/databases/$(database)/documents/usernames/$(story.username)).data.uid == uid
+        && (!('caption' in story)
+          || (story.caption is string && story.caption.size() > 0 && story.caption.size() <= 200))
+        && (!('music' in story)
+          || (story.photo != null
+            && story.music is map
+            && story.music.keys().hasOnly(['name', 'tune'])
+            && story.music.name is string && story.music.name.size() > 0 && story.music.name.size() <= 60
+            && story.music.tune in ['own', 'chill', 'sunny', 'dreamy', 'night', 'festive']));
+    }
+
+    // A clip is always written together with its story.
+    function validStoryClip(clip, storyPath) {
+      return clip.keys().hasOnly(['audio', 'createdAt'])
+        && clip.audio is string
+        && clip.audio.size() <= 330000
+        && clip.audio.matches('[A-Za-z0-9+/]+={0,2}')
+        && clip.createdAt == request.time
+        && getAfter(storyPath).data.createdAt == request.time;
+    }
+
     // One current story per account. Expiry is enforced by the server.
     match /stories/{uid} {
-      function active() {
-        return resource.data.createdAt > request.time - duration.value(24, 'h');
-      }
-      allow get: if verified() && active();
-      allow list: if verified() && request.query.limit <= 20 && active();
+      allow get: if verified() && activeStory(resource);
+      allow list: if verified() && request.query.limit <= 20 && activeStory(resource);
       allow create, update: if verified() && ownUser(uid)
-        && request.resource.data.keys().hasOnly(['username','photo','reelId','createdAt'])
-        && request.resource.data.createdAt == request.time
-        && validUsername(request.resource.data.username)
-        && get(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
+        && validStory(uid, request.resource.data)
         && ((request.resource.data.photo is string
           && request.resource.data.photo.size() <= 716800
           && request.resource.data.photo.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')
@@ -407,6 +431,56 @@ service cloud.firestore {
           && request.resource.data.reelId.matches('[A-Za-z0-9_-]{1,128}')
           && get(/databases/$(database)/documents/reels/$(request.resource.data.reelId)).data.userId == uid));
       allow delete: if verified() && ownUser(uid);
+
+      match /media/music {
+        allow get: if verified()
+          && activeStory(get(/databases/$(database)/documents/stories/$(uid)));
+        allow create, update: if verified() && ownUser(uid)
+          && validStoryClip(request.resource.data, /databases/$(database)/documents/stories/$(uid));
+        allow delete: if verified() && ownUser(uid);
+      }
+    }
+
+    // Close Friends list: one document per person. Only the owner can add or remove people.
+    match /closeFriends/{linkId} {
+      allow get, list: if verified()
+        && (resource.data.ownerId == request.auth.uid || resource.data.friendId == request.auth.uid)
+        && (request.method == 'get' || request.query.limit <= 100);
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['ownerId', 'friendId', 'createdAt'])
+        && request.resource.data.ownerId == request.auth.uid
+        && validUid(request.resource.data.friendId)
+        && request.resource.data.friendId != request.auth.uid
+        && linkId == request.auth.uid + '_' + request.resource.data.friendId
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.friendId))
+        && request.resource.data.createdAt == request.time;
+      allow delete: if verified() && resource.data.ownerId == request.auth.uid;
+      allow update: if false;
+    }
+
+    // Photo stories that only the author and the people on their list can open.
+    match /closeStories/{uid} {
+      function onList() {
+        return ownUser(uid)
+          || exists(/databases/$(database)/documents/closeFriends/$(uid + '_' + request.auth.uid));
+      }
+      allow get: if verified() && activeStory(resource) && onList();
+      allow create, update: if verified() && ownUser(uid)
+        && validStory(uid, request.resource.data)
+        && request.resource.data.reelId == null
+        && request.resource.data.photo is string
+        && request.resource.data.photo.size() <= 716800
+        && request.resource.data.photo.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+      allow delete: if verified() && ownUser(uid);
+      allow list: if false;
+
+      match /media/music {
+        allow get: if verified() && onList()
+          && activeStory(get(/databases/$(database)/documents/closeStories/$(uid)));
+        allow create, update: if verified() && ownUser(uid)
+          && validStoryClip(request.resource.data, /databases/$(database)/documents/closeStories/$(uid));
+        allow delete: if verified() && ownUser(uid);
+      }
     }
 
     match /{document=**} {

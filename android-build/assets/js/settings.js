@@ -18,7 +18,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v21';
+const RAJAN_VERSION = 'v24';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -259,6 +259,7 @@ function privacyPanel() {
             ['Photos and reels', 'All signed-in members'],
             ['Likes, comments, follows, reposts', 'All verified members'],
             ['Story and note', 'All verified members, for 24 hours'],
+            ['Close Friends story', 'Only the people on your list, for 24 hours'],
             ['Messages', 'Only you and the other person'],
             ['Email, bio and link', 'Only you'],
             ['Saved items and these settings', 'Only you']
@@ -385,7 +386,8 @@ async function showSettings() {
             ['clock', 'Time management', timePanel, () => rajanMinutes((rajanTime().days || {})[rajanDay()]), 'reminder daily limit']
         ]],
         ['Who can see your content', [
-            ['lock', 'Account privacy', privacyPanel, () => 'Public', 'private']
+            ['lock', 'Account privacy', privacyPanel, () => 'Public', 'private'],
+            ['star', 'Close Friends', closeFriendsPanel, null, 'story list']
         ]],
         ['How others can interact with you', [
             ['send', 'Message requests', () => { showMessages(); document.getElementById('requestsButton').click(); }],
