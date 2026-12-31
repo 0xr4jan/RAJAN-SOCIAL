@@ -14,10 +14,12 @@ Object.assign(RAJAN_ICONS, {
     help: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4.2"/><path d="m5 5 4 4M15 15l4 4M19 5l-4 4M9 15l-4 4"/>',
     phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18.500h2"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.200v.01"/>',
+    block: '<circle cx="12" cy="12" r="9.5"/><path d="m5.500 5.500 13 13"/>',
+    flag: '<path d="M5 21.500V4c4-2.500 8 2 14 0v10.500c-6 2-10-2.500-14 0"/>',
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v33';
+const RAJAN_VERSION = 'v34';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -48,7 +50,7 @@ function hideRajanContent(node) {
     const {owner, words} = node.dataset;
     const text = words.toLowerCase();
     node.hidden = owner !== auth.currentUser?.uid &&
-        (owner in muted || hiddenWords.some(word => text.includes(word)));
+        (owner in muted || rajanBlocked(owner) || hiddenWords.some(word => text.includes(word)));
 }
 function applyRajanSettings() {
     const settings = rajanSettings();
@@ -317,6 +319,8 @@ function privacyPanel() {
             ['Story viewers', 'Only the person who posted the story'],
             ['Old stories', 'Only you, unless you add them to a highlight'],
             ['Messages', 'Only you and the other person'],
+            ['A block', 'You, and the app of the account you blocked'],
+            ['A report you send', 'Only the people who run Social'],
             ['Story music search', 'Your search words go to Wikimedia Commons'],
             ['Email, bio and link', 'Only you'],
             ['Saved items and these settings', 'Only you']
@@ -398,6 +402,8 @@ function helpPanel() {
         ['My short does not upload', 'Use an MP4 or WebM video of up to 50 MiB, and a verified email address.'],
         ['How do I delete a photo or short?', 'Tap the three dots on your own photo or short, then Delete.'],
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
+        ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
+        ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
     ]) {
         const item = element('details', null, 'set-help');
@@ -446,7 +452,8 @@ async function showSettings() {
         ]],
         ['Who can see your content', [
             ['lock', 'Account privacy', privacyPanel, () => 'Public', 'private'],
-            ['star', 'Close Friends', closeFriendsPanel, null, 'story list']
+            ['star', 'Close Friends', closeFriendsPanel, null, 'story list'],
+            ...(rajanSafety.on ? [['block', 'Blocked', blockedPanel, () => count(rajanSafety.mine.size), 'unblock']] : [])
         ]],
         ['How others can interact with you', [
             ['send', 'Message requests', () => { showMessages(); document.getElementById('requestsButton').click(); }],
@@ -467,7 +474,9 @@ async function showSettings() {
             ['signal', 'Data usage and media quality', dataPanel, null, 'data saver autoplay']
         ]],
         ['More info and support', [
+            ...(rajanSafety.moderator ? [['flag', 'Reports', reportsPanel, () => rajanCountLabel(rajanSafety.reports), 'moderator', 'Only moderators see this']] : []),
             ['help', 'Help', helpPanel],
+            ['lock', 'Privacy Policy', () => { window.location.href = 'privacy.html'; }, null, 'data contact complaint delete account'],
             ['info', 'About', aboutPanel, null, 'version']
         ]],
         ['Login', [
@@ -510,5 +519,6 @@ async function showSettings() {
     };
     refreshRajanSettings = () => { if (list.isConnected) values.forEach(update => update()); };
     refreshRajanSettings();
+    countRajanReports().catch(error => console.warn('Reports:', error));
     await loadRajanMe(true);
 }

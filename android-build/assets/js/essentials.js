@@ -5,7 +5,7 @@
 // ================= LIMITS PER MEMBER =================
 // firestore.rules enforces the same numbers. One member cannot use up the free daily quota of everyone.
 
-const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300};
+const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30};
 
 async function addRajanCounted(kind, ref, data) {
     rajanOwnPhotos = null;
@@ -154,6 +154,7 @@ function openRajanAddress(hash) {
 function openRajanStart(profile) {
     // Login has just read the profile, so the first screen does not read it again.
     if (profile) rajanMe = {uid: auth.currentUser.uid, data: profile, ready: Promise.resolve()};
+    loadRajanSafety();
     const hash = window.location.hash;
     if (openRajanAddress(hash)) return;
     showHome();

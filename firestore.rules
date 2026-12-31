@@ -23,6 +23,21 @@ service cloud.firestore {
       return uid is string && uid.matches('[A-Za-z0-9-]{1,128}');
     }
 
+    // A block is one document, named after the member who blocks and the member they blocked.
+    function blocks(uid, other) {
+      return exists(/databases/$(database)/documents/blocks/$(uid + '_' + other));
+    }
+
+    // Whether this member may deal with uid's content: always their own, never of someone who blocked them.
+    function notBlockedBy(uid) {
+      return ownUser(uid) || !blocks(uid, request.auth.uid);
+    }
+
+    // People who look after reports. Only the project owner can add one: scripts/add-moderator.mjs.
+    function moderator() {
+      return verified() && exists(/databases/$(database)/documents/moderators/$(request.auth.uid));
+    }
+
     match /users/{userId} {
       allow read, delete: if ownUser(userId);
       // The signup transaction creates both the private profile and the public username.
@@ -75,6 +90,11 @@ service cloud.firestore {
         && validChatName(members[1], names[members[1]]);
     }
 
+    // A block by either of the two ends chats and follows both ways.
+    function unblockedPair(members) {
+      return !blocks(members[0], members[1]) && !blocks(members[1], members[0]);
+    }
+
     function validMessage(text) {
       return text is string && text.size() > 0 && text.size() <= 2000;
     }
@@ -93,17 +113,20 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['members', 'usernames', 'updatedAt'])
         && validMembers(request.resource.data.members, chatId)
         && validChatNames(request.resource.data.members, request.resource.data.usernames)
+        && unblockedPair(request.resource.data.members)
         && request.resource.data.updatedAt == request.time;
       allow update: if chatMember(resource.data.members)
         && request.resource.data.members == resource.data.members
         && (
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usernames', 'updatedAt'])
             && validChatNames(resource.data.members, request.resource.data.usernames)
+            && unblockedPair(resource.data.members)
             && request.resource.data.updatedAt == request.time)
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastReadAt'])
             && ownReadReceipt())
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'lastMessageAt', 'updatedAt'])
             && validMessage(request.resource.data.lastMessage)
+            && unblockedPair(resource.data.members)
             && request.resource.data.lastSenderId == request.auth.uid
             && request.resource.data.lastMessageAt == request.time
             && request.resource.data.updatedAt == request.time)
@@ -117,6 +140,7 @@ service cloud.firestore {
         }
         allow read: if memberOfParent();
         allow create: if memberOfParent()
+          && unblockedPair(get(/databases/$(database)/documents/chats/$(chatId)).data.members)
           && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
           && request.resource.data.senderId == request.auth.uid
           && validMessage(request.resource.data.text)
@@ -174,8 +198,9 @@ service cloud.firestore {
     match /limits/{uid} {
       allow get: if ownUser(uid);
       allow create, update: if verified() && ownUser(uid)
-        && request.resource.data.keys().hasOnly(['posts', 'reels', 'comments'])
-        && validCount('posts', 30) && validCount('reels', 30) && validCount('comments', 300);
+        && request.resource.data.keys().hasOnly(['posts', 'reels', 'comments', 'reports'])
+        && validCount('posts', 30) && validCount('reels', 30) && validCount('comments', 300)
+        && validCount('reports', 30);
       allow list, delete: if false;
     }
 
@@ -195,8 +220,8 @@ service cloud.firestore {
         && resource.data.userId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption'])
         && validPostCaption(request.resource.data.get('caption', null));
-      allow delete: if signedIn()
-        && resource.data.userId == request.auth.uid;
+      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+        || moderator();
     }
 
     match /reels/{reelId} {
@@ -268,8 +293,8 @@ service cloud.firestore {
         )
         && request.resource.data.createdAt == request.time;
 
-      allow delete: if signedIn()
-        && resource.data.userId == request.auth.uid;
+      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+        || moderator();
 
       allow update: if false;
     }
@@ -280,11 +305,17 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/$(kind)/$(contentId));
     }
 
+    // Content this member may like, comment on, vote on or repost.
+    function openContent(kind, contentId) {
+      return visibleContent(kind, contentId)
+        && notBlockedBy(get(/databases/$(database)/documents/$(kind)/$(contentId)).data.userId);
+    }
+
     match /{kind}/{contentId}/likes/{uid} {
       allow get: if verified() && visibleContent(kind, contentId);
       allow list: if verified() && visibleContent(kind, contentId)
         && request.query.limit <= 101;
-      allow create: if verified() && visibleContent(kind, contentId)
+      allow create: if verified() && openContent(kind, contentId)
         && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['createdAt'])
         && request.resource.data.createdAt == request.time;
@@ -298,7 +329,7 @@ service cloud.firestore {
       allow get: if verified() && visibleContent('reels', reelId);
       allow list: if verified() && visibleContent('reels', reelId)
         && request.query.limit <= 101;
-      allow create, update: if verified() && visibleContent('reels', reelId)
+      allow create, update: if verified() && openContent('reels', reelId)
         && request.auth.uid == uid
         && get(/databases/$(database)/documents/reels/$(reelId)).data.poll != null
         && request.resource.data.keys().hasOnly(['option', 'createdAt'])
@@ -343,7 +374,7 @@ service cloud.firestore {
         && request.resource.data.contentId is string
         && request.resource.data.contentId.matches('[A-Za-z0-9_-]{1,128}')
         && repostId == request.auth.uid + '_' + request.resource.data.kind + '_' + request.resource.data.contentId
-        && visibleContent(request.resource.data.kind, request.resource.data.contentId)
+        && openContent(request.resource.data.kind, request.resource.data.contentId)
         && request.resource.data.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', 'User')
         && request.resource.data.createdAt == request.time;
       allow delete: if verified() && resource.data.userId == request.auth.uid;
@@ -385,7 +416,7 @@ service cloud.firestore {
       allow get: if verified() && visibleContent(kind, contentId);
       allow list: if verified() && visibleContent(kind, contentId)
         && request.query.limit <= 30;
-      allow create: if verified() && visibleContent(kind, contentId)
+      allow create: if verified() && openContent(kind, contentId)
         && request.resource.data.keys().hasOnly(['userId', 'username', 'text', 'createdAt'])
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', 'User')
@@ -397,7 +428,8 @@ service cloud.firestore {
       allow delete: if verified() && (kind == 'posts' || kind == 'reels')
         && (resource.data.userId == request.auth.uid
           || (visibleContent(kind, contentId)
-            && get(/databases/$(database)/documents/$(kind)/$(contentId)).data.userId == request.auth.uid));
+            && get(/databases/$(database)/documents/$(kind)/$(contentId)).data.userId == request.auth.uid)
+          || moderator());
       allow update: if false;
     }
 
@@ -412,8 +444,76 @@ service cloud.firestore {
         && request.resource.data.followingId != request.auth.uid
         && followId == request.auth.uid + '_' + request.resource.data.followingId
         && exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
+        && unblockedPair([request.auth.uid, request.resource.data.followingId])
         && request.resource.data.createdAt == request.time;
-      allow delete: if verified() && resource.data.followerId == request.auth.uid;
+      // Blocking someone also removes them as a follower.
+      allow delete: if verified()
+        && (resource.data.followerId == request.auth.uid
+          || (resource.data.followingId == request.auth.uid
+            && existsAfter(/databases/$(database)/documents/blocks/$(request.auth.uid + '_' + resource.data.followerId))));
+      allow update: if false;
+    }
+
+    // The blocked member can read the block, so that their app can hide the other account as well.
+    match /blocks/{blockId} {
+      allow get, list: if verified()
+        && (resource.data.ownerId == request.auth.uid || resource.data.blockedId == request.auth.uid)
+        && (request.method == 'get' || request.query.limit <= 200);
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['ownerId', 'blockedId', 'createdAt'])
+        && request.resource.data.ownerId == request.auth.uid
+        && validUid(request.resource.data.blockedId)
+        && request.resource.data.blockedId != request.auth.uid
+        && blockId == request.auth.uid + '_' + request.resource.data.blockedId
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.blockedId))
+        && request.resource.data.createdAt == request.time;
+      allow delete: if verified() && resource.data.ownerId == request.auth.uid;
+      allow update: if false;
+    }
+
+    match /moderators/{uid} {
+      allow get: if verified() && ownUser(uid);
+      allow list, write: if false;
+    }
+
+    // A report names what it is about by its path, for example posts/ID or posts/ID/comments/ID.
+    // Only moderators can read the list, and a report is deleted once it has been dealt with.
+    match /reports/{reportId} {
+      // The reported thing must exist, belong to ownerId, and be open to the member who reports it.
+      function aboutOwner(data, p) {
+        return p.size() == 2
+          ? (p[0] == 'users'
+            ? p[1] == data.ownerId && exists(/databases/$(database)/documents/users/$(p[1]))
+            : p[0] in ['posts', 'reels'] && get(/databases/$(database)/documents/$(p[0])/$(p[1])).data.userId == data.ownerId)
+          : p.size() == 4 && (
+            (p[0] in ['posts', 'reels'] && p[2] == 'comments'
+              && get(/databases/$(database)/documents/$(p[0])/$(p[1])/comments/$(p[3])).data.userId == data.ownerId)
+            || (p[0] in ['stories', 'closeStories'] && p[2] == 'items' && p[1] == data.ownerId
+              && (p[0] == 'stories' || closeListed(p[1]))
+              && exists(/databases/$(database)/documents/$(p[0])/$(p[1])/items/$(p[3])))
+            // Moderators cannot open chats, so the report carries the exact words of this one message.
+            || (p[0] == 'chats' && p[2] == 'messages'
+              && request.auth.uid in get(/databases/$(database)/documents/chats/$(p[1])).data.members
+              && get(/databases/$(database)/documents/chats/$(p[1])/messages/$(p[3])).data.senderId == data.ownerId
+              && get(/databases/$(database)/documents/chats/$(p[1])/messages/$(p[3])).data.text == data.text));
+      }
+      allow get: if moderator() || (verified() && reportId.split('~')[0] == request.auth.uid);
+      allow list: if moderator() && request.query.limit <= 101;
+      allow create: if verified()
+        && request.resource.data.keys().hasAll(['reporterId', 'ownerId', 'path', 'reason', 'note', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['reporterId', 'ownerId', 'path', 'reason', 'note', 'text', 'createdAt'])
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.ownerId != request.auth.uid
+        && request.resource.data.path is string && request.resource.data.path.size() <= 300
+        // One report per member for each thing.
+        && reportId == request.auth.uid + '~' + request.resource.data.path.replace('/', '~')
+        && request.resource.data.reason in ['spam', 'abuse', 'nudity', 'violence', 'child', 'selfharm', 'fake', 'other']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && (('text' in request.resource.data) == (request.resource.data.path.split('/')[0] == 'chats'))
+        && request.resource.data.createdAt == request.time
+        && aboutOwner(request.resource.data, request.resource.data.path.split('/'))
+        && counted('reports', 'reports/' + reportId);
+      allow delete: if moderator();
       allow update: if false;
     }
 
@@ -476,6 +576,12 @@ service cloud.firestore {
             && story.createdAt == getAfter(/databases/$(database)/documents/$(kind)/$(uid)/items/$(story.itemId)).data.createdAt));
     }
 
+    // A moderator can remove this copy only together with the story it was made from.
+    function itemRemoved(kind, uid) {
+      return moderator()
+        && !existsAfter(/databases/$(database)/documents/$(kind)/$(uid)/items/$(resource.data.itemId));
+    }
+
     // A clip is always written together with its story.
     function validStoryClip(clip, storyPath) {
       return clip.keys().hasOnly(['audio', 'createdAt'])
@@ -488,14 +594,14 @@ service cloud.firestore {
 
     // The newest story per account. Expiry is enforced by the server.
     match /stories/{uid} {
-      allow get: if verified() && activeStory(resource);
+      allow get: if verified() && activeStory(resource) && notBlockedBy(uid);
       allow list: if verified() && request.query.limit <= 20 && activeStory(resource);
       allow create, update: if verified() && ownUser(uid)
         && validLatestStory(uid, 'stories', request.resource.data);
-      allow delete: if verified() && ownUser(uid);
+      allow delete: if verified() && (ownUser(uid) || itemRemoved('stories', uid));
 
       match /media/music {
-        allow get: if verified()
+        allow get: if verified() && notBlockedBy(uid)
           && activeStory(get(/databases/$(database)/documents/stories/$(uid)));
         allow create, update: if verified() && ownUser(uid)
           && validStoryClip(request.resource.data, /databases/$(database)/documents/stories/$(uid));
@@ -523,14 +629,15 @@ service cloud.firestore {
     // Close Friends stories: only the author and the people on their list can open them.
     function closeListed(uid) {
       return ownUser(uid)
-        || exists(/databases/$(database)/documents/closeFriends/$(uid + '_' + request.auth.uid));
+        || (exists(/databases/$(database)/documents/closeFriends/$(uid + '_' + request.auth.uid))
+          && !blocks(uid, request.auth.uid));
     }
 
     match /closeStories/{uid} {
       allow get: if verified() && activeStory(resource) && closeListed(uid);
       allow create, update: if verified() && ownUser(uid)
         && validLatestStory(uid, 'closeStories', request.resource.data);
-      allow delete: if verified() && ownUser(uid);
+      allow delete: if verified() && (ownUser(uid) || itemRemoved('closeStories', uid));
       allow list: if false;
 
       match /media/music {
@@ -546,7 +653,10 @@ service cloud.firestore {
     // unless they show it in a highlight.
     match /{kind}/{uid}/items/{itemId} {
       function audience() {
-        return kind == 'stories' || (kind == 'closeStories' && closeListed(uid));
+        return (kind == 'stories' && notBlockedBy(uid)) || (kind == 'closeStories' && closeListed(uid));
+      }
+      function storyKind() {
+        return kind in ['stories', 'closeStories'];
       }
       function openStory(story) {
         return ownUser(uid) || activeStory(story) || story.data.get('shown', false) == true;
@@ -554,7 +664,8 @@ service cloud.firestore {
       function thisStory() {
         return get(/databases/$(database)/documents/$(kind)/$(uid)/items/$(itemId));
       }
-      allow get: if verified() && audience() && openStory(resource);
+      // Moderators can open a single story by its id, which they only learn from a report.
+      allow get: if (verified() && audience() && openStory(resource)) || (storyKind() && moderator());
       allow list: if verified() && audience() && request.query.limit <= 50
         && (ownUser(uid) || activeStory(resource) || resource.data.shown == true);
       allow create: if verified() && ownUser(uid) && audience()
@@ -568,24 +679,25 @@ service cloud.firestore {
         && request.resource.data.shown is bool
         && request.resource.data.highlight is string
         && request.resource.data.highlight.size() <= 20;
-      allow delete: if verified() && ownUser(uid) && audience();
+      allow delete: if (verified() && ownUser(uid) && audience()) || (storyKind() && moderator());
 
       match /media/music {
-        allow get: if verified() && audience() && openStory(thisStory());
+        allow get: if (verified() && audience() && openStory(thisStory())) || (storyKind() && moderator());
         allow create: if verified() && ownUser(uid) && audience()
           && validStoryClip(request.resource.data, /databases/$(database)/documents/$(kind)/$(uid)/items/$(itemId));
-        allow delete: if verified() && ownUser(uid) && audience();
+        allow delete: if (verified() && ownUser(uid) && audience()) || (storyKind() && moderator());
       }
 
       // Parts are uploaded before the story, and nobody else can read them until it exists.
       match /media/{part} {
-        allow get: if verified() && part.matches('video[0-7]') && audience() && openStory(thisStory());
+        allow get: if part.matches('video[0-7]')
+          && ((verified() && audience() && openStory(thisStory())) || (storyKind() && moderator()));
         allow create: if verified() && ownUser(uid) && audience()
           && part.matches('video[0-7]')
           && request.resource.data.keys().hasOnly(['data'])
           && request.resource.data.data is bytes
           && request.resource.data.data.size() <= 900000;
-        allow delete: if verified() && ownUser(uid) && audience();
+        allow delete: if (verified() && ownUser(uid) && audience()) || (storyKind() && moderator());
       }
 
       // One view per member, seen only by the author and that member.
@@ -611,8 +723,8 @@ service cloud.firestore {
           && data.title is string && data.title.size() > 0 && data.title.size() <= 20
           && (data.cover == '' || (validStoryPhoto(data.cover) && data.cover.size() <= 102400));
       }
-      allow get: if verified();
-      allow list: if verified() && request.query.limit <= 30;
+      allow get: if verified() && notBlockedBy(uid);
+      allow list: if verified() && notBlockedBy(uid) && request.query.limit <= 30;
       allow create: if verified() && ownUser(uid)
         && setId.matches('[A-Za-z0-9]{20}')
         && validSet(request.resource.data)

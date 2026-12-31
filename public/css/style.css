@@ -180,6 +180,8 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .comment-form button { padding: 0 16px; border-radius: 14px; background: var(--brand); color: white; font-family: var(--display); font-weight: 600; }
 .comment { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; padding: 8px 12px; border-radius: 16px 16px 16px 5px; background: var(--fill); }
 .comment p { min-width: 0; }
+.comment p { flex: 1; }
+.comment button .icon { width: 20px; height: 20px; }
 .comment button { flex: none; align-self: start; color: var(--muted); font-size: 13px; }
 
 /* Clips: one framed video per screen, with the answers in a row below it */
@@ -548,7 +550,18 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .rs-event small { display: block; color: var(--muted); font-weight: 400; }
 .menu-list { display: grid; gap: 6px; }
 .menu-list button { display: block; width: 100%; min-height: 50px; padding: 0 16px; border-radius: 18px 18px 18px 5px; background: var(--fill); text-align: left; font-size: 16px; }
-.menu-list .danger { color: var(--danger); }
+.menu-list .danger, .rs-panel > button.danger { color: var(--danger); }
+
+/* Reports and blocks */
+.login-legal { text-align: center; }
+.login-legal a { display: inline-block; padding: 10px; color: white; }
+.report-words { min-width: 0; overflow-wrap: anywhere; }
+.report { display: grid; gap: 6px; margin-bottom: 12px; padding: 14px; border-radius: var(--card); background: var(--fill); }
+.report p, .report blockquote { overflow-wrap: anywhere; }
+.report blockquote { padding: 8px 12px; border-radius: 12px; background: var(--surface); white-space: pre-wrap; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-actions button { min-height: 44px; padding: 4px 14px; border-radius: 14px; background: var(--surface); font-family: var(--display); font-weight: 600; }
+.report-actions .danger { color: var(--danger); }
 .create-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .create-kinds button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; border-radius: 20px 20px 20px 6px; background: var(--marigold); }
 .reel-poll-editor { display: grid; gap: 8px; }

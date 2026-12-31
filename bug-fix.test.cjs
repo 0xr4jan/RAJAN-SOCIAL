@@ -180,3 +180,10 @@ test('the login screen shows progress and becomes usable again',()=>{
  f.api.rajanAuthBusy('Login ho raha hai...');assert.equal(button.disabled,true);assert.match(f.document.querySelector('[role=status]').textContent,/Login/);
  f.api.rajanAuthBusy('');assert.equal(button.disabled,false);assert.equal(f.document.querySelectorAll('[role=status]').length,1);
 });
+
+test('the privacy policy names a real contact address in both languages',()=>{
+ const page=fs.readFileSync(__dirname+'/public/privacy.html','utf8');
+ const contacts=[...page.matchAll(/href="mailto:([^"]+)">([^<]+)</g)];
+ assert.equal(contacts.length,2);
+ for(const [,link,shown] of contacts){assert.match(link,/^[^@\s]+@[^@\s]+\.[a-z]+$/);assert.equal(shown,link);}
+});

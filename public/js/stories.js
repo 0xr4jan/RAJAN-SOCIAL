@@ -41,6 +41,7 @@ async function loadRajanStories(uid) {
 
 async function viewRajanStory(ref) {
     const uid = rajanSocialUser().uid;
+    if (rajanBlocked(ref.id)) throw new Error('Story expired.');
     const stories = await loadRajanStories(ref.id);
     // The other members in the row that was tapped, without muted accounts.
     const ids = ref.id === uid ? [] : [...document.querySelectorAll('[data-story]')]
@@ -176,6 +177,8 @@ function playRajanStories(stories, ids, highlight) {
             const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
             option('View profile', () => { view.close(); return publicCard(id); });
             option(rajanIsMuted(id) ? 'Unmute' : 'Mute', () => { view.close(); return toggleRajanMute(id, data.username); });
+            addRajanSafetyOptions((label, action) => option(label, () => { view.close(); return action(); }),
+                story.item ? story.ref.path : 'users/' + id, id, data.username);
             menu.append(options);
         }));
         head.append(iconButton('Close story', 'close', () => view.close()));
@@ -497,7 +500,7 @@ function rajanStoryActivity(story) {
         view.querySelector('h2').textContent = 'Seen by ' + (seen.size === 100 ? '100+' : seen.size);
         rows.replaceChildren();
         seen.docs.forEach((doc, i) => {
-            if (!names[i]) return;
+            if (!names[i] || rajanBlocked(doc.id)) return;
             const row = element('div', null, 'rs-row');
             const person = rajanSocialButton('', () => publicCard(doc.id));
             person.className = 'person';
@@ -759,7 +762,7 @@ function closeFriendsPanel() {
     (async () => {
         const [listed, followed] = await Promise.all([rajanCloseFriendIds(), rajanFollowedIds()]);
         const members = new Set(listed);
-        const people = [...new Set([...listed, ...followed])];
+        const people = [...new Set([...listed, ...followed])].filter(id => !rajanBlocked(id));
         const names = await Promise.all(people.map(handleFor));
         rows.replaceChildren();
         people.forEach((id, i) => {

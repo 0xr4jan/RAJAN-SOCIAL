@@ -20,8 +20,8 @@ const jpeg='data:image/jpeg;base64,';
 function photoPost(uid, extra={}){return {userId:uid,displayName:'Alice',username:uid,caption:'photo',mediaData:jpeg+'/9j/2Q==',mediaType:'image/jpeg',createdAt:serverTimestamp(),...extra};}
 // Photos, shorts and comments are saved together with the member's count, like addRajanCounted() does.
 // The count starts fresh each time, so that only the document under test can be refused.
-async function share(ref,data,count){
- const [uid,kind]=[data.userId||'alice',ref.path.includes('/comments/')?'comments':ref.path.split('/')[0]];
+async function share(ref,data,count,member){
+ const [uid,kind]=[member||data.userId||'alice',ref.path.includes('/comments/')?'comments':ref.path.split('/')[0]];
  if(!count)await env.withSecurityRulesDisabled(async c=>deleteDoc(doc(c.firestore(),'limits',uid)));
  const batch=writeBatch(ref.firestore);
  batch.set(ref,data);
@@ -547,4 +547,148 @@ test('the device list stays in the private profile',async()=>{
  await assertSucceeds(updateDoc(profile(alice,'alice'),{'devices.d1':{name:'Chrome on Android',seen:serverTimestamp()}}));
  await assertSucceeds(updateDoc(profile(alice,'alice'),{'devices.d1.out':serverTimestamp()}));
  await assertFails(updateDoc(profile(bob,'alice'),{'devices.d1':deleteField()}));
+});
+
+// ---- Blocks, reports and moderators. dana blocks erin; mod looks after reports.
+const people={};
+const asMember=(uid)=>people[uid]||=env.authenticatedContext(uid,{email_verified:true}).firestore();
+const admin=(work)=>env.withSecurityRulesDisabled(c=>work(c.firestore()));
+const blockData=(ownerId,blockedId)=>({ownerId,blockedId,createdAt:serverTimestamp()});
+const followData=(followerId,followingId)=>({followerId,followingId,createdAt:serverTimestamp()});
+const talk={members:['dana','erin'],usernames:{dana:'dana',erin:'erin'}};
+const line=(senderId,text)=>({senderId,text,createdAt:serverTimestamp()});
+const say=(uid,text)=>{const db=asMember(uid),batch=writeBatch(db);batch.set(doc(collection(db,'chats/dana_erin/messages')),line(uid,text));batch.update(doc(db,'chats/dana_erin'),{lastMessage:text,lastSenderId:uid,lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp()});return batch.commit();};
+const storyId='S'.repeat(20);
+async function reportScene(){
+ for(const uid of ['dana','erin','mod','fred'])await signup(asMember(uid),uid,uid);
+ await admin(async db=>{
+  await setDoc(doc(db,'moderators/mod'),{username:'mod'});
+  for(const uid of ['dana','erin']){
+   await setDoc(doc(db,'posts/'+uid+'-photo'),{...photoPost(uid),createdAt:new Date()});
+   await setDoc(doc(db,'posts/'+uid+'-photo/comments/first'),{userId:uid,username:uid,text:'hi',createdAt:new Date()});
+   await setDoc(doc(db,'reels/'+uid+'-short'),{...reel(uid,{poll:{question:'q',optionA:'a',optionB:'b'}}),createdAt:new Date()});
+   for(const kind of ['stories','closeStories']){
+    const story={username:uid,photo:jpeg+'/9j/2Q==',reelId:null,createdAt:new Date()};
+    await setDoc(doc(db,kind,uid),{...story,itemId:storyId});
+    await setDoc(doc(db,kind,uid,'items',storyId),story);
+   }
+   await setDoc(doc(db,'highlights/'+uid+'/sets/one'),{title:'x',cover:'',createdAt:new Date()});
+  }
+  await setDoc(doc(db,'closeFriends/dana_erin'),{ownerId:'dana',friendId:'erin',createdAt:new Date()});
+ });
+ await setDoc(doc(asMember('dana'),'chats/dana_erin'),{...talk,updatedAt:serverTimestamp()});
+}
+test('blocks: only for oneself, seen by the two members, and never forged',async()=>{
+ await reportScene();
+ const dana=asMember('dana'),erin=asMember('erin'),fred=asMember('fred');
+ await assertFails(setDoc(doc(erin,'blocks/dana_erin'),blockData('dana','erin')));
+ await assertFails(setDoc(doc(dana,'blocks/dana_dana'),blockData('dana','dana')));
+ await assertFails(setDoc(doc(dana,'blocks/dana_missing'),blockData('dana','missing')));
+ await assertFails(setDoc(doc(dana,'blocks/other'),blockData('dana','erin')));
+ // Before the block everything between the two is open.
+ await assertSucceeds(say('dana','hello'));
+ await assertSucceeds(say('erin','rude words'));
+ await assertSucceeds(setDoc(doc(erin,'follows/erin_dana'),followData('erin','dana')));
+ await assertFails(deleteDoc(doc(dana,'follows/erin_dana')));
+ const batch=writeBatch(dana);
+ batch.set(doc(dana,'blocks/dana_erin'),blockData('dana','erin'));
+ batch.delete(doc(dana,'follows/erin_dana'));
+ batch.delete(doc(dana,'closeFriends/dana_erin'));
+ await assertSucceeds(batch.commit());
+ const list=(db,field,uid)=>getDocs(query(collection(db,'blocks'),where(field,'==',uid),limit(200)));
+ assert.equal((await assertSucceeds(list(dana,'ownerId','dana'))).size,1);
+ assert.equal((await assertSucceeds(list(erin,'blockedId','erin'))).size,1);
+ await assertFails(list(fred,'ownerId','dana'));
+ await assertFails(getDocs(query(collection(fred,'blocks'),limit(10))));
+ await assertFails(deleteDoc(doc(erin,'blocks/dana_erin')));
+});
+test('a blocked member cannot reach the other one, whatever their app does',async()=>{
+ const dana=asMember('dana'),erin=asMember('erin'),fred=asMember('fred');
+ // Close Friends would open the story again if only the list were checked.
+ await admin(db=>setDoc(doc(db,'closeFriends/dana_erin'),{ownerId:'dana',friendId:'erin',createdAt:new Date()}));
+ const reach=(db,uid)=>[
+  ()=>setDoc(doc(db,'follows/'+uid+'_dana'),followData(uid,'dana')),
+  ()=>setDoc(doc(db,'posts/dana-photo/likes/'+uid),{createdAt:serverTimestamp()}),
+  ()=>setDoc(doc(db,'reels/dana-short/votes/'+uid),{option:'A',createdAt:serverTimestamp()}),
+  ()=>setDoc(doc(db,'reposts/'+uid+'_posts_dana-photo'),{userId:uid,username:uid,kind:'posts',contentId:'dana-photo',createdAt:serverTimestamp()}),
+  ()=>share(doc(db,'posts/dana-photo/comments/by-'+uid),{userId:uid,username:uid,text:'hey',createdAt:serverTimestamp()}),
+  ()=>getDoc(doc(db,'stories/dana')),
+  ()=>getDoc(doc(db,'stories/dana/items/'+storyId)),
+  ()=>getDocs(query(collection(db,'stories/dana/items'),where('createdAt','>',new Date(Date.now()-864e5+6e4)),orderBy('createdAt'),limit(50))),
+  ()=>setDoc(doc(db,'stories/dana/items/'+storyId+'/views/'+uid),{liked:false,createdAt:serverTimestamp()}),
+  ()=>getDocs(query(collection(db,'highlights/dana/sets'),limit(30)))];
+ for(const attempt of reach(erin,'erin'))await assertFails(attempt());
+ for(const attempt of reach(fred,'fred'))await assertSucceeds(attempt());
+ for(const kind of ['closeStories/dana','closeStories/dana/items/'+storyId])await assertFails(getDoc(doc(erin,kind)));
+ // Chats and follows end both ways, and the old messages stay readable.
+ for(const uid of ['dana','erin'])await assertFails(say(uid,'again'));
+ await assertFails(setDoc(doc(erin,'chats/dana_erin'),{...talk,updatedAt:serverTimestamp()},{merge:true}));
+ await assertFails(setDoc(doc(dana,'follows/dana_erin'),followData('dana','erin')));
+ await assertSucceeds(getDocs(query(collection(erin,'chats/dana_erin/messages'),limit(10))));
+ // The one who blocked keeps full use of their own things.
+ await assertSucceeds(getDoc(doc(dana,'stories/dana')));
+ await assertSucceeds(setDoc(doc(dana,'posts/dana-photo/likes/dana'),{createdAt:serverTimestamp()}));
+ await assertSucceeds(deleteDoc(doc(dana,'blocks/dana_erin')));
+ await assertSucceeds(say('erin','sorry'));
+ await assertSucceeds(setDoc(doc(erin,'follows/erin_dana'),followData('erin','dana')));
+});
+const reportId=(uid,path)=>uid+'~'+path.replaceAll('/','~');
+const report=(uid,path,ownerId,extra={})=>share(doc(asMember(uid),'reports',reportId(uid,path)),{reporterId:uid,ownerId,path,reason:'abuse',note:'',createdAt:serverTimestamp(),...extra},undefined,uid);
+test('reports: real content, real owner, exact words, one per member, private to moderators',async()=>{
+ const erinSaid=(await admin(async db=>{people.found=(await getDocs(query(collection(db,'chats/dana_erin/messages'),where('text','==','rude words')))).docs[0].id;}),people.found);
+ delete people.found;
+ const message='chats/dana_erin/messages/'+erinSaid;
+ for(const path of ['users/erin','posts/erin-photo','reels/erin-short','posts/erin-photo/comments/first','stories/erin/items/'+storyId])
+  await assertSucceeds(report('dana',path,'erin'));
+ await assertSucceeds(report('dana',message,'erin',{text:'rude words',note:'please check'}));
+ // A story for Close Friends can be reported only by someone who can open it.
+ await assertFails(report('dana','closeStories/erin/items/'+storyId,'erin'));
+ await assertSucceeds(report('erin','closeStories/dana/items/'+storyId,'dana'));
+ await assertFails(report('dana','posts/erin-photo','erin'));
+ await assertFails(report('fred','posts/erin-photo','dana'));
+ await assertFails(report('fred','posts/missing','erin'));
+ await assertFails(report('fred','users/missing','missing'));
+ await assertFails(report('fred','limits/erin','erin'));
+ await assertFails(report('fred',message,'erin',{text:'rude words'}));
+ await assertFails(report('erin','posts/erin-photo','erin'));
+ await assertFails(report('fred','posts/erin-photo','erin',{reason:'boring'}));
+ await assertFails(report('fred','posts/erin-photo','erin',{text:'made up'}));
+ await assertFails(report('fred','posts/erin-photo','erin',{note:'x'.repeat(501)}));
+ await assertFails(report('fred','posts/erin-photo','erin',{reporterId:'dana'}));
+ const second='chats/dana_erin/messages/second';
+ await admin(db=>setDoc(doc(db,second),{senderId:'erin',text:'fine',createdAt:new Date()}));
+ await assertFails(report('dana',second,'erin',{text:'something worse'}));
+ await assertFails(report('dana',second,'erin'));
+ const list=(db)=>getDocs(query(collection(db,'reports'),orderBy('createdAt','desc'),limit(100)));
+ assert.equal((await assertSucceeds(list(asMember('mod')))).size,7);
+ for(const uid of ['dana','erin','fred'])await assertFails(list(asMember(uid)));
+ await assertSucceeds(getDoc(doc(asMember('dana'),'reports',reportId('dana','users/erin'))));
+ await assertFails(getDoc(doc(asMember('erin'),'reports',reportId('dana','users/erin'))));
+ await assertFails(deleteDoc(doc(asMember('dana'),'reports',reportId('dana','users/erin'))));
+ await assertSucceeds(deleteDoc(doc(asMember('mod'),'reports',reportId('dana','users/erin'))));
+});
+test('moderators remove reported content but cannot become one, read chats or edit',async()=>{
+ const mod=asMember('mod'),fred=asMember('fred');
+ await assertFails(setDoc(doc(fred,'moderators/fred'),{username:'fred'}));
+ await assertFails(setDoc(doc(mod,'moderators/fred'),{username:'fred'}));
+ await assertFails(getDoc(doc(fred,'moderators/mod')));
+ await assertSucceeds(getDoc(doc(mod,'moderators/mod')));
+ await assertFails(getDoc(doc(mod,'chats/dana_erin')));
+ await assertFails(getDocs(query(collection(mod,'chats/dana_erin/messages'),limit(5))));
+ await assertFails(getDoc(doc(mod,'users/erin')));
+ await assertFails(updateDoc(doc(mod,'posts/erin-photo'),{caption:'edited'}));
+ const close=doc(mod,'closeStories/dana/items/'+storyId);
+ await assertSucceeds(getDoc(close));
+ await assertFails(getDoc(doc(mod,'closeStories/dana')));
+ await assertFails(getDocs(query(collection(mod,'closeStories/dana/items'),limit(5))));
+ await assertFails(deleteDoc(doc(mod,'closeStories/dana')));
+ await assertFails(deleteDoc(doc(fred,'posts/erin-photo/comments/first')));
+ await assertFails(deleteDoc(doc(fred,'reels/erin-short')));
+ await assertSucceeds(deleteDoc(doc(mod,'posts/erin-photo/comments/first')));
+ await assertSucceeds(deleteDoc(doc(mod,'posts/erin-photo')));
+ await assertSucceeds(deleteDoc(doc(mod,'reels/erin-short')));
+ const batch=writeBatch(mod);
+ batch.delete(close);batch.delete(doc(mod,'closeStories/dana'));
+ for(const part of ['music','video0','video7'])batch.delete(doc(close,'media',part));
+ await assertSucceeds(batch.commit());
 });
