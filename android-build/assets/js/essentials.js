@@ -8,6 +8,7 @@
 const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300};
 
 async function addRajanCounted(kind, ref, data) {
+    rajanOwnPhotos = null;
     const mine = db.collection('limits').doc(rajanSocialUser().uid);
     let used;
     try { used = (await mine.get({source: 'server'})).data()?.[kind]; }
@@ -35,23 +36,29 @@ async function addRajanCounted(kind, ref, data) {
 // Firestore counts on the server for the price of one read. Reading the entries costs one read each.
 // Totals stop at 101 because the rules allow no longer list. where is [[field, value], ...].
 
+async function askRajanServer(parent, action, body) {
+    const response = await fetch('https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId +
+        '/databases/(default)/documents' + (parent && '/' + parent) + ':' + action, {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken(), 'Content-Type': 'application/json'},
+        body: JSON.stringify(body)
+    });
+    if (!response.ok) throw new Error('Server answer ' + response.status);
+    return response.json();
+}
+
 async function rajanCount(parent, name, where = []) {
     try {
-        const response = await fetch('https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId +
-            '/databases/(default)/documents' + (parent && '/' + parent) + ':runAggregationQuery', {
-            method: 'POST', signal: AbortSignal.timeout(10000),
-            headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken(), 'Content-Type': 'application/json'},
-            body: JSON.stringify({structuredAggregationQuery: {
-                aggregations: [{alias: 'n', count: {}}],
-                structuredQuery: {
-                    from: [{collectionId: name}],
-                    limit: 101,
-                    ...(where.length && {where: {compositeFilter: {op: 'AND', filters: where.map(([fieldPath, stringValue]) =>
-                        ({fieldFilter: {field: {fieldPath}, op: 'EQUAL', value: {stringValue}}}))}}})
-                }
-            }})
-        });
-        const total = Number.parseInt((await response.json())[0].result.aggregateFields.n.integerValue, 10);
+        const answer = await askRajanServer(parent, 'runAggregationQuery', {structuredAggregationQuery: {
+            aggregations: [{alias: 'n', count: {}}],
+            structuredQuery: {
+                from: [{collectionId: name}],
+                limit: 101,
+                ...(where.length && {where: {compositeFilter: {op: 'AND', filters: where.map(([fieldPath, stringValue]) =>
+                    ({fieldFilter: {field: {fieldPath}, op: 'EQUAL', value: {stringValue}}}))}}})
+            }
+        }});
+        const total = Number.parseInt(answer[0].result.aggregateFields.n.integerValue, 10);
         if (total >= 0) return total;
         throw new Error('No total');
     } catch (error) {
@@ -60,6 +67,36 @@ async function rajanCount(parent, name, where = []) {
         for (const [field, value] of where) query = query.where(field, '==', value);
         return (await query.limit(101).get()).size;
     }
+}
+
+// ================= LISTS WITHOUT PICTURES =================
+// Pictures are stored inside their documents. The Firebase library always fetches whole documents,
+// so a list that only needs names or times asks the server for just those fields.
+
+async function rajanFields(name, limit, fields, where) {
+    const answer = await askRajanServer('', 'runQuery', {structuredQuery: {
+        select: {fields: fields.map(fieldPath => ({fieldPath}))},
+        from: [{collectionId: name}],
+        ...(where && {where}),
+        orderBy: [{field: {fieldPath: 'createdAt'}, direction: 'DESCENDING'}],
+        limit
+    }});
+    return answer.filter(row => row.document).map(({document}) => ({id: document.name.split('/').pop(), fields: document.fields || {}}));
+}
+async function rajanNewestAuthors(kind, limit) {
+    try {
+        return (await rajanFields(kind, limit, ['userId'])).map(({id, fields}) => ({id, userId: fields.userId?.stringValue}));
+    } catch (error) {
+        console.warn('Authors:', error);
+        const list = await db.collection(kind).orderBy('createdAt', 'desc').limit(limit).get();
+        return list.docs.map(doc => ({id: doc.id, userId: doc.data().userId}));
+    }
+}
+// The same text as rajanStoryKey() makes from a whole story.
+async function rajanStoryKeys(since) {
+    const list = await rajanFields('stories', 20, ['createdAt', 'itemId'],
+        {fieldFilter: {field: {fieldPath: 'createdAt'}, op: 'GREATER_THAN', value: {timestampValue: since.toISOString()}}});
+    return list.map(({id, fields}) => id + '@' + Date.parse(fields.createdAt.timestampValue) + '@' + (fields.itemId?.stringValue || ''));
 }
 
 // ================= DRAFTS =================
@@ -91,7 +128,11 @@ const rajanScreens = () => ({shorts: showReels, search: showSearch, chats: showM
 
 // Every screen names itself, so a reload or a link opens it again. up is where Back leads.
 let rajanBackWatcher = null;
+let rajanScreen = null;
 function rajanAt(name, up) {
+    // A screen that is drawn at once would otherwise keep the scroll position of the one before.
+    if (name !== rajanScreen) window.scrollTo(0, 0);
+    rajanScreen = name;
     window.history.replaceState(null, '', window.location.pathname + (name && '#' + name));
     rajanBackWatcher?.destroy();
     rajanBackWatcher = null;
@@ -110,7 +151,9 @@ function openRajanAddress(hash) {
 }
 
 // The first screen after login: the one in the address, or Home.
-function openRajanStart() {
+function openRajanStart(profile) {
+    // Login has just read the profile, so the first screen does not read it again.
+    if (profile) rajanMe = {uid: auth.currentUser.uid, data: profile, ready: Promise.resolve()};
     const hash = window.location.hash;
     if (openRajanAddress(hash)) return;
     showHome();
@@ -183,6 +226,7 @@ async function forgetRajanDevice(uid) {
 }
 async function signOutRajanHere() {
     clearRajanDrafts();
+    stopRajanPostsListener();
     await auth.signOut();
     localStorage.removeItem('rajan_user');
     localStorage.removeItem('rajan_username');

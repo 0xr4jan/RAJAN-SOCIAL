@@ -147,8 +147,10 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 
 /* Photos: a card that reads like a message. Who, what they said, the photo, the answers. */
 #feed { display: grid; gap: 14px; padding: 0 12px; }
-.post { min-width: 0; padding: 8px 10px 10px; border-radius: 28px 28px 28px 8px; background: var(--surface); overflow-wrap: anywhere; }
-.post-photo { display: block; width: 100%; min-height: 200px; max-height: 74dvh; object-fit: cover; border-radius: 20px 20px 20px 5px; background: var(--fill); }
+.post { min-width: 0; padding: 8px 10px 10px; border-radius: 28px 28px 28px 8px; background: var(--surface); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 620px; }
+.feed-space { height: 540px; }
+.feed-more { min-height: 56px; color: var(--muted); }
+.post-photo { display: block; width: 100%; height: auto; min-height: 200px; max-height: 74dvh; object-fit: cover; border-radius: 20px 20px 20px 5px; background: var(--fill); }
 .card-head { display: flex; align-items: center; gap: 8px; padding: 2px 0 6px; }
 .person { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; text-align: left; }
 .person strong, .person small { display: block; font-size: 15px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -194,7 +196,7 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 #reelsList { position: relative; flex: 1; min-height: 0; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
 .reels-page .empty { color: #cfe3e2; }
 .reel-more { display: block; margin: 16px auto; padding: 14px 20px; border-radius: 16px; background: var(--night-2); color: white; scroll-snap-align: end; }
-.reel-card { --foot: 72px; position: relative; height: 100%; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; overflow-wrap: anywhere; }
+.reel-card { --foot: 72px; position: relative; height: 100%; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; overflow-wrap: anywhere; content-visibility: auto; }
 .reel-card > video { position: absolute; inset: 0 12px var(--foot); width: calc(100% - 24px); height: calc(100% - var(--foot)); object-fit: cover; border-radius: 30px 30px 30px 8px; background: var(--night-2); }
 .reel-card.wide > video { object-fit: contain; background: black; }
 .reel-card::after { content: ""; position: absolute; inset: auto 12px var(--foot); height: 45%; border-radius: 0 0 30px 8px; background: linear-gradient(#06282c00, #06282cc7); pointer-events: none; }
@@ -247,7 +249,8 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .story-view::backdrop { background: var(--night); }
 .story-view :focus-visible { outline-color: white; }
 .story-frame { position: relative; flex: 1; min-height: 0; margin: 6px 12px 10px; border-radius: 30px 30px 30px 8px; overflow: hidden; background: var(--night-2); }
-.story-back { position: absolute; inset: -40px; width: calc(100% + 80px); height: calc(100% + 80px); object-fit: cover; filter: blur(28px) brightness(.8); }
+/* Blurred at a quarter of the size and then enlarged: it looks the same and is far less work for a phone. */
+.story-back { position: absolute; top: -40px; left: -40px; width: calc(25% + 20px); height: calc(25% + 20px); object-fit: cover; filter: blur(7px) brightness(.8); transform: scale(4); transform-origin: 0 0; }
 .story-photo, .story-frame > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fitted > .story-photo { inset: 50% auto auto 50%; width: auto; height: auto; max-width: 88%; max-height: 78%; transform: translate(-50%, -50%); border-radius: 18px; }
 .fitted > video { object-fit: contain; }
