@@ -261,7 +261,8 @@ function showRajanOtp(user, first) {
   input.id = "otpCode";
   input.inputMode = "numeric";
   input.autocomplete = "one-time-code";
-  input.maxLength = 6;
+  // Accept formatted paste (e.g. "123 456") before normalizing the digits.
+  input.maxLength = 32;
   input.placeholder = "000000";
   input.setAttribute("aria-label", "6 digit code");
   const status = element("p", null, "otp-status");
@@ -272,31 +273,37 @@ function showRajanOtp(user, first) {
   const submit = element("button", "Verify", "primary");
   const resend = element("button", "Naya code bhejein");
   resend.type = "button";
-  let timer;
+  let timer, busy = false, cooling = false;
+  function setBusy(value) {
+    busy = value;
+    input.disabled = submit.disabled = link.disabled = value;
+    resend.disabled = value || cooling;
+  }
+  const active = () => box.isConnected && auth.currentUser?.uid === user.uid;
   const countdown = seconds => {
     clearInterval(timer);
     const until = Date.now() + seconds * 1000;
     const tick = () => {
       const left = Math.ceil((until - Date.now()) / 1000);
       if (left <= 0 || !box.isConnected) clearInterval(timer);
-      resend.disabled = left > 0;
+      cooling = left > 0;
+      resend.disabled = busy || cooling;
       resend.textContent = "Naya code bhejein" + (left > 0 ? " (" + left + "s)" : "");
     };
     timer = setInterval(tick, 1000);
     tick();
   };
 
-  let checking = false;
   const check = async () => {
     const code = input.value;
-    if (checking) return;
+    if (busy || !active()) return;
     if (code.length !== 6) { status.textContent = "Email mein aaya 6 digit ka code likhein."; return; }
-    checking = submit.disabled = true;
+    setBusy(true);
     status.textContent = "Code check ho raha hai...";
     try {
       const result = await rajanOtpRequest(user, { action: "verify", code });
+      if (!active()) return;
       if (result.verified) {
-        clearInterval(timer);
         await finishRajanOtp(user);
         return;
       }
@@ -305,7 +312,7 @@ function showRajanOtp(user, first) {
     } catch (error) {
       status.textContent = rajanAuthError(error);
     } finally {
-      checking = submit.disabled = false;
+      setBusy(false);
     }
   };
   box.onsubmit = event => { event.preventDefault(); return check(); };
@@ -315,22 +322,37 @@ function showRajanOtp(user, first) {
     if (input.value.length === 6) return check();
   };
   resend.onclick = async () => {
-    resend.disabled = true;
+    if (busy || cooling || !active()) return;
+    setBusy(true);
     status.textContent = "Code bheja ja raha hai...";
-    const result = await rajanOtpRequest(user, { action: "resend" });
-    if (result.verified) return finishRajanOtp(user);
-    status.textContent = result.error ? rajanOtpMessage(result) : "Naya code bhej diya gaya hai.";
-    countdown(result.wait || 0);
+    try {
+      const result = await rajanOtpRequest(user, { action: "resend" });
+      if (!active()) return;
+      if (result.verified) return await finishRajanOtp(user);
+      if (!result.error) input.value = "";
+      status.textContent = result.error ? rajanOtpMessage(result) : "Naya code bhej diya gaya hai.";
+      countdown(result.wait || 0);
+    } catch (error) {
+      status.textContent = rajanAuthError(error);
+    } finally {
+      setBusy(false);
+    }
   };
   // A way in when the code never arrives.
   const link = element("button", "Code nahi aaya? Link se verify karein", "quiet");
   link.type = "button";
-  link.onclick = () => {
-    link.disabled = true;
-    // Keeps the sign-out below from reloading the page before its message is read.
+  link.onclick = async () => {
+    if (busy || !active()) return;
+    setBusy(true);
     rajanAuthActionInProgress = true;
-    clearInterval(timer);
-    return sendRajanVerificationLink(user, "");
+    try {
+      await sendRajanVerificationLink(user, "");
+    } catch (error) {
+      status.textContent = rajanAuthError(error);
+    } finally {
+      rajanAuthActionInProgress = false;
+      setBusy(false);
+    }
   };
   const leave = element("button", "Doosre account se login karein", "quiet");
   leave.type = "button";

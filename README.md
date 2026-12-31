@@ -13,7 +13,7 @@ RAJAN SOCIAL is a mobile-first social networking web application built with HTML
 | Accounts | Sign up, log in, password reset, email verification, unique usernames and user search |
 | Profiles | Profile photos, bio, links, followers and following, saved content and settings |
 | Photo posts | Photo upload, captions, real-time feed, likes, comments, reposts, views and owner deletion |
-| Shorts (stored as reels) | Gallery MP4/WebM upload (maximum 50 MiB), direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing and Friends feed |
+| Shorts (stored as reels) | Gallery MP4/WebM upload (maximum 50 MiB), videos sent from the Share list of an Android phone to the installed app, direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing and Friends feed |
 | Messaging | Private two-member chats, message requests, live read receipts and older-message pagination |
 | Stories | 24-hour stories, editor, caption, stickers, drawing, audio, Close Friends, multiple stories, video stories and highlights |
 | Safety | Report posts, Shorts, stories, comments, chat messages and accounts; block members; moderators' report list; [privacy policy](public/privacy.html) |

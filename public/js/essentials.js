@@ -155,7 +155,7 @@ function rajanWorkerFetch(url, init, time) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v42');
+            const worker = new Worker('js/docs-worker.js?v=social-v43');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -359,7 +359,8 @@ function openRajanStart(profile) {
     if (openRajanAddress(hash)) return;
     showHome();
     if (hash) openSharedLink(hash);
-    else startRajanTour();
+    // A shared video opens before the tour, which then waits for the next visit.
+    else openRajanSharedVideo().then(opened => { if (!opened) startRajanTour(); });
 }
 window.addEventListener('hashchange', () => {
     if (!auth.currentUser?.emailVerified || !document.querySelector('.home-page')) return;
@@ -427,6 +428,7 @@ async function forgetRajanDevice(uid) {
 }
 async function signOutRajanHere() {
     clearRajanDrafts();
+    void forgetRajanSharedVideo();
     stopRajanPostsListener();
     await auth.signOut();
     await clearRajanStart();
