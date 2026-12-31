@@ -1,16 +1,14 @@
-// The "Settings and activity" screen behind the three-line menu on the profile.
+// The settings screen behind the sliders button on the profile.
 // Choices live in the member's private users/{uid}.settings map, so they follow the account.
 // They only change what this member sees. Anything that must stop other members needs Firestore rules.
 
 Object.assign(RAJAN_ICONS, {
     account: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="9.5" r="3.3"/><path d="M5.5 19c.8-3 3-4.3 6.5-4.300s5.7 1.3 6.5 4.3"/>',
     activity: '<rect x="2.5" y="2.5" width="19" height="19" rx="5"/><path d="M2.5 13H6l3-5 4 8 3-7 1.5 4h4"/>',
-    bell: '<path d="M12 2.500a6.5 6.5 0 0 0-6.5 6.500c0 4-2.5 5.5-2.5 8 0 .8.6 1.2 1.3 1.200h15.400c.7 0 1.3-.4 1.3-1.2 0-2.5-2.5-4-2.5-8A6.5 6.5 0 0 0 12 2.500ZM9 18.500a3 3 0 0 0 6 0"/>',
     bellOff: '<path d="M8 4a6.5 6.5 0 0 1 10.5 5c0 2 .6 3.3 1.3 4.500M5.5 8.500c0 4.5-2.5 6-2.5 8.5 0 .8.6 1.2 1.3 1.200H18M9 18.500a3 3 0 0 0 6 0M2.5 2.500l19 19"/>',
     clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l-2.5 3.5"/>',
     lock: '<rect x="4" y="9.5" width="16" height="12" rx="3"/><path d="M8 9.500V6.500a4 4 0 0 1 8 0v3"/>',
     words: '<path d="m2 18 4.5-12L11 18M3.5 14h6M21.5 10.500V18"/><circle cx="17.5" cy="14.3" r="3.7"/>',
-    heartOff: '<path d="M8 3.500c1.7 0 3 .9 4 2.5 1-1.6 2.5-2.5 4.3-2.500a5.2 5.2 0 0 1 5.2 5.200c0 2-.9 3.8-2.5 5.700M5 4.500a5.2 5.2 0 0 0-2.5 4.200c0 4 3.5 7.3 9.5 11.8 1.5-1.1 2.8-2.2 4-3.200M2.5 2.500l19 19"/>',
     access: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="7" r=".8"/><path d="M7 10.3 12 11l5-.7M12 11v3.200L9.8 18.500M12 14.200l2.2 4.3"/>',
     signal: '<path d="M3 20.500v.01M7.5 20.500v-3M12 20.500V13M16.5 20.500v-12M21 20.500v-17"/>',
     help: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4.2"/><path d="m5 5 4 4M15 15l4 4M19 5l-4 4M9 15l-4 4"/>',
@@ -18,7 +16,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v27';
+const RAJAN_VERSION = 'v28';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -201,9 +199,9 @@ async function yourActivityPanel() {
     };
     let version = 0;
     const kinds = [
-        ['Likes', liked, 'Your likes on the newest 30 photos and 30 reels.'],
+        ['Likes', liked, 'Your likes on the newest 30 photos and 30 clips.'],
         ['Photos', mine('posts'), 'Photos you shared.'],
-        ['Reels', mine('reels'), 'Reels you shared.'],
+        ['Clips', mine('reels'), 'Clips you shared.'],
         ['Reposts', mine('reposts'), 'Posts you reposted.']
     ];
     for (const [label, load, hint] of kinds) {
@@ -256,7 +254,7 @@ function privacyPanel() {
     const view = panel('Account privacy');
     view.append(element('p', 'All accounts on Social are public to signed-in members. A private account is not available yet.', 'note-hint'),
         rajanFacts([
-            ['Photos and reels', 'All signed-in members'],
+            ['Photos and clips', 'All signed-in members'],
             ['Likes, comments, follows, reposts', 'All verified members'],
             ['Story and note', 'All verified members, for 24 hours'],
             ['Close Friends story', 'Only the people on your list, for 24 hours'],
@@ -283,7 +281,7 @@ function hiddenWordsPanel() {
         view.close();
     });
     save.className = 'primary';
-    view.append(element('p', 'Posts, reels and comments with these words are hidden from you. Other members still see them. Separate words with commas.', 'muted note-hint'), input, save);
+    view.append(element('p', 'Posts, clips and comments with these words are hidden from you. Other members still see them. Separate words with commas.', 'muted note-hint'), input, save);
 }
 
 function invitePanel() {
@@ -316,12 +314,12 @@ function mutedPanel() {
         if (!muted.length) list.append(element('p', 'No muted accounts.', 'empty'));
     };
     draw();
-    view.append(element('p', "You don't see posts, reels, stories or notes from muted accounts. They are not told. To mute someone, open their profile or the menu on their post.", 'muted note-hint'), list);
+    view.append(element('p', "You don't see posts, clips, stories or notes from muted accounts. They are not told. To mute someone, open their profile or the menu on their post.", 'muted note-hint'), list);
 }
 
 function countsPanel() {
     panel('Like and share counts').append(rajanSwitch('Hide like and repost counts',
-        'You will not see totals on photos and reels. Other members still do.',
+        'You will not see totals on photos and clips. Other members still do.',
         !!rajanSettings().hideCounts, hideCounts => saveRajanSettings({hideCounts})));
 }
 
@@ -333,7 +331,7 @@ function accessibilityPanel() {
 
 function dataPanel() {
     panel('Data usage and media quality').append(rajanSwitch('Data saver',
-        'Reels do not load or play until you tap them.',
+        'Clips do not load or play until you tap them.',
         !!rajanSettings().dataSaver, dataSaver => saveRajanSettings({dataSaver})));
 }
 
@@ -341,10 +339,10 @@ function helpPanel() {
     const view = panel('Help');
     for (const [question, answer] of [
         ['I forgot my password', 'Open Account and tap Change password. If you are logged out, type your email on the login page and tap Forgot password.'],
-        ['My reel does not upload', 'Use an MP4 or WebM video of up to 50 MiB, and a verified email address.'],
-        ['How do I delete a photo or reel?', 'Tap the two-line menu on your own photo or reel, then Delete.'],
+        ['My clip does not upload', 'Use an MP4 or WebM video of up to 50 MiB, and a verified email address.'],
+        ['How do I delete a photo or clip?', 'Tap the three dots on your own photo or clip, then Delete.'],
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
-        ['Where are messages from people I do not follow?', 'They wait under Requests in Messages until you accept or delete them.']
+        ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
     ]) {
         const item = element('details', null, 'set-help');
         item.append(element('summary', question), element('p', answer));
@@ -367,7 +365,7 @@ async function showSettings() {
     document.body.innerHTML = `
       <header class="top-bar chat-top">
         <button type="button" aria-label="Back" onclick="showProfile()">${rajanIcon('back')}</button>
-        <h1>Settings and activity</h1>
+        <h1>Settings</h1>
       </header>
       <label class="search-pill">${rajanIcon('search')}
         <input id="settingsSearch" type="search" aria-label="Search settings" placeholder="Search" autocomplete="off">
@@ -384,7 +382,7 @@ async function showSettings() {
         ]],
         ['How you use Social', [
             ['bookmark', 'Saved', savedPanel],
-            ['activity', 'Your activity', yourActivityPanel, null, 'likes photos reels reposts'],
+            ['activity', 'Your activity', yourActivityPanel, null, 'likes photos clips reels reposts'],
             ['bell', 'Notifications', notificationsPanel, null, 'likes comments followers'],
             ['clock', 'Time management', timePanel, () => rajanMinutes((rajanTime().days || {})[rajanDay()]), 'reminder daily limit']
         ]],
@@ -396,14 +394,14 @@ async function showSettings() {
             ['send', 'Message requests', () => { showMessages(); document.getElementById('requestsButton').click(); }],
             ['tagged', 'Tags and mentions', async () => {
                 await showProfile();
-                return switchRajanProfileTab('tagged', document.querySelector('[aria-label="Tagged reels"]'));
+                return switchRajanProfileTab('tagged', document.querySelector('[aria-label="Tagged clips"]'));
             }],
             ['words', 'Hidden Words', hiddenWordsPanel, () => count(rajanSettings().hiddenWords?.length), 'comments filter'],
             ['addPerson', 'Follow and invite friends', invitePanel, null, 'share']
         ]],
         ['What you see', [
             ['bellOff', 'Muted', mutedPanel, () => count(Object.keys(rajanSettings().muted || {}).length)],
-            ['heartOff', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
+            ['heart', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
         ['Your app and media', [
             ...(canInstallRajan() ? [['install', 'Install app', installRajanApp, null, 'download phone home screen']] : []),

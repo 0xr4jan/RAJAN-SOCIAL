@@ -42,15 +42,16 @@ public class MainActivity extends Activity {
         if (path.endsWith(".js")) return "application/javascript";
         if (path.endsWith(".css")) return "text/css";
         if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".woff2")) return "font/woff2";
         if (path.endsWith(".webmanifest")) return "application/manifest+json";
         if (path.endsWith(".json")) return "application/json";
         if (path.endsWith(".svg")) return "image/svg+xml";
         return "application/octet-stream";
     }
 
-    // Light screens get a white status bar with dark icons, the Reels screen a dark one.
+    // Light screens get a light status bar with dark icons, the Clips and story screens a dark one.
     private void setDarkBars(boolean dark) {
-        getWindow().setStatusBarColor(dark ? Color.rgb(12, 16, 20) : Color.WHITE);
+        getWindow().setStatusBarColor(dark ? Color.rgb(6, 40, 44) : Color.rgb(230, 239, 237));
         getWindow().getDecorView().setSystemUiVisibility(
             dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         );
