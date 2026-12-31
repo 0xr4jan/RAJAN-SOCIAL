@@ -653,10 +653,7 @@ function addRajanActivity(card, kind, contentId, data) {
     };
     const save = rajanSocialButton('', async () => {
         const user = rajanSocialUser();
-        const saved = (await loadRajanMe()).saved || [];
-        const next = saved.includes(key) ? saved.filter(item => item !== key) : [...saved, key].slice(-200);
-        await db.collection('users').doc(user.uid).set({saved: next}, {merge: true});
-        rajanMe.data.saved = next;
+        const next = await toggleRajanSaved(user, key);
         paintSave(next.includes(key));
     });
     save.className = 'save';
@@ -1605,7 +1602,9 @@ async function showProfile() {
         return;
     }
 
+    const profileOrigin = document.body.firstElementChild;
     const data = await loadRajanMe(true);
+    if (auth.currentUser?.uid !== currentUser.uid || document.body.firstElementChild !== profileOrigin) return;
     const user = data.displayName || localStorage.getItem("rajan_user") || "User";
     const username = data.username || localStorage.getItem("rajan_username") || "";
     const website = rajanWebsite(data.website);
@@ -2320,10 +2319,15 @@ async function showChat(chatId, otherUsername) {
     }
 
     stopRajanChatListeners();
+    const chatOrigin = document.body.firstElementChild;
+    // Reserve the requested chat while its document is loading.
+    rajanActiveChatId = chatId;
 
     try {
         const chatRef = db.collection("chats").doc(chatId);
         const chatSnap = await chatRef.get();
+        if (rajanActiveChatId !== chatId || auth.currentUser?.uid !== current.uid
+            || document.body.firstElementChild !== chatOrigin) return;
 
         if (!chatSnap.exists || !(chatSnap.data().members || []).includes(current.uid)) {
             alert("Chat access nahi mila.");
@@ -2367,8 +2371,9 @@ async function showChat(chatId, otherUsername) {
             [`lastReadAt.${current.uid}`]: firebase.firestore.FieldValue.serverTimestamp()
         });
 
-        loadChatMessages(chatId);
+        if (rajanActiveChatId === chatId && auth.currentUser?.uid === current.uid) loadChatMessages(chatId);
     } catch (error) {
+        if (rajanActiveChatId !== chatId || auth.currentUser?.uid !== current.uid) return;
         console.error("Open chat error:", error);
         alert("Chat open error: " + error.message);
     }
@@ -2385,80 +2390,113 @@ function appendRajanText(line, text) {
 
 function loadChatMessages(chatId, request) {
     const current = auth.currentUser;
-    if (!current) return;
-
     const area = document.getElementById("chatMessages");
-    if (!area) return;
-
-    if (rajanMessagesUnsub) {
-        rajanMessagesUnsub();
-        rajanMessagesUnsub = null;
-    }
+    if (!current || !area) return;
+    if (rajanMessagesUnsub) rajanMessagesUnsub();
 
     const chatRef = db.collection("chats").doc(chatId);
-    let drawing = 0;
-
-    rajanMessagesUnsub = chatRef.collection("messages")
-        .orderBy("createdAt")
-        .limitToLast(100)
-        .onSnapshot(async snapshot => {
-            if (rajanActiveChatId !== chatId) return;
-
-            const currentArea = document.getElementById("chatMessages");
-            if (!currentArea) return;
-
-            const mine = ++drawing;
-            if (snapshot.empty) {
-                currentArea.textContent = "Abhi koi message nahi hai.";
-                return;
-            }
-
-            const chatSnap = await chatRef.get();
-            // A newer snapshot may have arrived while this one waited.
-            if (mine !== drawing || !currentArea.isConnected) return;
-            currentArea.replaceChildren();
-            const chatData = chatSnap.exists ? chatSnap.data() : {};
-            const otherUid = (chatData.members || []).find(id => id !== current.uid);
-            const otherReadAt = rajanTimeValue(
-                chatData.lastReadAt && chatData.lastReadAt[otherUid]
-            );
-
-            let seenLine = null;
-            snapshot.forEach(doc => {
-                const data = doc.data();
-                const line = document.createElement("p");
-                const ownMessage = data.senderId === current.uid;
-
-                line.className = ownMessage ? "own" : "";
-                appendRajanText(line, data.text || "");
-
-                if (ownMessage && rajanTimeValue(data.createdAt) &&
-                    otherReadAt >= rajanTimeValue(data.createdAt)) {
-                    seenLine = line;
-                }
-
-                currentArea.appendChild(line);
-            });
-
-            seenLine?.after(element("small", "Seen"));
-            window.scrollTo(0, document.body.scrollHeight);
-
-            const latest = snapshot.docs[snapshot.docs.length - 1];
-            if (!request && latest && latest.data().senderId !== current.uid) {
-                const lastRead = rajanTimeValue(
-                    chatData.lastReadAt && chatData.lastReadAt[current.uid]
-                );
-                if (rajanTimeValue(latest.data().createdAt) > lastRead) {
-                    chatRef.update({
-                        [`lastReadAt.${current.uid}`]:
-                            firebase.firestore.FieldValue.serverTimestamp()
-                    }).catch(error => console.warn("Read status update:", error));
-                }
-            }
-        }, error => {
-            const currentArea = document.getElementById("chatMessages");
-            if (currentArea) currentArea.textContent = "Message load error: " + error.message;
-        });
+    const query = chatRef.collection("messages").orderBy("createdAt");
+    const pageSize = 100;
+    const rows = new Map();
+    const docs = new Map();
+    let latest = [], chatData = null, oldest = null;
+    let active = true, loading = false, more = false, firstPage = true;
+    let receiptPending = 0, seen = null;
+    const valid = () => active && area.isConnected && rajanActiveChatId === chatId
+        && auth.currentUser?.uid === current.uid;
+    const oldestButton = element("button", "Load older messages", "chat-older");
+    oldestButton.type = "button";
+    const updateButton = () => {
+        oldestButton.hidden = !more;
+        oldestButton.disabled = loading;
+        oldestButton.textContent = loading ? "Loading..." : "Load older messages";
+    };
+    function paintSeen() {
+        if (!valid() || !chatData) return;
+        const other = (chatData.members || []).find(id => id !== current.uid);
+        const readAt = rajanTimeValue(chatData.lastReadAt?.[other]);
+        const lastOwn = [...docs.values()].reverse().find(doc => doc.data().senderId === current.uid &&
+            rajanTimeValue(doc.data().createdAt) && rajanTimeValue(doc.data().createdAt) <= readAt);
+        // Parent receipt updates do not repaint the conversation or move the scroll position.
+        if (seen) seen.remove();
+        seen = null;
+        if (lastOwn && rows.has(lastOwn.id)) {
+            seen = element("small", "Seen");
+            rows.get(lastOwn.id).after(seen);
+        }
+    }
+    function markRead() {
+        if (!valid() || request || !chatData || !latest.length) return;
+        const data = latest.at(-1).data();
+        const messageAt = rajanTimeValue(data.createdAt);
+        if (data.senderId === current.uid || messageAt <= Math.max(receiptPending, rajanTimeValue(chatData.lastReadAt?.[current.uid]))) return;
+        receiptPending = messageAt;
+        chatRef.update({[`lastReadAt.${current.uid}`]: firebase.firestore.FieldValue.serverTimestamp()})
+            .catch(error => { receiptPending = 0; console.warn("Read status update:", error); });
+    }
+    function render(scrollToBottom) {
+        if (!valid()) return;
+        const previousHeight = document.body.scrollHeight;
+        const previousY = window.scrollY || 0;
+        for (const doc of latest) docs.set(doc.id, doc);
+        const ordered = [...docs.values()].sort((a,b) =>
+            rajanTimeValue(a.data().createdAt) - rajanTimeValue(b.data().createdAt) || a.id.localeCompare(b.id));
+        docs.clear();
+        for (const doc of ordered) docs.set(doc.id, doc);
+        rows.clear();
+        area.replaceChildren(oldestButton);
+        updateButton();
+        if (!ordered.length) area.append(element("p", "Abhi koi message nahi hai."));
+        for (const doc of ordered) {
+            const data = doc.data();
+            const line = document.createElement("p");
+            line.className = data.senderId === current.uid ? "own" : "";
+            appendRajanText(line, data.text || "");
+            rows.set(doc.id, line);
+            area.append(line);
+        }
+        paintSeen();
+        if (scrollToBottom) window.scrollTo(0, document.body.scrollHeight);
+        else window.scrollTo(0, previousY + document.body.scrollHeight - previousHeight);
+    }
+    oldestButton.onclick = async () => {
+        if (!valid() || !more || loading || !oldest) return;
+        loading = true; updateButton();
+        try {
+            const page = await query.endBefore(oldest).limitToLast(pageSize).get();
+            if (!valid()) return;
+            for (const doc of page.docs) docs.set(doc.id, doc);
+            oldest = page.docs[0] || oldest;
+            more = page.docs.length === pageSize;
+            render(false);
+        } catch (error) {
+            if (valid()) alert("Older messages load nahi hue: " + error.message);
+        } finally { loading = false; if (valid()) updateButton(); }
+    };
+    const parentUnsub = chatRef.onSnapshot(snapshot => {
+        if (!valid()) return;
+        if (!snapshot.exists || !snapshot.data().members?.includes(current.uid)) {
+            active = false;
+            area.replaceChildren();
+            return;
+        }
+        chatData = snapshot.data();
+        paintSeen(); markRead();
+    }, error => { if (valid()) { active = false; chatData = null; area.replaceChildren(element("p", "Chat access nahi mila.")); } });
+    const messagesUnsub = query.limitToLast(pageSize).onSnapshot(snapshot => {
+        if (!valid()) return;
+        latest = snapshot.docs;
+        if (firstPage) {
+            oldest = latest[0] || null;
+            more = latest.length === pageSize;
+            firstPage = false;
+        }
+        render(true);
+        markRead();
+    }, error => {
+        if (valid()) area.textContent = "Message load error: " + error.message;
+    });
+    rajanMessagesUnsub = () => { active = false; parentUnsub(); messagesUnsub(); };
 }
 
 async function deliverRajanMessage(chatRef, text) {
@@ -2821,6 +2859,29 @@ function rajanAgo(time) {
 
 // The signed-in member's private profile, shared by every screen.
 let rajanMe = null;
+const rajanSavedWrites = new Map();
+function toggleRajanSaved(user, key) {
+    const uid = user.uid;
+    const previous = rajanSavedWrites.get(uid) || Promise.resolve();
+    const pending = previous.catch(() => {}).then(async () => {
+        if (auth.currentUser?.uid !== uid) throw Error("Login changed.");
+        const ref = db.collection('users').doc(uid);
+        const next = await db.runTransaction(async tx => {
+            const snapshot = await tx.get(ref);
+            const stored = snapshot.data()?.saved;
+            const saved = Array.isArray(stored) ? stored : [];
+            const changed = saved.includes(key) ? saved.filter(item => item !== key) : [...saved, key].slice(-200);
+            tx.set(ref, {saved: changed}, {merge: true});
+            return changed;
+        });
+        if (rajanMe?.uid === uid && auth.currentUser?.uid === uid) rajanMe.data.saved = next;
+        return next;
+    });
+    rajanSavedWrites.set(uid, pending);
+    return pending.finally(() => {
+        if (rajanSavedWrites.get(uid) === pending) rajanSavedWrites.delete(uid);
+    });
+}
 async function loadRajanMe(fresh) {
     const uid = auth.currentUser?.uid;
     if (!uid) return {};
@@ -2836,6 +2897,7 @@ async function loadRajanMe(fresh) {
     }
     const entry = rajanMe;
     await entry.ready;
+    if (auth.currentUser?.uid !== uid) return {};
     paintRajanMe();
     applyRajanSettings();
     shareRajanAvatar(uid, entry.data);
@@ -3043,7 +3105,7 @@ async function rajanViewCount(kind, contentId, ownerId) {
     const ref = db.collection(kind).doc(contentId);
     const total = ref.collection('stats').doc('views');
     const uid = auth.currentUser?.uid;
-    const key = uid + '/' + contentId;
+    const key = uid + '/' + kind + '/' + contentId;
     if (ownerId && uid && ownerId !== uid && !rajanViewed.has(key)) {
         rajanViewed.add(key);
         try {
@@ -3083,7 +3145,7 @@ function rajanRepostButton(kind, contentId, section) {
         const user = rajanSocialUser();
         const [mine, list] = await Promise.all([
             reposts.doc(user.uid + '_' + kind + '_' + contentId).get(),
-            reposts.where('contentId', '==', contentId).limit(101).get()
+            reposts.where('contentId', '==', contentId).where('kind', '==', kind).limit(101).get()
         ]);
         if (!section.isConnected || auth.currentUser?.uid !== user.uid) return;
         paint(mine.exists, list.size);
