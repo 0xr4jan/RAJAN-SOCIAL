@@ -144,6 +144,10 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .plus-badge { position: absolute; right: -1px; bottom: 2px; display: grid; place-items: center; width: 27px; height: 27px; border: 2px solid var(--ground); border-radius: 50%; background: var(--aqua); color: var(--on-aqua); font: 700 17px/1 system-ui; cursor: pointer; }
 .stories { display: flex; gap: 10px; padding: 8px 6px 12px; overflow-x: auto; scrollbar-width: none; }
 .story { flex: none; width: 88px; display: grid; justify-items: center; align-content: start; gap: 6px; font-size: 13px; }
+.my-story { position: relative; flex: none; }
+.my-story:not(:has(.story)), .stories:has(.my-story > .story) > #addStoryButton { display: none; }
+.my-story > .plus-badge { top: 55px; right: 1px; bottom: auto; padding: 0; line-height: 1; }
+.my-story > .plus-badge::before { content: ""; position: absolute; inset: -8px; }
 .story > :is(small, span:last-child) { max-width: 100%; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #addStoryButton > span:last-child { color: var(--muted); }
 .bubble { display: block; padding: 7px 10px; border-radius: 16px; background: var(--fill); box-shadow: 0 1px 8px #00000026; color: var(--muted); font-size: 12px; line-height: 1.25; text-align: center; }
