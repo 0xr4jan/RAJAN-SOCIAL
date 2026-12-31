@@ -415,7 +415,8 @@ function stopRajanPostsListener() {
     rajanFeed = null;
 }
 
-function showHome() {
+// backTo is a Short that was opened from Home. The way back leads to the same place.
+function showHome(backTo) {
     if (auth.currentUser) void retryRajanReelCleanup(auth.currentUser);
     if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
@@ -460,7 +461,7 @@ function showHome() {
     restoreRajanDraft("photo", document.getElementById("caption"));
     showRajanInstallBar();
     loadRajanMe();
-    loadRajanPosts();
+    loadRajanPosts(backTo);
     renderRajanStories();
 }
 
@@ -929,7 +930,8 @@ function openRajanFeed() {
     stopRajanPostsListener();
     const saved = rajanStart?.uid === uid ? rajanStart : null;
     const feed = rajanFeed = {uid, docs: new Map(), at: Date.now(), ready: false, ended: false, stale: false, error: null,
-        reposted: before?.reposted || new Map(), deleted: before?.deleted || new Set(), repostGroups: null, loading: null, changed: null};
+        reposted: before?.reposted || new Map(), deleted: before?.deleted || new Set(), repostGroups: null, loading: null, changed: null,
+        shorts: before?.shorts || {docs: [], places: new Map(), tail: new Map(), at: 0, ended: false, loading: null}};
     // The photos from the last visit, or from before the connection broke, are shown until the new ones are here.
     for (const doc of saved?.photos || before?.docs.values() || []) feed.docs.set(doc.id, doc);
     if (feed.docs.size) feed.repostGroups = saved ? saved.reposts : before.repostGroups;
@@ -1036,7 +1038,133 @@ function forgetRajanPhoto(id) {
     keepRajanStart(rajanFeed, 300);
 }
 
-function loadRajanPosts() {
+// ================= SHORTS ON HOME =================
+// One Short after the second photo and then after every third. Only their texts are fetched with the
+// feed. A video is loaded when it is on screen, because the free storage plan has a monthly limit.
+
+const RAJAN_SHORT_FIRST = 2, RAJAN_SHORT_EVERY = 3;
+
+// Asks for the newest Shorts, or for the ones after the last known one.
+function loadRajanHomeShorts(feed, older) {
+    const shorts = feed.shorts, size = 10;
+    if (shorts.loading) return shorts.loading;
+    if (older && (shorts.ended || !shorts.docs.length)) return Promise.resolve();
+    return shorts.loading = rajanDocs("reels", {order: "createdAt", limit: size, ...(older && {after: shorts.docs.at(-1)})}).then(page => {
+        const known = new Set(older && shorts.docs.map(doc => doc.id));
+        shorts.docs = [...(older ? shorts.docs : []), ...page.filter(doc => !known.has(doc.id))];
+        shorts.ended = page.length < size;
+        if (!older) shorts.at = Date.now();
+    }).catch(error => {
+        // Home works without them. The next visit asks again.
+        console.warn("Shorts on Home:", error);
+        shorts.at = 0;
+        shorts.ended = true;
+    }).finally(() => { shorts.loading = null; });
+}
+
+// A new or deleted Short shows on the next visit to Home.
+function forgetRajanShort(id) {
+    if (!rajanFeed) return;
+    const {shorts} = rajanFeed;
+    shorts.at = 0;
+    if (!id) return;
+    shorts.docs = shorts.docs.filter(doc => doc.id !== id);
+    shorts.tail.delete(id);
+    for (const [place, doc] of shorts.places) if (doc.id === id) shorts.places.delete(place);
+    rajanFeed.changed?.();
+}
+
+// Sound is off again on every visit to Home.
+let rajanHomeMuted = true;
+
+function rajanHomeShort(doc) {
+    const data = doc.data() || {};
+    const stored = validRajanStoragePath(data.storagePath, data.userId);
+    if (!stored && !(typeof data.videoUrl === "string" && data.videoUrl.startsWith("https://"))) return null;
+
+    const card = element("article", null, "post feed-short");
+    card.dataset.id = doc.id;
+    const video = element("video");
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = "none";
+    video.muted = rajanHomeMuted;
+
+    // startRajanShort calls this when the Short is on screen and has no video yet.
+    let loading = false;
+    card.loadVideo = async () => {
+        if (loading) return;
+        loading = true;
+        const wanted = () => card.isConnected && cinemaActive === video && !document.hidden;
+        try {
+            // Someone who scrolls past does not download it.
+            await new Promise(resolve => setTimeout(resolve, 300));
+            if (!wanted()) return;
+            const src = stored ? await rajanReelViewUrl(auth.currentUser, doc.id, data.storagePath) : data.videoUrl;
+            if (!wanted()) return;
+            video.src = src;
+            playRajanShort(video);
+        } catch (error) { console.warn("Short on Home:", error); }
+        finally { loading = false; }
+    };
+    card.releaseVideo = () => {
+        if (!video.getAttribute("src")) return;
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+    };
+    video.addEventListener("error", () => {
+        if (!video.error) return;
+        // The link may have expired. The Short asks for a new one when it comes on screen again.
+        forgetRajanReelLink(doc.id);
+        card.releaseVideo();
+    });
+    video.addEventListener("playing", () => {
+        card.classList.add("playing");
+        // A phone can keep only a few videos open at once.
+        document.querySelectorAll(".feed-short").forEach(other => { if (other !== card) other.releaseVideo(); });
+    });
+    video.addEventListener("pause", () => card.classList.remove("playing"));
+    video.addEventListener("emptied", () => card.classList.remove("playing"));
+
+    const open = element("button", null, "short-open");
+    open.type = "button";
+    open.innerHTML = rajanIcon("play", true);
+    open.setAttribute("aria-label", "Open Short");
+    open.onclick = () => {
+        if (!video.muted) rajanReelsMuted = false;
+        showReels(doc);
+    };
+    const sound = element("button", null, "reel-sound");
+    sound.type = "button";
+    const paintSound = () => {
+        sound.innerHTML = rajanIcon(video.muted ? "muted" : "sound");
+        sound.setAttribute("aria-label", video.muted ? "Turn sound on" : "Turn sound off");
+    };
+    sound.onclick = () => {
+        rajanHomeMuted = !video.muted;
+        document.querySelectorAll(".feed-short video").forEach(other => { other.muted = rajanHomeMuted; });
+    };
+    video.addEventListener("volumechange", paintSound);
+    paintSound();
+
+    const frame = element("div", null, "short-frame");
+    frame.append(video, open, sound);
+    const time = rajanTimeValue(data.createdAt);
+    card.append(rajanCardHead("reels", doc, ["Short", time && rajanAgo(time)].filter(Boolean).join(" · "), deleteRajanReel), frame);
+    addRajanActivity(card, "reels", doc.id, data);
+    const text = [data.caption, data.hashtags, data.aiLabel ? "AI-generated label" : ""].filter(Boolean).join(" ");
+    if (text) {
+        const description = element("p", null, "post-caption");
+        description.append(element("strong", data.username || data.displayName || "User"), " " + text);
+        description.onclick = () => description.classList.toggle("open");
+        card.append(description);
+    }
+    watchVideo(video);
+    return markRajanContent(card, data.userId, [data.caption, data.hashtags].join(" "));
+}
+
+function loadRajanPosts(backTo) {
     const list = document.getElementById("feed");
     if (!list) return;
     if (!auth.currentUser) {
@@ -1046,22 +1174,28 @@ function loadRajanPosts() {
 
     rajanFollowing.clear();
     const feed = openRajanFeed();
-    const cards = new Map();
+    const cards = new Map(), shortCards = new Map(), shorts = feed.shorts;
     let reposts = null;
+    rajanHomeMuted = true;
+    const back = backTo && shorts.places.size + shorts.tail.size > 0;
+    if (!back) { shorts.places.clear(); shorts.tail.clear(); }
 
     const more = element("button", "Loading...", "feed-more");
     more.type = "button";
     let failed = false, loading = false;
     // Only a few cards are built at a time, also when many photos are already in memory.
-    let shown = 3, total = 0;
+    let shown = back ? shorts.shown : 3, total = 0;
     const loadMore = async () => {
         if (!list.isConnected || loading) return;
-        if (shown < total) { shown += 3; draw(); return; }
+        if (shown < total || feed.ended && freeShorts().length) { shown += 3; draw(); return; }
         failed = false;
         loading = true;
         more.textContent = "Loading...";
         // Search may still be loading the next photos. This waits for the same ones.
-        try { await loadOlderRajanPhotos(feed); shown += 3; }
+        try {
+            await Promise.all([loadOlderRajanPhotos(feed), freeShorts().length < 3 && loadRajanHomeShorts(feed, true)]);
+            shown += 3;
+        }
         catch (error) {
             console.warn("Older photos:", error);
             failed = true;
@@ -1091,6 +1225,46 @@ function loadRajanPosts() {
         return known.card;
     };
 
+    // Muted and blocked members, and videos that cannot be shown, take no place in the feed.
+    const shortFor = doc => {
+        if (rajanGoneShorts.has(doc.id)) return null;
+        if (!shortCards.has(doc.id)) shortCards.set(doc.id, rajanHomeShort(doc));
+        return shortCards.get(doc.id);
+    };
+    const freeShorts = () => {
+        const used = new Set([...shorts.places.values()].map(doc => doc.id).concat([...shorts.tail.keys()]));
+        return shorts.docs.filter(doc => !used.has(doc.id) && !rajanGoneShorts.has(doc.id) && (!shortCards.has(doc.id) || shortCards.get(doc.id)?.hidden === false));
+    };
+    // Adds Shorts between the photos. One that has a place keeps it when newer photos arrive.
+    const addShorts = nodes => {
+        const free = freeShorts(), result = [];
+        const next = () => {
+            for (let doc; (doc = free.shift());) if (shortFor(doc) && !shortFor(doc).hidden) return doc;
+        };
+        let since = RAJAN_SHORT_EVERY - RAJAN_SHORT_FIRST;
+        for (const {id, card} of nodes) {
+            result.push(card);
+            if (card.hidden) continue;
+            since++;
+            if (!shorts.places.has(id) && since >= RAJAN_SHORT_EVERY) {
+                const doc = next();
+                if (doc) shorts.places.set(id, doc);
+            }
+            const doc = shorts.places.get(id), short = doc && shortFor(doc);
+            if (short) { result.push(short); since = 0; }
+        }
+        // After the last photo the remaining Shorts follow, a few at a time.
+        if (feed.ended && shown > total) {
+            while (shorts.tail.size < shown - total) {
+                const doc = next();
+                if (!doc) break;
+                shorts.tail.set(doc.id, doc);
+            }
+        }
+        for (const doc of shorts.tail.values()) if (shortFor(doc)) result.push(shortFor(doc));
+        return {result, left: free.length};
+    };
+
     // Cards that are already on screen stay in place, so nothing is loaded or drawn twice.
     function draw() {
         if (!list.isConnected || document.getElementById("feed") !== list) {
@@ -1105,7 +1279,7 @@ function loadRajanPosts() {
         // The short list of reposts comes first, so that nothing jumps in above a photo later.
         if (!reposts) return;
         const docs = rajanFeedDocs(feed);
-        if (!docs.length) {
+        if (!docs.length && !(feed.ended && shorts.docs.length)) {
             // The first photos can still be on their way when the member comes back to Home. When all that were
             // loaded have been deleted, the older ones follow.
             if (feed.ready && !feed.ended && !failed) void loadMore();
@@ -1129,15 +1303,16 @@ function loadRajanPosts() {
             }
             if (group.gone) continue;
             placed.add(group.id);
-            items.push({time: group.time, card: () => photo ? cardFor(photo) : group.space});
+            items.push({id: group.id, time: group.time, card: () => photo ? cardFor(photo) : group.space});
         }
         for (const doc of docs) {
-            if (!placed.has(doc.id)) items.push({time: rajanPhotoTime(doc), card: () => cardFor(doc)});
+            if (!placed.has(doc.id)) items.push({id: doc.id, time: rajanPhotoTime(doc), card: () => cardFor(doc)});
         }
         items.sort((a, b) => a.time === b.time ? 0 : b.time > a.time ? 1 : -1);
         total = items.length;
-        const wanted = items.slice(0, shown).map(item => item.card()).filter(Boolean);
-        const rest = shown < total || !feed.ended;
+        shorts.shown = shown;
+        const {result: wanted, left} = addShorts(items.slice(0, shown).map(({id, card}) => ({id, card: card()})).filter(item => item.card));
+        const rest = shown < total || !feed.ended || left > 0 || !shorts.ended;
         if (rest) wanted.push(more);
         const keep = new Set(wanted);
         for (const node of [...list.childNodes]) if (!keep.has(node)) node.remove();
@@ -1151,6 +1326,17 @@ function loadRajanPosts() {
         if (rest) near?.observe(more);
     }
 
+    // Going back and forth between screens does not fetch them again each time.
+    function askShorts() {
+        if (shorts.docs.length && Date.now() - shorts.at < 30000 || !list.isConnected) return;
+        const before = shorts.docs;
+        shorts.docs = [];
+        loadRajanHomeShorts(feed).then(() => {
+            if (!shorts.at && !shorts.docs.length) shorts.docs = before;
+            draw();
+        });
+    }
+
     feed.changed = draw;
     list.replaceChildren(element("p", "Loading posts...", "empty"));
     // A later visit shows the photos at once with the reposts known so far, then looks for new ones.
@@ -1162,6 +1348,15 @@ function loadRajanPosts() {
         reposts = feed.repostGroups = groups.map(group => ({...known.get(group.id), ...group}));
         return feed.first;
     }).then(draw);
+    if (back) {
+        // Cards above it get their real height once they are drawn, so it is brought into view again then.
+        const show = () => shortCards.get(backTo)?.isConnected && shortCards.get(backTo).scrollIntoView({block: "center"});
+        show();
+        window.requestAnimationFrame(() => { show(); window.requestAnimationFrame(show); });
+    }
+    else if (feed.ready) askShorts();
+    // The photos come first.
+    else feed.first.then(askShorts);
 }
 
 async function deleteRajanPost(postId, button) {
@@ -1328,12 +1523,23 @@ async function uploadGalleryVideo(user, file, button) {
     return path;
 }
 
+// A link stays usable until the time inside its token. Asking again for the same Short uses the same link,
+// so the browser can play what it has already downloaded.
+const rajanReelLinks = new Map();
+function forgetRajanReelLink(reelId) { rajanReelLinks.delete(reelId); }
+function rajanLinkEnd(token) {
+    try { return JSON.parse(atob(token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/"))).exp * 1000 || 0; }
+    catch { return 0; }
+}
 async function rajanReelViewUrl(user, reelId, path) {
+    const known = rajanReelLinks.get(reelId);
+    if (known?.uid === user.uid && known.path === path && known.end - Date.now() > 120000) return known.href;
     const { signedUrl } = await rajanReelRequest(user, { action: "get-view-url", reelId });
     const signed = new URL(signedUrl);
     if (signed.origin !== RAJAN_STORAGE_ORIGIN || signed.username || signed.password ||
         signed.pathname !== "/storage/v1/object/sign/" + RAJAN_REEL_BUCKET + "/" + path ||
         !signed.searchParams.get("token")) throw new Error("Invalid video playback URL.");
+    rajanReelLinks.set(reelId, {uid: user.uid, path, href: signed.href, end: rajanLinkEnd(signed.searchParams.get("token"))});
     return signed.href;
 }
 
@@ -1498,6 +1704,7 @@ async function removeRajanReel(user, reelId) {
     // Remove the feed entry first; a failed metadata delete must leave its video intact.
     await ref.delete();
     rajanGoneShorts.add(reelId);
+    forgetRajanShort(reelId);
     if (!path) return true;
     try { await cleanupRajanReelFile(user, reelId, path); return true; }
     catch (error) { console.warn("Short cleanup pending:", error); return false; }
@@ -1657,6 +1864,7 @@ function rajanReelCard(doc) {
         if (!video.error) return;
         // The signed URL may have expired, so a retry asks for a new one.
         signed = null;
+        forgetRajanReelLink(doc.id);
         paintPlaying(false);
         message("Video nahi chala.");
         load.textContent = "RETRY VIDEO";
@@ -1728,7 +1936,7 @@ function keepRajanShort(list, change) {
     change();
     if (card?.parentNode === list) list.scrollTop = card.offsetTop - list.offsetTop;
 }
-async function loadRajanReels() {
+async function loadRajanReels(start) {
     stopRajanReelsListener();
     const list = document.getElementById("reelsList");
     if (!list) return;
@@ -1765,6 +1973,13 @@ async function loadRajanReels() {
     const showReposts = loadRajanReposts("reels", list, rajanReelCard);
     stopCinema();
     const cards = new Map();
+    // A Short that was tapped on Home comes first, and the newest ones follow.
+    const first = start && rajanReelCard(start);
+    if (first) {
+        first.dataset.time = Infinity;
+        cards.set(start.id, first);
+        list.replaceChildren(first);
+    }
     if (rajanReelsUnsub) rajanReelsUnsub();
     rajanReelsUnsub = watchRajanList(db.collection("reels")
         .orderBy("createdAt", "desc")
@@ -1942,12 +2157,12 @@ async function openSharedLink(hash) {
     catch (error) { alert("Link nahi khula: " + error.message); }
 }
 
-function showReels() {
+function showReels(start) {
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
     stopRajanReelsListener();
 
     rajanReelsTab = "all";
-    rajanAt("shorts", showHome);
+    rajanAt("shorts", () => showHome(start?.id));
     document.body.className = "home-page reels-page";
     document.body.innerHTML = `
       <header class="top-bar">
@@ -2044,7 +2259,7 @@ function showReels() {
     loadRajanMe();
     restoreRajanReelDraft();
     paintRajanFriends();
-    loadRajanReels();
+    loadRajanReels(start);
 }
 
 function rajanEscapeProfileText(value) {
@@ -3439,13 +3654,17 @@ function startRajanShort(video){
     if(rajanSettings().dataSaver)return;
     if(video.getAttribute('src')&&!video.error){playRajanShort(video);return}
     // Nothing is loaded yet, or the link that was prepared ahead no longer works.
-    const load=video.closest('article').querySelector('.load-reel');
+    const card=video.closest('article');
+    if(card.loadVideo){card.loadVideo();return}
+    const load=card.querySelector('.load-reel');
     if(load&&!load.disabled)load.click();
 }
 // Goes on with the short on screen after the app or the upload sheet was in front of it.
 function resumeCinema(){
     const video=cinemaActive;
     if(!video?.isConnected||!video.paused||document.hidden||document.querySelector('#reelSheet[open]'))return;
+    // On Home a story or a panel lies over the feed.
+    if(video.closest('.feed-short')&&document.querySelector('dialog[open]'))return;
     if(!video.closest('article').stoppedByTap)startRajanShort(video);
 }
 function stopCinema(){
@@ -3481,6 +3700,10 @@ function watchVideo(video){
     cinemaObserver.observe(video);
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cinemaActive?.pause();else resumeCinema()});
+document.addEventListener('toggle',({target,newState})=>{
+    if(target.tagName==='DIALOG'&&newState==='open'&&cinemaActive?.closest('.feed-short'))cinemaActive.pause();
+},true);
+document.addEventListener('close',()=>resumeCinema(),true);
 
 // Every screen is black, so the Android system bars stay dark.
 window.SocialAndroid?.setDarkBars(true);

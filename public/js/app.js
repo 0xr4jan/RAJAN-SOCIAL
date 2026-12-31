@@ -1326,9 +1326,9 @@ function loadRajanPosts(backTo) {
         if (rest) near?.observe(more);
     }
 
-    // Shorts that are a few minutes old are not fetched again.
+    // Going back and forth between screens does not fetch them again each time.
     function askShorts() {
-        if (Date.now() - shorts.at < 300000 || !list.isConnected) return;
+        if (shorts.docs.length && Date.now() - shorts.at < 30000 || !list.isConnected) return;
         const before = shorts.docs;
         shorts.docs = [];
         loadRajanHomeShorts(feed).then(() => {
@@ -1352,7 +1352,7 @@ function loadRajanPosts(backTo) {
         // Cards above it get their real height once they are drawn, so it is brought into view again then.
         const show = () => shortCards.get(backTo)?.isConnected && shortCards.get(backTo).scrollIntoView({block: "center"});
         show();
-        requestAnimationFrame(() => { show(); requestAnimationFrame(show); });
+        window.requestAnimationFrame(() => { show(); window.requestAnimationFrame(show); });
     }
     else if (feed.ready) askShorts();
     // The photos come first.

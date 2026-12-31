@@ -123,6 +123,7 @@ const setup = async (handle, withCode) => {
     }
   }
   w.scrollTo = () => {};
+  w.HTMLElement.prototype.scrollIntoView = () => {};
   w.IntersectionObserver = IO;
   w.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
