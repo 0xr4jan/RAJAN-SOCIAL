@@ -363,8 +363,15 @@ body.home-page {
 .profile-grid-item {
     aspect-ratio:1/1;
     overflow:hidden;
-    background:#333;
+    margin:0;
+    padding:0;
+    border-radius:6px;
+    color:var(--accent);
+    background:#24262e;
 }
+.profile-grid-item span {display:block;font-size:24px}
+.profile-grid-item small {display:block;padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:white}
+.profile-more {grid-column:1/-1}
 .profile-grid-item img,
 .profile-grid-item video {
     width:100%;
