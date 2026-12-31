@@ -288,7 +288,7 @@ async function run() {
   await b.find('Send a like').onclick();
   const replies = await b.db.collection('chats').doc([a.uid, b.uid].sort().join('_')).collection('messages').orderBy('createdAt').get();
   check(
-    replies.docs.map((m) => m.data().text).join('|') === 'Replied to your story: Nice view|Reacted to your story: 👍',
+    replies.docs.map((m) => m.data().text).join('|') === 'Replied to your story: Nice view|Reacted to your story: ❤️',
     'story reply and a single heart arrive as messages',
   );
   b.el('dialog[open]').close();
@@ -879,7 +879,7 @@ async function run() {
   a.w.history.replaceState(null, '', '/RAJAN-SOCIAL/');
   a.api.openRajanStart();
   for (let i = 0; i < 4; i++) await a.find('Next', a.el('.tour')).onclick();
-  const lastStep = a.el('.tour-spot').textContent.endsWith('You');
+  const lastStep = a.el('.tour-spot').getAttribute('aria-label') === 'You';
   await a.find('Done').onclick();
   a.api.openRajanStart();
   check(lastStep && !a.el('.tour') && !a.el('.tour-spot'), 'the tour points at each button and runs once');
