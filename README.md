@@ -165,7 +165,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V51 | Without a connection the app no longer reads the profile and saves the first screen again and again, which used the battery |
 | V52 | Photos, Shorts, chats and profiles already seen on the phone open at once, also without a connection; the login no longer waits for the server |
 | V53 | Shorts stand between the photos on Home, the first after two photos and then one after every three; one plays at a time, without sound, and is downloaded only once a member stops at it; a tap opens it in the Shorts player and Back returns to the same place; a video link is used again until it expires |
-| V54 | Several accounts on one phone: add, switch and log out one at a time, from the username on the profile |
+| V55 | Several accounts on one phone: add, switch and log out one at a time, from the username on the profile |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

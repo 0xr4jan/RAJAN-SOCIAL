@@ -3730,6 +3730,18 @@ async function renderRajanStories(){
         for(const doc of stories){
             const data=doc.data();
             const item=rajanStoryItem(doc);
+            if(doc.id===auth.currentUser?.uid){
+                // "Your story" opens the story, where its views are. The + beside it adds another one.
+                // The style sheet shows this in place of the add circle until the story expires.
+                item.append(element('small','Your story'));
+                const add=rajanSocialButton('+',async()=>pickRajanStory());
+                add.className='plus-badge';
+                add.setAttribute('aria-label','Add story');
+                const mine=element('div',null,'my-story');
+                mine.append(item,add);
+                list.querySelector('#addStoryButton').after(mine);
+                continue;
+            }
             item.append(element('small','@'+data.username));
             list.append(markRajanContent(item,doc.id,data.caption));
         }

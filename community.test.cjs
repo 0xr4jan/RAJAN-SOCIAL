@@ -516,7 +516,8 @@ async function run() {
   a.api.showHome();
   b.api.showHome();
   await wait(() => a.el('#storiesList small'));
-  await a.el('#storiesList .story:nth-child(2)').onclick();
+  check(a.el('.my-story small').textContent === 'Your story' && !a.el('#storiesList').textContent.includes('@alpha') && !!a.find('Add story'), '"Your story" on Home opens the own story and keeps a button to add one');
+  await a.el('.my-story .story').onclick();
   await a.find('Mention').onclick();
   await wait(() => a.el('.rs-panel .empty')?.textContent.includes('Follow someone'));
   a.el('.rs-panel').close();
@@ -585,7 +586,7 @@ async function run() {
   check(!!a.el('#storiesList .story.seen'), 'a watched story gets a grey ring');
 
   await b.api.renderRajanStories();
-  await b.el('#storiesList .story:nth-child(2)').onclick();
+  await b.el('#storiesList .my-story .story').onclick();
   check(b.d.querySelectorAll('.story-progress span').length === 3, 'the author sees public and Close Friends stories together');
   await b.find('Next story').onclick();
   await wait(() => b.find('Activity, views: 1'));
