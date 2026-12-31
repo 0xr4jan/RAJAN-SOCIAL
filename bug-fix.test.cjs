@@ -99,3 +99,55 @@ test('posts and reels with matching IDs receive independent view counts',async()
  assert.equal(await fn('posts','same','b'),1);assert.equal(await fn('reels','same','b'),1);
  assert.equal(await fn('posts','same','b'),1);assert.equal(markers.size,2);
 });
+
+function signupFixture({existingAuth=false, existingProfile=null, taken=false, wrongPassword=false, failWrite=false, verified=false}={}) {
+ const {window}=new JSDOM('<input id="username" value="member@example.test"><input id="password" value="test-pass"><input id="displayName" value="Member"><input id="newUsername" value="member">',{url:'https://example.test/'});
+ const alerts=[], otp=[], home=[], writes=[];
+ const records=new Map();
+ if(existingProfile)records.set('users/a',existingProfile);
+ if(taken)records.set('usernames/member',{uid:'b',username:'member'});
+ let registered=existingAuth, deletes=0, complete=0, failed=failWrite;
+ const user={uid:'a',email:'member@example.test',emailVerified:verified,delete:async()=>deletes++};
+ const error=code=>Object.assign(Error(code),{code});
+ const auth={currentUser:null,createUserWithEmailAndPassword:async()=>{if(registered)throw error('auth/email-already-in-use');registered=true;auth.currentUser=user;return {user}},
+ signInWithEmailAndPassword:async()=>{if(wrongPassword)throw error('auth/invalid-credential');auth.currentUser=user;return {user}},
+ signOut:async()=>{auth.currentUser=null}};
+ const doc=path=>({path,get:async()=>({exists:records.has(path),data:()=>records.get(path)})});
+ const db={collection:c=>({doc:id=>doc(c+'/'+id)}),runTransaction:async cb=>{
+  const pending=[]; const result=await cb({get:r=>r.get(),set:(r,d)=>pending.push([r.path,d])});
+  if(failed&&pending.length){failed=false;throw Error('Simulated Firestore unavailable');}
+  for(const [path,data]of pending){records.set(path,data);writes.push(path)}return result;
+ }};
+ const code=snippet('function rajanAuthError(','// ================= EMAIL CODE');
+ // Replace the screen renderer in this focused test; UI behavior is covered separately.
+ const api=run(code,{auth,db,document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,firebase,console:quiet,alert:m=>alerts.push(m),startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),showHome:()=>home.push(1),openSharedLink:()=>{},element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
+ return {api,window,alerts,otp,home,writes,records,auth,deletes:()=>deletes};
+}
+test('existing authentication with missing profile safely completes signup using original credentials',async()=>{
+ const f=signupFixture({existingAuth:true});await f.api.signup();
+ assert.equal(f.records.get('users/a').username,'member');assert.equal(f.records.get('usernames/member').uid,'a');assert.equal(f.otp.length,1);assert.equal(f.deletes(),0);
+});
+test('repeat signup for existing account preserves username and profile, resumes verification',async()=>{
+ const original={uid:'a',username:'original',displayName:'Original'};
+ const f=signupFixture({existingAuth:true,existingProfile:original});await f.api.signup();
+ assert.deepEqual(f.records.get('users/a'),original);assert.equal(f.writes.length,0);assert.equal(f.otp.length,1);assert.equal(f.deletes(),0);
+});
+test('duplicate email with incorrect password never changes the existing account',async()=>{
+ const f=signupFixture({existingAuth:true,wrongPassword:true});await f.api.signup();
+ assert.match(f.alerts[0],/Forgot Password/);assert.equal(f.records.size,0);assert.equal(f.deletes(),0);assert.equal(f.otp.length,0);
+});
+test('failed profile write is resumable without deleting the Firebase account',async()=>{
+ const f=signupFixture({failWrite:true});await f.api.signup();assert.equal(f.records.size,0);assert.equal(f.auth.currentUser,null);assert.equal(f.deletes(),0);
+ await f.api.signup();assert.equal(f.records.get('users/a').username,'member');assert.equal(f.otp.length,1);
+});
+test('username collision preserves another user and allows retry with a distinct handle',async()=>{
+ const f=signupFixture({taken:true});await f.api.signup();assert.equal(f.records.get('usernames/member').uid,'b');assert.equal(f.records.has('users/a'),false);assert.equal(f.deletes(),0);
+ f.window.document.getElementById('newUsername').value='member2';await f.api.signup();assert.equal(f.records.get('users/a').username,'member2');
+});
+test('logging in to an orphan account presents completion form before entering app',async()=>{
+ const f=signupFixture({existingAuth:true,verified:true});await f.api.login();
+ const form=f.window.document.querySelector('form');assert.match(form.textContent,/Complete your account/);assert.equal(f.home.length,0);
+ const inputs=form.querySelectorAll('input');inputs[0].value='Member';inputs[1].value='member';
+ await form.onsubmit({preventDefault(){}});
+ assert.equal(f.records.get('users/a').username,'member');assert.equal(f.home.length,1);
+});
