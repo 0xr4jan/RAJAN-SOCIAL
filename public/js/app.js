@@ -346,6 +346,7 @@ function stopRajanPostsListener() {
 }
 
 function showHome() {
+    if (auth.currentUser) void retryRajanReelCleanup(auth.currentUser);
     if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
     stopRajanPostsListener();
@@ -987,6 +988,43 @@ async function rajanReelViewUrl(user, reelId, path) {
     return signed.href;
 }
 
+function rajanReelCleanupKey(uid) {
+    return "rajan_reel_cleanup:" + uid;
+}
+
+function rajanReelCleanupEntries(uid) {
+    try {
+        const entries = JSON.parse(localStorage.getItem(rajanReelCleanupKey(uid)) || "[]");
+        return Array.isArray(entries) ? entries.filter(e => e && validRajanStoragePath(e.path, uid)
+            && typeof e.reelId === "string" && /^[A-Za-z0-9_-]{1,150}$/.test(e.reelId)) : [];
+    } catch { return []; }
+}
+
+async function cleanupRajanReelFile(user, reelId, path) {
+    if (!validRajanStoragePath(path, user.uid)) return;
+    // Persist the retry before contacting either service; never delete a published video.
+    const key = rajanReelCleanupKey(user.uid);
+    const entries = rajanReelCleanupEntries(user.uid);
+    if (!entries.some(e => e.reelId === reelId && e.path === path)) {
+        try { localStorage.setItem(key, JSON.stringify([...entries, { reelId, path }])); } catch {}
+    }
+    const snapshot = await db.collection("reels").doc(reelId).get({ source: "server" });
+    if (!snapshot.exists) await rajanReelRequest(user, { action: "delete", path });
+    // If the write actually succeeded, preserve its file and discard the retry.
+    try {
+        localStorage.setItem(key, JSON.stringify(rajanReelCleanupEntries(user.uid)
+            .filter(e => e.reelId !== reelId || e.path !== path)));
+    } catch {}
+}
+
+async function retryRajanReelCleanup(user) {
+    for (const entry of rajanReelCleanupEntries(user.uid)) {
+        if (auth.currentUser?.uid !== user.uid) return;
+        try { await cleanupRajanReelFile(user, entry.reelId, entry.path); }
+        catch (error) { console.warn("Reel cleanup retry:", error); }
+    }
+}
+
 async function uploadRajanReel() {
     const user = auth.currentUser;
     if (!user) {
@@ -1040,14 +1078,16 @@ async function uploadRajanReel() {
 
     let storagePath = "";
     let published = false;
+    let reelRef;
     try {
+        reelRef = db.collection("reels").doc();
         const profileDoc = await db.collection("users").doc(user.uid).get();
         const profile = profileDoc.exists ? profileDoc.data() || {} : {};
 
         if (localFile) storagePath = await uploadGalleryVideo(user, localFile, button);
         if (auth.currentUser?.uid !== user.uid) throw new Error("Login changed.");
         button.textContent = "Publishing...";
-        const publishedReel = await db.collection("reels").add({
+        await reelRef.set({
             userId: user.uid,
             displayName: String(profile.displayName || user.displayName || "User").slice(0, 80),
             username: String(profile.username || "").slice(0, 30),
@@ -1072,7 +1112,7 @@ async function uploadRajanReel() {
         published = true;
         let storyMessage = "";
         if (story) {
-            try { await saveStory(null, publishedReel.id); storyMessage = "Shared to your story."; }
+            try { await saveStory(null, reelRef.id); storyMessage = "Shared to your story."; }
             catch (err) { storyMessage = "Story failed: " + err.message; }
         }
         try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
@@ -1080,6 +1120,10 @@ async function uploadRajanReel() {
         alert("Reel successfully post ho gayi! " + storyMessage);
     } catch (error) {
         console.error("Reel upload error:", error);
+        if (!published && storagePath && reelRef) {
+            try { await cleanupRajanReelFile(user, reelRef.id, storagePath); }
+            catch (cleanupError) { console.warn("Reel cleanup pending:", cleanupError); }
+        }
         alert(published ? "Reel post ho gayi. Feed reload karein." : "Reel post status check karein: " + (error.message || error));
     } finally {
         button.disabled = false;
@@ -1097,11 +1141,16 @@ async function deleteRajanReel(reelId, button) {
         const snapshot = await ref.get();
         if (!snapshot.exists || snapshot.data().userId !== user.uid) throw new Error("Access denied.");
         const path = snapshot.data().storagePath;
-        if (path) {
-            if (!validRajanStoragePath(path, user.uid)) throw new Error("Invalid storage path.");
-            await rajanReelRequest(user, { action: "delete", path });
-        }
+        if (path && !validRajanStoragePath(path, user.uid)) throw new Error("Invalid storage path.");
+        // Remove the feed entry first; a failed metadata delete must leave its video intact.
         await ref.delete();
+        if (path) {
+            try { await cleanupRajanReelFile(user, reelId, path); }
+            catch (error) {
+                console.warn("Reel cleanup pending:", error);
+                alert("Reel delete ho gayi. Storage cleanup baad mein retry hoga.");
+            }
+        }
     } catch (error) {
         alert("Delete nahi hua: " + (error.message || error));
         button.disabled = false;
@@ -1290,12 +1339,19 @@ async function loadRajanReels() {
         if (!list.isConnected || tab !== rajanReelsTab) return;
     }
 
-    const showReposts = friends ? () => {} : loadRajanReposts("reels", list, rajanReelCard);
+    if (friends) {
+        if (!friends.size) {
+            note("Jinhe aap follow karte hain unki Reels yahan dikhengi.");
+            return;
+        }
+        loadRajanFriendsPages(list, friends);
+        return;
+    }
+    const showReposts = loadRajanReposts("reels", list, rajanReelCard);
     if (rajanReelsUnsub) rajanReelsUnsub();
     rajanReelsUnsub = db.collection("reels")
         .orderBy("createdAt", "desc")
-        // Followed members are picked out here, so their tab looks further back.
-        .limit(friends ? 100 : 30)
+        .limit(30)
         .onSnapshot(snapshot => {
             if (!list.isConnected || tab !== rajanReelsTab) return;
             // A redraw keeps the member on the reel they were watching.
@@ -1304,13 +1360,12 @@ async function loadRajanReels() {
             list.replaceChildren();
 
             snapshot.forEach(doc => {
-                if (friends && !friends.has(doc.data().userId)) return;
                 const card = rajanReelCard(doc);
                 if (card) list.appendChild(card);
             });
 
             if (!list.children.length) {
-                note(friends ? "Jinhe aap follow karte hain unki Reels yahan dikhengi." : "No Reels Yet! Apni pehli Reel post karein.");
+                note("No Reels Yet! Apni pehli Reel post karein.");
                 return;
             }
             const card = watching && [...list.children].find(node => node.dataset.id === watching);
@@ -1319,6 +1374,77 @@ async function loadRajanReels() {
         }, error => {
             if (list.isConnected && tab === rajanReelsTab) note("Feed error: " + error.message);
         });
+}
+
+function loadRajanFriendsPages(list, friends) {
+    const pageSize = 100;
+    const query = db.collection("reels").orderBy("createdAt", "desc");
+    let active = true;
+    let cursor = null;
+    let more = false;
+    let loading = false;
+    let autoScanned = false;
+    let generation = 0;
+    let first = [], older = [];
+    const current = () => active && list.isConnected && rajanReelsTab === "friends";
+    const paint = () => {
+        if (!current()) return;
+        const watching = cinemaActive?.closest("article")?.dataset.id;
+        stopCinema();
+        list.replaceChildren();
+        const seen = new Set();
+        for (const doc of [...first, ...older]) {
+            if (seen.has(doc.id) || !friends.has(doc.data().userId)) continue;
+            seen.add(doc.id);
+            const card = rajanReelCard(doc);
+            if (card) list.append(card);
+        }
+        if (!list.children.length) list.append(element("p", more
+            ? "Abhi is page par friends ki Reels nahi mili." : "Jinhe aap follow karte hain unki Reels yahan dikhengi.", "empty"));
+        if (more) {
+            const next = element("button", loading ? "Loading..." : "Load older reels", "reel-more");
+            next.type = "button";
+            next.disabled = loading;
+            next.onclick = loadNext;
+            list.append(next);
+        }
+        const card = watching && [...list.children].find(node => node.dataset.id === watching);
+        if (card) list.scrollTop = card.offsetTop - list.offsetTop;
+    };
+    async function loadNext() {
+        if (!current() || loading || !more || !cursor) return;
+        loading = true;
+        const version = generation;
+        paint();
+        try {
+            const page = await query.startAfter(cursor).limit(pageSize).get();
+            if (!current() || version !== generation) return;
+            older.push(...page.docs);
+            if (page.docs.length) cursor = page.docs.at(-1);
+            more = page.docs.length === pageSize;
+        } catch (error) {
+            if (current() && version === generation) alert("Older reels load nahi hui: " + error.message);
+        } finally {
+            if (version === generation) { loading = false; paint(); }
+        }
+    }
+    const unsub = query.limit(pageSize).onSnapshot(snapshot => {
+        if (!current()) return;
+        generation++;
+        first = snapshot.docs;
+        older = [];
+        cursor = first.at(-1);
+        more = first.length === pageSize;
+        loading = false;
+        paint();
+        if (more && !autoScanned && !first.some(doc => friends.has(doc.data().userId))) {
+            autoScanned = true;
+            void loadNext();
+        }
+    }, error => {
+        if (current()) list.replaceChildren(element("p", "Feed error: " + error.message, "empty"));
+    });
+    rajanReelsUnsub = () => { active = false; unsub(); };
 }
 
 const RAJAN_SITE = "https://0xr4jan.github.io/RAJAN-SOCIAL/";
@@ -1836,6 +1962,13 @@ async function initializeRajanAuth() {
       if (!user) {
         localStorage.removeItem("rajan_user");
         localStorage.removeItem("rajan_username");
+        if (!document.getElementById("username") || !document.getElementById("password")) {
+          stopRajanChatListeners();
+          stopRajanPostsListener();
+          stopRajanReelsListener();
+          document.body.replaceChildren();
+          location.reload();
+        }
         return;
       }
 
@@ -1860,6 +1993,7 @@ async function initializeRajanAuth() {
 
       try {
         const userDoc = await db.collection("users").doc(user.uid).get();
+        if (auth.currentUser?.uid !== user.uid) return;
         const data = userDoc.exists ? userDoc.data() : {};
 
         localStorage.setItem(
@@ -1876,6 +2010,7 @@ async function initializeRajanAuth() {
         if (!rajanAuthActionInProgress) { showHome(); openSharedLink(); }
 
       } catch (error) {
+        if (auth.currentUser?.uid !== user.uid) return;
         console.error("Auto login profile error:", error);
         localStorage.setItem("rajan_user", user.email || "User");
 
@@ -2328,18 +2463,19 @@ function loadChatMessages(chatId, request) {
 
 async function deliverRajanMessage(chatRef, text) {
     const uid = rajanSocialUser().uid;
-    await chatRef.collection("messages").add({
+    const batch = db.batch();
+    batch.set(chatRef.collection("messages").doc(), {
         senderId: uid,
         text: text,
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
-
-    await chatRef.update({
+    batch.update(chatRef, {
         lastMessage: text,
         lastSenderId: uid,
         lastMessageAt: firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
+    await batch.commit();
 }
 
 async function sendChatMessage(chatId) {
@@ -2360,6 +2496,7 @@ async function sendChatMessage(chatId) {
     }
 
     const sendButton = document.getElementById("sendChatBtn");
+    if (sendButton?.disabled) return;
     if (sendButton) sendButton.disabled = true;
 
     try {
@@ -2370,9 +2507,10 @@ async function sendChatMessage(chatId) {
             throw new Error("Aap is chat ke member nahi hain.");
         }
 
+        if (auth.currentUser?.uid !== current.uid) throw new Error("Login changed.");
         await deliverRajanMessage(chatRef, messageText);
 
-        input.value = "";
+        if (input.value.trim() === messageText) input.value = "";
     } catch (error) {
         console.error("Send message error:", error);
         alert("Message send error: " + error.message);
@@ -2532,7 +2670,7 @@ async function saveStory(photo,reelId,{caption,music,audio,video,close,onProgres
         if(video)throw err;
         denied(err);
     }
-    // Rules from before v25 keep one story per account, so the new one replaces the old one.
+    // Rules from before v26 keep one story per account, so the new one replaces the old one.
     const single=db.batch();
     single.set(ref,story);
     if(audio)single.set(music1(ref),{audio,createdAt});else single.delete(music1(ref));
