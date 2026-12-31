@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
+  js = read('js/essentials.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -40,7 +40,8 @@ const wait = async (pred, timeout = 5000) => {
     await new Promise((r) => setTimeout(r, 35));
   }
 };
-const clients = [],
+const removedVideos = [],
+  clients = [],
   totals = { served: 0 };
 const photo = 'data:image/jpeg;base64,/9j/2Q==';
 const otpService = emailOtpService({ projectId, authHost, dbHost });
@@ -56,7 +57,7 @@ const setup = async (handle, withCode) => {
   db.useEmulator('127.0.0.1', Number(dbHost.split(':')[1]));
   const firebase = {
     apps: [app],
-    auth: Object.assign(() => auth, { Auth: { Persistence: { LOCAL: f.auth.Auth.Persistence.NONE } } }),
+    auth: Object.assign(() => auth, { EmailAuthProvider: f.auth.EmailAuthProvider, Auth: { Persistence: { LOCAL: f.auth.Auth.Persistence.NONE } } }),
     firestore: Object.assign(() => db, {
       FieldValue: f.firestore.FieldValue,
       Timestamp: f.firestore.Timestamp,
@@ -84,6 +85,10 @@ const setup = async (handle, withCode) => {
     if (url.endsWith('/functions/v1/email-otp')) {
       if (!withCode) throw Error('service not set up');
       return otpService.call(opts.headers.Authorization.replace('Bearer ', ''), body);
+    }
+    if (body.action === 'delete') {
+      removedVideos.push(body.path);
+      return { ok: true, json: async () => ({}) };
     }
     if (body.action === 'get-view-url') {
       const r = (await db.collection('reels').doc(body.reelId).get()).data();
@@ -159,16 +164,16 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount};',
   )(...Object.values(ctx));
-  const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
+  const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle, pw: '' };
   clients.push(c);
   const email = handle + '@example.test',
     pw = randomUUID();
   el('#displayName').value = handle + ' test';
   el('#newUsername').value = handle.toUpperCase();
   el('#username').value = email;
-  el('#password').value = pw;
+  el('#password').value = c.pw = pw;
   await api.signup();
   if (withCode) {
     const { code } = otpService.mails.at(-1);
@@ -960,6 +965,81 @@ async function run() {
   closeAll();
   await b.api.showChat(chatId, 'alpha');
   check(!!b.el('#chatText'), 'after that the chat opens again');
+
+  // Account deletion, watched with the emulator's owner access, which no rule limits.
+  const everything = async () => {
+    const found = [];
+    // The emulator now and then closes an idle connection.
+    const ask = async (...args) => (await fetch(...args).catch(() => fetch(...args))).json();
+    const owner = { headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' } };
+    const root = 'http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents';
+    const walk = async (path) => {
+      const ids = await ask(root + path + ':listCollectionIds', { ...owner, method: 'POST', body: '{"pageSize":300}' });
+      for (const id of ids.collectionIds || []) {
+        const { documents = [] } = await ask(root + path + '/' + id + '?pageSize=300&showMissing=true', owner);
+        for (const item of documents) {
+          const full = path + '/' + id + '/' + item.name.split('/').pop();
+          if (item.fields) found.push({ path: full, text: JSON.stringify(item.fields) });
+          await walk(full);
+        }
+      }
+    };
+    await walk('');
+    return found;
+  };
+  // A message has its chat's id in its address, whoever wrote it.
+  const left = (all, uid) => all.filter(({ path, text }) => text.includes(uid) || (path.includes(uid) && !path.includes('/messages/'))).map(({ path }) => path.replaceAll(uid, 'ME'));
+  const { uid: gone } = a;
+  await a.api.saveStory(photo, null, { close: true });
+  await a.db.doc('follows/' + a.uid + '_' + b.uid).set({ followerId: a.uid, followingId: b.uid, createdAt: stamp() });
+  await b.db.doc('follows/' + b.uid + '_' + a.uid).set({ followerId: b.uid, followingId: a.uid, createdAt: stamp() });
+  await b.db.doc('closeFriends/' + b.uid + '_' + a.uid).set({ ownerId: b.uid, friendId: a.uid, createdAt: stamp() });
+  const bPost = b.db.collection('posts').doc();
+  await b.api.addRajanCounted('posts', bPost, { userId: b.uid, displayName: 'b', username: 'bravo', caption: 'Bravo photo', mediaData: photo, mediaType: 'image/jpeg', createdAt: stamp() });
+  const bReel = b.db.collection('reels').doc();
+  await b.api.addRajanCounted('reels', bReel, { userId: b.uid, displayName: 'b', username: 'bravo', videoUrl: 'https://example.test/b.mp4', caption: '', hashtags: '', taggedPeople: '', location: '', audioName: '', aiLabel: false, audience: 'everyone', storyRequested: false, poll: { question: 'Q', optionA: 'A', optionB: 'B' }, createdAt: stamp() });
+  await a.db.doc(bPost.path + '/likes/' + a.uid).set({ createdAt: stamp() });
+  await a.db.doc(bPost.path + '/views/' + a.uid).set({ createdAt: stamp() });
+  await a.db.doc(bReel.path + '/votes/' + a.uid).set({ option: 'A', createdAt: stamp() });
+  await a.api.addRajanCounted('comments', a.db.collection(bPost.path + '/comments').doc(), { userId: a.uid, username: 'alpha', text: 'Bye', createdAt: stamp() });
+  await a.api.showChat(chatId, 'bravo');
+  a.el('#chatText').value = 'Last words';
+  await a.api.sendChatMessage(chatId);
+  const videos = (await a.db.collection('reels').where('userId', '==', gone).get()).docs.map((doc) => doc.data().storagePath).filter(Boolean);
+  const before = left(await everything(), gone);
+  check(['likes/ME', 'views/ME', 'votes/ME'].every((end) => before.some((path) => path.endsWith(end))) && before.length > 20, 'before leaving, alpha has data in many places (' + before.length + ')');
+  a.api.stopRajanChatListeners();
+  await a.api.deleteAccountPanel();
+  const leaveForm = a.el('.leave-form');
+  const typePassword = (value) => { leaveForm.querySelector('input').value = value; return leaveForm.onsubmit({ preventDefault() {} }); };
+  await typePassword('not the password');
+  check(leaveForm.textContent.includes('not right') && !!a.el('dialog[open]') && left(await everything(), gone).length === before.length, 'a wrong password deletes nothing');
+  // The connection breaks halfway; the next login leads back to the deletion.
+  const realDelete = a.auth.currentUser.reauthenticateWithCredential;
+  let asked = 0;
+  a.auth.currentUser.reauthenticateWithCredential = function (...args) { return ++asked === 2 ? Promise.reject(Error('broken')) : realDelete.apply(this, args); };
+  await typePassword(a.pw);
+  check(leaveForm.textContent.includes('Not finished: broken') && !a.el('dialog[open]') && !!a.auth.currentUser, 'a deletion that breaks off says so: ' + leaveForm.querySelector('.otp-status').textContent);
+  await a.api.openRajanAccount(a.auth.currentUser);
+  check(a.el('h1').textContent === 'Deleting your account' && !!a.find('Finish deleting') && !a.el('#feed'), 'the next login can only finish it');
+  a.el('.leave-form input').value = a.pw;
+  const alphaKeys = () => Object.keys(a.w.localStorage).filter((key) => key.includes(gone) || key === 'rajan_user');
+  await a.el('.leave-form').onsubmit({ preventDefault() {} });
+  check(a.alerts.at(-1) === 'Your account is deleted.' && !a.auth.currentUser && !alphaKeys().length, 'the account is deleted ' + a.d.body.textContent.slice(-200));
+  // A comment under a photo that someone deleted earlier cannot be found any more. privacy.html says so.
+  const all = await everything();
+  const after = all.filter(({ path }) => !/\/comments\//.test(path) || all.some((item) => item.path === path.split('/').slice(0, 3).join('/')));
+  const kept = left(after, gone).filter((path) => !/^\/(chats|limits|blocks|reports)\/[^/]+$/.test(path) || path === '/limits/ME');
+  check(videos.length > 0 && videos.every((path) => removedVideos.includes(path)), 'the video files of its shorts are deleted');
+  check(!kept.length, 'only bare ids of alpha are left, in the records of others ' + kept.join(' '));
+  check(!after.some(({ path }) => path === '/usernames/alpha') && !after.some(({ text }) => /"alpha"|alpha@example/.test(text)), 'the username and email are gone');
+  check(after.some(({ path }) => path === '/' + bPost.path) && after.some(({ path }) => path.startsWith('/chats/' + chatId + '/messages/')), 'the other member keeps their own photo and messages');
+  await a.auth.signInWithEmailAndPassword('alpha@example.test', a.pw).then(() => check(false, 'old login'), () => check(true, 'the old login no longer works'));
+  b.api.showMessages();
+  await wait(() => b.el('#chatList').textContent.includes('Deleted account'));
+  check(!b.el('#chatList').textContent.includes('Last words'), 'the chat list names a deleted account without its words');
+  await b.api.showChat(chatId, 'Deleted account');
+  check(b.el('.request-bar').textContent === 'This account was deleted.' && b.el('#chatMenu').hidden, 'nobody can write to a deleted account');
 
   const devices = async () => (await b.db.collection('users').doc(b.uid).get()).data().devices;
   const here = b.w.localStorage.getItem('rajan_device');

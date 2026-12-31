@@ -692,3 +692,45 @@ test('moderators remove reported content but cannot become one, read chats or ed
  for(const part of ['music','video0','video7'])batch.delete(doc(close,'media',part));
  await assertSucceeds(batch.commit());
 });
+test('leaving: wider deletes only after leavingAt, which cannot be forged, moved or taken back',async()=>{
+ const [gina,hari]=['gina','hari'].map(asMember);
+ await assertSucceeds(signup(gina,'gina','gina'));await assertSucceeds(signup(hari,'hari','hari'));
+ const pair='chats/gina_hari';
+ await admin(async db=>{
+  await setDoc(doc(db,pair),{members:['gina','hari'],usernames:{gina:'gina',hari:'hari'},lastMessage:'bye',lastSenderId:'gina',lastMessageAt:new Date(),updatedAt:new Date()});
+  await setDoc(doc(db,pair+'/messages/mine'),{senderId:'gina',text:'bye',createdAt:new Date()});
+  await setDoc(doc(db,pair+'/messages/theirs'),{senderId:'hari',text:'hi',createdAt:new Date()});
+  await setDoc(doc(db,'follows/hari_gina'),{followerId:'hari',followingId:'gina',createdAt:new Date()});
+  await setDoc(doc(db,'closeFriends/hari_gina'),{ownerId:'hari',friendId:'gina',createdAt:new Date()});
+  await setDoc(doc(db,'reels/hari-short'),reel('hari',{createdAt:new Date()}));
+  for(const uid of ['gina','hari'])for(const name of ['votes','views'])await setDoc(doc(db,'reels/hari-short',name,uid),{createdAt:new Date()});
+  await setDoc(doc(db,'limits/gina'),{posts:{count:1}});
+ });
+ const own=['chats/gina_hari/messages/mine','follows/hari_gina','closeFriends/hari_gina','reels/hari-short/votes/gina','reels/hari-short/views/gina'];
+ const leave={'usernames.gina':'Deleted account',lastMessage:''};
+ for(const path of [...own,'limits/gina','usernames/gina',pair])await assertFails(deleteDoc(doc(gina,path)));
+ await assertFails(updateDoc(doc(gina,pair),leave));
+ await assertFails(updateDoc(profile(gina,'gina'),{leavingAt:new Date(0)}));
+ await assertFails(updateDoc(profile(hari,'gina'),{leavingAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(profile(gina,'gina'),{leavingAt:serverTimestamp()}));
+ await assertFails(updateDoc(profile(gina,'gina'),{leavingAt:deleteField()}));
+ await assertFails(updateDoc(profile(gina,'gina'),{leavingAt:serverTimestamp()}));
+ // Leaving opens nothing that belongs to someone else.
+ for(const path of [pair,pair+'/messages/theirs','reels/hari-short','reels/hari-short/votes/hari','reels/hari-short/views/hari','usernames/gina','limits/gina','usernames/hari'])await assertFails(deleteDoc(doc(gina,path)));
+ await assertFails(updateDoc(doc(gina,pair),{'usernames.hari':'Deleted account'}));
+ await assertFails(updateDoc(doc(gina,pair),{'usernames.gina':'gina2'}));
+ await assertFails(updateDoc(doc(gina,pair),{...leave,lastMessage:'made up'}));
+ await assertFails(updateDoc(doc(gina,pair),{...leave,lastSenderId:'hari'}));
+ for(const path of own)await assertSucceeds(deleteDoc(doc(gina,path)));
+ await assertSucceeds(updateDoc(doc(gina,pair),leave));
+ const batch=writeBatch(gina);
+ for(const path of ['usernames/gina','limits/gina','users/gina'])batch.delete(doc(gina,path));
+ await assertSucceeds(batch.commit());
+ // The last one to leave can remove the chat.
+ await assertFails(deleteDoc(doc(hari,pair)));
+ await assertSucceeds(updateDoc(profile(hari,'hari'),{leavingAt:serverTimestamp()}));
+ await assertSucceeds(deleteDoc(doc(hari,pair)));
+ await assertSucceeds(getDoc(doc(hari,'release/v35')));
+ await assertFails(getDoc(doc(hari,'release/v36')));
+ await assertFails(setDoc(doc(hari,'release/v35'),{on:true}));
+});

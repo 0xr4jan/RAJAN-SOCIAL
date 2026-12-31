@@ -552,6 +552,14 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .menu-list button { display: block; width: 100%; min-height: 50px; padding: 0 16px; border-radius: 18px 18px 18px 5px; background: var(--fill); text-align: left; font-size: 16px; }
 .menu-list .danger, .rs-panel > button.danger { color: var(--danger); }
 
+/* Delete account */
+.leave-form { display: grid; gap: 12px; }
+.leave-form button { min-height: 48px; border-radius: 16px; font-family: var(--display); font-weight: 600; font-size: 16px; }
+.leave-form button.danger { background: var(--danger); color: white; }
+.leave-form button:disabled { opacity: .5; }
+.leave-list { padding-left: 20px; }
+.leave-list li { margin-bottom: 6px; }
+
 /* Reports and blocks */
 .login-legal { text-align: center; }
 .login-legal a { display: inline-block; padding: 10px; color: white; }
