@@ -19,16 +19,25 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v42';
+const RAJAN_VERSION = 'v54';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
 }
 
 let refreshRajanSettings = () => {};
-// Writes only the given keys, so two changes never overwrite each other.
-async function saveRajanSettings(change) {
+let rajanSettingsSaving = Promise.resolve();
+// Writes only the given keys, one change after the other. A change that adds to a list or takes something out of it
+// is a function of the settings, so that two quick ones both count.
+function saveRajanSettings(change) {
     const user = rajanSocialUser();
+    const saving = rajanSettingsSaving.then(() => writeRajanSettings(user, change));
+    rajanSettingsSaving = saving.catch(() => {});
+    return saving;
+}
+async function writeRajanSettings(user, change) {
+    if (auth.currentUser?.uid !== user.uid) return;
+    if (typeof change === 'function') change = change(rajanSettings());
     await db.collection('users').doc(user.uid).set({settings: change},
         {mergeFields: Object.keys(change).map(key => 'settings.' + key)});
     await loadRajanMe();
@@ -58,6 +67,8 @@ function applyRajanSettings() {
     document.documentElement.classList.toggle('hide-counts', !!settings.hideCounts);
     document.querySelectorAll('[data-owner]').forEach(hideRajanContent);
     refreshRajanSettings();
+    // Not after a failed read: saving asks for the profile again, so without a connection this would never end.
+    if (rajanFeed?.ready && !rajanMe?.failed) keepRajanStart(rajanFeed, 1000);
 }
 function rajanNotifies(label) {
     return !(rajanSettings().notifyOff || []).includes(label.split(' ')[0]);
@@ -69,11 +80,14 @@ function rajanIsMuted(uid) {
 async function toggleRajanMute(uid, name) {
     await loadRajanMe(true);
     // Without the current list a save would drop the other muted members.
-    if (!rajanMe) throw new Error('Check your connection and try again.');
-    const muted = {...rajanSettings().muted};
-    if (uid in muted) delete muted[uid];
-    else muted[uid] = name;
-    await saveRajanSettings({muted});
+    if (!rajanMe || rajanMe.failed) throw new Error('Check your connection and try again.');
+    const mute = !rajanIsMuted(uid);
+    await saveRajanSettings(settings => {
+        const muted = {...settings.muted};
+        if (mute) muted[uid] = name;
+        else delete muted[uid];
+        return {muted};
+    });
 }
 
 // ================= TIME SPENT =================
@@ -173,8 +187,7 @@ function accountPanel() {
     ]));
     view.append(rajanSocialButton('Edit profile', async () => {
         view.close();
-        await showProfile();
-        openRajanProfileEditor('rajanEditDisplayName');
+        await showProfile(() => openRajanProfileEditor('rajanEditDisplayName'));
     }), rajanSocialButton('Logged-in devices', () => { view.close(); return devicesPanel(); }),
         rajanSocialButton('Change password', sendRajanPasswordLink));
     const leave = rajanSocialButton('Delete account', () => { view.close(); return deleteAccountPanel(); });
@@ -292,8 +305,10 @@ function notificationsPanel() {
     view.append(element('p', 'Choose what appears in your notifications list in the app.', 'muted note-hint'));
     for (const [key, label] of [['liked', 'Likes'], ['commented', 'Comments'], ['followed', 'New followers'], ['reposted', 'Reposts']]) {
         view.append(rajanSwitch(label, '', !(rajanSettings().notifyOff || []).includes(key), on => {
-            const off = (rajanSettings().notifyOff || []).filter(item => item !== key);
-            return saveRajanSettings({notifyOff: on ? off : [...off, key]});
+            return saveRajanSettings(({notifyOff = []}) => {
+                const off = notifyOff.filter(item => item !== key);
+                return {notifyOff: on ? off : [...off, key]};
+            });
         }));
     }
     view.append(rajanSocialButton('Open notifications', () => { view.close(); return activityInbox(); }));
@@ -463,10 +478,8 @@ async function showSettings() {
         ]],
         ['How others can interact with you', [
             ['send', 'Message requests', () => { showMessages(); document.getElementById('requestsButton').click(); }],
-            ['tagged', 'Tags and mentions', async () => {
-                await showProfile();
-                return switchRajanProfileTab('tagged', document.querySelector('[aria-label="Tagged shorts"]'));
-            }],
+            ['tagged', 'Tags and mentions', () => showProfile(() =>
+                switchRajanProfileTab('tagged', document.querySelector('[aria-label="Tagged shorts"]')))],
             ['words', 'Hidden Words', hiddenWordsPanel, () => count(rajanSettings().hiddenWords?.length), 'comments filter'],
             ['addPerson', 'Follow and invite friends', invitePanel, null, 'share']
         ]],
@@ -475,6 +488,7 @@ async function showSettings() {
             ['like', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
         ['Your app and media', [
+            ...(rajanUpdates ? [['update', 'App update', rajanUpdateRow, () => rajanUpdateReady ? 'New version' : RAJAN_VERSION, 'version new refresh']] : []),
             ...(canInstallRajan() ? [['install', 'Install app', installRajanApp, null, 'download phone home screen']] : []),
             ['access', 'Accessibility', accessibilityPanel, null, 'text size font'],
             ['signal', 'Data usage and media quality', dataPanel, null, 'data saver autoplay']

@@ -24,9 +24,10 @@ function rajanAdSpace(kind) {
 
 // Puts an ad after the 3rd photo and then after every 8th, three at most.
 // Each ad stays behind the same photo when the feed is drawn again.
+// all is the whole feed, with the Shorts between the photos.
 function rajanFeedAds() {
     const ads = [];
-    return cards => {
+    return (cards, all = cards) => {
         for (let i = 0; i < 3; i++) {
             const at = 2 + i * 8;
             if (!ads[i]) {
@@ -36,7 +37,7 @@ function rajanFeedAds() {
             } else if (!cards.includes(ads[i].after)) ads[i].after = cards[Math.min(at, cards.length - 1)];
         }
         const shown = ads.filter(ad => !ad.space.dataset.failed);
-        return cards.flatMap(card => [card, ...shown.filter(ad => ad.after === card).map(ad => ad.space)]);
+        return all.flatMap(card => [card, ...shown.filter(ad => ad.after === card).map(ad => ad.space)]);
     };
 }
 

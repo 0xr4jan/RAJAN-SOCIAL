@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/ads.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js');
+  js = read('js/essentials.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -80,7 +80,9 @@ const setup = async (handle, withCode) => {
     if (!opts.body) throw Error('no single reads in test');
     const body = JSON.parse(opts.body);
     if (url.startsWith('https://firestore.googleapis.com/') && /:run(Aggregation)?Query$/.test(url)) {
-      const answer = await fetch(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
+      // Asked twice at most, as a browser does when the emulator has closed the connection it kept open.
+      const send = (...args) => fetch(...args).catch(() => fetch(...args));
+      const answer = await send(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
         method: 'POST', headers: opts.headers, body: opts.body.replaceAll('rajan-social-73292', projectId),
       });
       if (answer.ok) totals.served++;
@@ -121,6 +123,7 @@ const setup = async (handle, withCode) => {
     }
   }
   w.scrollTo = () => {};
+  w.HTMLElement.prototype.scrollIntoView = () => {};
   w.IntersectionObserver = IO;
   w.HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -492,6 +495,20 @@ async function run() {
   enter(13);
   check(b.el('#chatText').value === '', 'Enter on an Android keyboard sends it');
   await wait(() => a.el('#chatMessages').textContent.includes('Namaste ji') && !b.el('#sendChatBtn').disabled);
+  // Seen only once the member is looking at the app again.
+  const seenByA = async () => (await b.db.collection('chats').doc(chatId).get({ source: 'server' })).data();
+  const readByA = async () => (await seenByA()).lastReadAt[a.uid].toMillis();
+  await wait(async () => (await readByA()) >= (await seenByA()).lastMessageAt.toMillis());
+  const readBefore = await readByA();
+  Object.defineProperty(a.d, 'hidden', { value: true, configurable: true });
+  b.el('#chatText').value = 'Kahan ho?';
+  await b.api.sendChatMessage(chatId);
+  await wait(() => a.el('#chatMessages').textContent.includes('Kahan ho?'));
+  const unseen = (await readByA()) === readBefore;
+  delete a.d.hidden;
+  a.d.dispatchEvent(new a.w.Event('visibilitychange'));
+  await wait(async () => (await readByA()) > readBefore);
+  check(unseen, 'a message that arrives in the background is marked as seen only when the member is back');
   b.find('Chat options').onclick();
   check(b.api.rajanBack() && !b.el('dialog[open]') && !!b.el('#chatText'), 'Back in the Android app closes the open panel first');
   check(b.api.rajanBack() && !!b.el('#chatList') && b.api.rajanBack() && !!b.el('#feed') && !b.api.rajanBack(), 'then it goes back screen by screen, and leaves the app on Home');
@@ -570,12 +587,21 @@ async function run() {
   await b.el('#storiesList .story:nth-child(2)').onclick();
   check(b.d.querySelectorAll('.story-progress span').length === 3, 'the author sees public and Close Friends stories together');
   await b.find('Next story').onclick();
-  await b.find('Activity').onclick();
-  await wait(() => b.el('.rs-panel[open] .person'));
+  await wait(() => b.find('Activity, views: 1'));
+  check(b.el('.story-views').textContent === '1', "the author sees the number of viewers on the story itself");
+  await b.find('Activity, views: 1').onclick();
+  const page = b.el('.activity-page');
+  await wait(() => page.querySelector('.person'));
   check(
-    b.el('.rs-panel[open] h2').textContent === 'Seen by 1' && b.el('.rs-panel[open]').textContent.includes('@alpha') && !!b.el('.viewer-heart'),
+    page.querySelector('.activity-facts').textContent.includes('1 view') && page.textContent.includes('@alpha') && !!page.querySelector('.viewer-heart'),
     'the author sees who viewed the story and who sent a like',
   );
+  const stripTiles = page.querySelectorAll('.activity-strip button');
+  check(stripTiles.length === 4 && stripTiles[1].getAttribute('aria-pressed') === 'true' && !!b.find('Add story', page), 'the activity page shows every story of the author and a tile to add one');
+  await stripTiles[0].onclick();
+  await wait(() => page.textContent.includes('No one has seen this story yet.'));
+  await page.querySelectorAll('.activity-strip button')[1].onclick();
+  await wait(() => page.querySelector('.person'));
   b.el('.rs-panel[open]').close();
   await b.find('Highlight').onclick();
   b.el('.highlight-form input').value = 'Safar';
@@ -620,7 +646,7 @@ async function run() {
   check(!!b.find('Follow'), 'unfollow');
   await post.delete();
   a.api.showHome();
-  await wait(() => !a.el('#feed article'));
+  await wait(() => !a.el('#feed article:not(.feed-short)'));
   check(true, 'owner photo removal updates feed');
   // Lets the test share more than a member may in one day.
   const resetLimit = (uid) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/limits/' + uid, {
@@ -697,6 +723,29 @@ async function run() {
   await wait(() => views(b, '#reelsList') === '1');
   check(beforePlay === '0', 'a reel counts a view only when it plays');
 
+  // Shorts stand between the photos on Home. A video is asked for only while it is on screen.
+  b.api.showHome();
+  await allPhotos(b);
+  await wait(() => b.el('#feed .feed-short'));
+  const feedShort = b.el('#feed .feed-short'), feedVideo = feedShort.querySelector('video');
+  const onScreen = (ratio) => b.watchers.filter((w) => w.target && w.options?.threshold?.length)
+    .forEach((w) => w.fn([{ target: feedVideo, isIntersecting: ratio > 0, intersectionRatio: ratio }]));
+  check(!b.el('#feed video[src]') && feedVideo.muted && feedVideo.preload === 'none', 'Shorts on Home load nothing until they are on screen');
+  onScreen(1);
+  onScreen(0);
+  await new Promise((r) => setTimeout(r, 400));
+  check(!feedVideo.getAttribute('src'), 'a Short that is scrolled past is not downloaded');
+  onScreen(1);
+  await wait(() => feedVideo.getAttribute('src'));
+  check(b.media.some(([what, video]) => what === 'play' && video === feedVideo), 'a Short on Home plays when it is on screen');
+  feedShort.querySelector('.short-open').onclick();
+  await wait(() => b.d.querySelectorAll('#reelsList .reel-card').length > 1);
+  const order = [...b.d.querySelectorAll('#reelsList .reel-card')].map((node) => node.dataset.id);
+  check(order[0] === feedShort.dataset.id && new Set(order).size === order.length, 'a tap on it opens the Shorts player with that Short first');
+  b.api.rajanBack();
+  await wait(() => b.el('#feed .feed-short'));
+  check([...b.d.querySelectorAll('#feed .feed-short')].some((node) => node.dataset.id === order[0]), 'Back returns to the same place on Home');
+
   // Two uploads newer than the feed's 30 posts push the reposted photo out of the plain feed.
   b.api.showHome();
   await wait(() => b.el('#feed article'));
@@ -711,7 +760,7 @@ async function run() {
   check(
     labels(a).join() === 'bravo reposted' &&
       a.el('.repost-label').closest('article').dataset.id === repostedId &&
-      a.d.querySelectorAll('#feed article').length === 14,
+      a.d.querySelectorAll('#feed article:not(.feed-short)').length === 14,
     'a repost labels the existing card without a duplicate',
   );
   await resetLimit(a.uid);
@@ -729,8 +778,8 @@ async function run() {
   // The refused photo leaves the feed when the server's answer arrives.
   await wait(() => labels(a).length && !a.el('[data-id=newer31]'));
   check(
-    a.d.querySelectorAll('#feed article').length === 44 &&
-      new Set([...a.d.querySelectorAll('#feed article')].map((card) => card.dataset.id)).size === 44 &&
+    a.d.querySelectorAll('#feed article:not(.feed-short)').length === 44 &&
+      new Set([...a.d.querySelectorAll('#feed article:not(.feed-short)')].map((card) => card.dataset.id)).size === 44 &&
       a.el('.repost-label').closest('article').dataset.id === repostedId,
     'scrolling reaches every photo once, with the older reposted one labelled',
   );
@@ -870,7 +919,7 @@ async function run() {
   await b.api.showSettings();
   await row('Message requests').onclick();
   check(b.el('#chatListTitle').textContent === 'Requests', 'message requests row opens the requests');
-  const visible = () => b.d.querySelectorAll('#feed article:not([hidden])').length;
+  const visible = () => b.d.querySelectorAll('#feed article:not(.feed-short):not([hidden])').length;
   b.api.showHome();
   await allPhotos(b);
   check(visible() === 42, 'hidden words hide matching photos');
@@ -915,6 +964,23 @@ async function run() {
   await b.el('#sendChatBtn').onclick();
   await b.api.showChat(chatId, 'alpha');
   check(b.el('#chatText').value === '' && b.w.location.hash === '#chats', 'a sent message leaves no draft, and the screen has an address');
+  const onItsWay = 'rajan_draft:' + b.uid + ':sending:' + chatId;
+  await b.db.disableNetwork();
+  type(b, '#chatText', 'Pehla message');
+  const delivered = b.el('#sendChatBtn').onclick();
+  type(b, '#chatText', 'Doosra message');
+  await wait(() => b.el('#chatMessages .sending')?.textContent === 'Pehla message');
+  const waiting = b.w.localStorage.getItem(onItsWay);
+  await b.db.enableNetwork();
+  await delivered;
+  await wait(() => !b.el('#chatMessages .sending'));
+  check(waiting === 'Pehla message' && b.w.localStorage.getItem(onItsWay) === null && b.el('#chatText').value === 'Doosra message',
+    'a message without a connection is marked, and kept until it has been sent');
+  // As if the app had been closed while that message was still waiting.
+  b.w.localStorage.setItem(onItsWay, waiting);
+  await b.api.showChat(chatId, 'alpha');
+  check(b.el('#chatText').value === 'Pehla message Doosra message', 'after closing the app in between, both texts are in the box');
+  type(b, '#chatText', '');
   b.w.history.replaceState(null, '', '#settings');
   b.api.openRajanStart();
   check(!!b.el('#settingsList'), 'a reload opens the same screen again');
@@ -950,10 +1016,13 @@ async function run() {
   a.w.localStorage.removeItem('rajan_tour:' + a.uid);
   a.w.history.replaceState(null, '', '/RAJAN-SOCIAL/');
   a.api.openRajanStart();
+  await wait(() => a.el('.tour'));
   for (let i = 0; i < 4; i++) await a.find('Next', a.el('.tour')).onclick();
   const lastStep = a.el('.tour-spot').getAttribute('aria-label') === 'You';
   await a.find('Done').onclick();
   a.api.openRajanStart();
+  // The tour starts after the check for a shared video.
+  await new Promise((r) => setTimeout(r, 100));
   check(lastStep && !a.el('.tour') && !a.el('.tour-spot'), 'the tour points at each button and runs once');
 
   // Reports and blocks: bravo reports and then blocks alpha, and carol looks after reports.
@@ -994,6 +1063,11 @@ async function run() {
   await a.db.collection('follows').doc(a.uid + '_' + b.uid).set({ followerId: a.uid, followingId: b.uid, createdAt: stamp() });
   await b.api.publicCard(a.uid);
   await b.find('Block', open(b)).onclick();
+  a.el('#chatText').value = 'Mana kiya hua message';
+  await a.api.sendChatMessage(chatId);
+  await wait(() => !a.el('#chatMessages').textContent.includes('Mana kiya hua'));
+  check(a.el('#chatText').value === 'Mana kiya hua message', 'a refused message goes back into the box and leaves the chat');
+  a.errors.pop();
   await a.api.loadRajanSafety();
   check(
     !b.el('dialog[open]') && !(await a.db.collection('follows').doc(a.uid + '_' + b.uid).get()).exists,

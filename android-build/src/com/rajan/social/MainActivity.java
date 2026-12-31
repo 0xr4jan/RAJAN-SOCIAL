@@ -101,6 +101,19 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new PageBridge(ads), "SocialAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
+            // Email addresses and other websites open in their own app. A WebView cannot open mailto: itself.
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                Uri uri = Uri.parse(url);
+                if ("appassets.androidplatform.net".equals(uri.getHost())) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (ActivityNotFoundException e) {
+                    // No app can open it, so the page stays as it is.
+                }
+                return true;
+            }
+
             @Override
             public void onPageStarted(WebView view, String url, Bitmap icon) {
                 ads.clear();
@@ -146,7 +159,14 @@ public class MainActivity extends Activity {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
                 try {
-                    startActivityForResult(params.createIntent(), FILE_REQUEST);
+                    Intent pick = params.createIntent();
+                    // The intent may ask for the first accepted type only, for example photos but no videos.
+                    String[] types = params.getAcceptTypes();
+                    if (types != null && types.length > 1) {
+                        pick.setType("*/*");
+                        pick.putExtra(Intent.EXTRA_MIME_TYPES, types);
+                    }
+                    startActivityForResult(pick, FILE_REQUEST);
                     return true;
                 } catch (ActivityNotFoundException e) {
                     fileCallback = null;

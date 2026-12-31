@@ -602,7 +602,9 @@ async function openRajanStoryEditor(file) {
 
     // ---------- Music ----------
     const pill = element('div', null, 'editor-music');
+    let trial = null;
     const setMusic = next => {
+        if (!view.open) return;
         playing?.stop();
         playing = null;
         music = next;
@@ -619,14 +621,17 @@ async function openRajanStoryEditor(file) {
     };
     async function openMusic() {
         playing?.hold(true);
+        // Both share one audio output, so the chosen tune would sound again with the first preview.
+        playing?.mute(true);
         const sheet = panel('Music');
         const close = sheet.onclose;
-        let trial = null;
         let turn = 0;
         sheet.onclose = () => {
             turn++;
             trial?.stop();
+            trial = null;
             close();
+            playing?.mute(false);
             if (view.open) playing?.hold(false);
         };
         const listen = (buffer, start) => { trial?.stop(); trial = playRajanClip(buffer, start); };
@@ -859,7 +864,10 @@ async function openRajanStoryEditor(file) {
     };
     const share = async close => {
         if (busy) return false;
+        // Firebase would wait for the connection without an answer.
+        if (!navigator.onLine) throw new Error('No internet connection. Your story is still here.');
         busy = true;
+        status.textContent = 'Sharing...';
         view.classList.add('sending');
         select(null);
         try {
@@ -906,6 +914,8 @@ async function openRajanStoryEditor(file) {
         catch (error) {
             throw error.code === 'permission-denied' ? new Error('Close Friends needs the latest Firebase rules.') : error;
         }
+        // The story may have been discarded while the list was loading.
+        if (!view.open) return false;
         if (people.length) return share(true);
         // An empty list would share the story with nobody.
         closeFriendsPanel();
@@ -990,13 +1000,19 @@ async function openRajanStoryEditor(file) {
     view.append(stage, trim, caption, bar);
 
     const onHide = () => {
-        if (busy) return;
-        playing?.hold(document.hidden);
+        if (busy && video) return;
+        (trial || playing)?.hold(document.hidden);
         if (document.hidden) video?.pause();
         else video?.play().catch(() => {});
     };
     document.addEventListener('visibilitychange', onHide);
-    view.oncancel = event => { event.preventDefault(); leave(); };
+    view.oncancel = event => {
+        event.preventDefault();
+        // While a text is being typed, Back only finishes the text.
+        const done = view.querySelector('.editor-text .editor-done');
+        if (done) done.click();
+        else leave();
+    };
     view.onclose = () => {
         playing?.stop();
         if (video) {

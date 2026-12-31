@@ -24,7 +24,10 @@ const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30};
 
 async function addRajanCounted(kind, ref, data) {
     try { await saveRajanCounted(kind, ref, data); }
-    finally { rajanOwnPhotos = null; }
+    finally {
+        rajanOwnPhotos = null;
+        if (kind === 'reels') forgetRajanShort();
+    }
 }
 async function saveRajanCounted(kind, ref, data) {
     const mine = db.collection('limits').doc(rajanSocialUser().uid);
@@ -48,6 +51,16 @@ async function saveRajanCounted(kind, ref, data) {
         if (full && error.code === 'permission-denied') throw new Error('24 ghante ki limit (' + RAJAN_LIMITS[kind] + ') poori ho gayi. Baad mein try karein.');
         throw error;
     }
+}
+
+// ================= POSTS BEING SAVED =================
+// An update of the app waits for these (update.js). Call the returned function when the saving has ended.
+const rajanSaving = new Set();
+function startRajanSaving() {
+    let end;
+    const saving = new Promise(resolve => { end = resolve; });
+    rajanSaving.add(saving);
+    return () => { rajanSaving.delete(saving); end(); };
 }
 
 // ================= TOTALS =================
@@ -151,11 +164,16 @@ async function rajanStoryKeys(since) {
 let rajanWorker;
 let rajanWorkerCalls = 0;
 const rajanWorkerWaiting = new Map();
-function rajanWorkerFetch(url, init, time) {
+// The field with the photo, and all other fields that firestore.rules allows. A new field belongs here too.
+const RAJAN_PICTURES = {
+    posts: {field: 'mediaData', others: ['userId', 'displayName', 'username', 'caption', 'mediaType', 'createdAt']},
+    stories: {field: 'photo', others: ['username', 'reelId', 'createdAt', 'caption', 'music', 'video', 'itemId']}
+};
+function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v42');
+            const worker = new Worker('js/docs-worker.js?v=social-v54');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -175,7 +193,7 @@ function rajanWorkerFetch(url, init, time) {
     });
     return new Promise((resolve, reject) => {
         rajanWorkerWaiting.set(++rajanWorkerCalls, {resolve, reject});
-        rajanWorker.postMessage({id: rajanWorkerCalls, url, init, time});
+        rajanWorker.postMessage({id: rajanWorkerCalls, url, init, time, picture});
     });
 }
 
@@ -222,7 +240,7 @@ async function rajanDocs(name, {where, order, limit, after}) {
         const answer = await rajanWorkerFetch('https://firestore.googleapis.com/v1/' + root + ':runQuery', {
             method: 'POST', headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken(), 'Content-Type': 'application/json'},
             body: JSON.stringify({structuredQuery: query})
-        }, 45000);
+        }, 45000, RAJAN_PICTURES[name]);
         return answer.filter(row => row.document).map(row => rajanDocFrom(row.document));
     } catch (error) {
         console.warn('Direct read:', error);
@@ -238,7 +256,7 @@ async function rajanPhotoDoc(id) {
     try {
         const answer = await rajanWorkerFetch('https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId +
             '/databases/(default)/documents/posts/' + encodeURIComponent(id),
-            {headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken()}}, 45000);
+            {headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken()}}, 45000, RAJAN_PICTURES.posts);
         return rajanDocFrom(answer);
     } catch (error) {
         // A deleted photo ends here too. The library tells it apart from a failed read.
@@ -256,16 +274,22 @@ const RAJAN_START = 'social-start';
 const rajanStartKey = uid => new URL('start-copy/' + uid, window.location.href.split('#')[0]).href;
 async function readRajanStart(uid) {
     try {
+        const known = await readRajanCopy(uid, 'known');
+        if (known) {
+            Object.assign(rajanKnown.avatars, known.avatars);
+            for (const [id, name] of Object.entries(known.handles)) rajanHandles.set(id, name);
+        }
         const saved = await (await (await window.caches.open(RAJAN_START)).match(rajanStartKey(uid)))?.json();
         if (saved?.uid !== uid) return null;
         return {...saved, photos: saved.photos.map(rajanDocFrom)};
     } catch { return null; }
 }
 let rajanStartTimer;
-function keepRajanStart(feed) {
+function keepRajanStart(feed, wait = 4000) {
     if (!window.caches) return;
     clearTimeout(rajanStartTimer);
-    // After the first screen is drawn, because writing photos takes a moment.
+    // After the first screen is drawn, because writing photos takes a moment. It is written again when a photo is
+    // deleted or a choice changes, so that the next start does not show what the member has removed or hidden.
     rajanStartTimer = setTimeout(async () => {
         try {
             const profile = await loadRajanMe();
@@ -274,15 +298,104 @@ function keepRajanStart(feed) {
             const photos = rajanFeedDocs(feed).filter(doc => doc.raw && !rajanBlocked(doc.data().userId)).slice(0, RAJAN_FIRST_PHOTOS).map(doc => doc.raw);
             const reposts = (feed.repostGroups || []).map(({id, names, time, recent}) => ({id, names, time, recent}));
             const cache = await window.caches.open(RAJAN_START);
-            await cache.put(rajanStartKey(feed.uid), new Response(JSON.stringify({uid: feed.uid, profile, photos, reposts})));
+            const blocks = {mine: [...rajanSafety.mine], by: [...rajanSafety.by]};
+            await cache.put(rajanStartKey(feed.uid), new Response(JSON.stringify({uid: feed.uid, profile, photos, reposts, blocks})));
             if (auth.currentUser?.uid !== feed.uid) await clearRajanStart();
         } catch (error) { console.warn('Saved start:', error); }
-    }, 4000);
+    }, wait);
 }
 async function clearRajanStart() {
     clearTimeout(rajanStartTimer);
     rajanStart = null;
+    rajanLists.clear();
     try { await window.caches?.delete(RAJAN_START); } catch { /* There was nothing to remove. */ }
+}
+
+// ================= SAVED LISTS =================
+// Shorts, chats and messages are drawn at once from what this device saw last, while the server is
+// asked for the current ones. Only answers of the server are saved.
+
+const rajanLists = new Map();
+const rajanCopyTimers = new Map();
+// Faces and usernames that were already looked up.
+const rajanKnown = {avatars: {}};
+
+async function readRajanCopy(uid, name) {
+    try {
+        const text = await (await (await window.caches.open(RAJAN_START)).match(rajanStartKey(uid) + '/' + name))?.text();
+        return text ? JSON.parse(text, (_, value) => value && typeof value === 'object' && Object.keys(value).join() === 'seconds,nanoseconds'
+            ? new firebase.firestore.Timestamp(value.seconds, value.nanoseconds) : value) : null;
+    } catch { return null; }
+}
+// Written after a pause, so that it never competes with drawing the screen.
+function keepRajanCopy(name, value) {
+    const uid = auth.currentUser?.uid;
+    if (!window.caches || !uid) return;
+    clearTimeout(rajanCopyTimers.get(name));
+    rajanCopyTimers.set(name, setTimeout(async () => {
+        try {
+            if (auth.currentUser?.uid !== uid) return;
+            const store = await window.caches.open(RAJAN_START);
+            await store.put(rajanStartKey(uid) + '/' + name, new Response(JSON.stringify(value())));
+            // Messages of the chats that were opened last.
+            const chats = (await store.keys()).filter(({url}) => url.includes('/messages-'));
+            for (const old of chats.slice(0, Math.max(0, chats.length - 12))) await store.delete(old);
+            if (auth.currentUser?.uid !== uid) await clearRajanStart();
+        } catch (error) { console.warn('Saved copy:', error); }
+    }, 1500));
+}
+function keepRajanKnown() {
+    keepRajanCopy('known', () => ({handles: Object.fromEntries([...rajanHandles].slice(-300)),
+        avatars: Object.fromEntries(Object.entries(rajanKnown.avatars).slice(-60))}));
+}
+async function savedRajanList(name) {
+    const uid = auth.currentUser?.uid;
+    let list = rajanLists.get(name);
+    if (!list) {
+        list = await readRajanCopy(uid, name);
+        if (auth.currentUser?.uid !== uid) return [];
+        // The server may have answered in the meantime.
+        list = rajanLists.get(name) || list || [];
+    }
+    return list.filter(({data}) => !rajanBlocked(data.userId))
+        .map(({path, data}) => ({id: path.split('/').pop(), exists: true, ref: db.doc(path), data: () => data}));
+}
+function keepRajanList(name, snapshot) {
+    if (snapshot.metadata?.fromCache !== false || snapshot.metadata.hasPendingWrites) return;
+    const list = snapshot.docs.map(doc => ({path: doc.ref.path, data: doc.data()}));
+    rajanLists.set(name, list);
+    keepRajanCopy(name, () => list);
+}
+function dropRajanList(name) {
+    rajanLists.delete(name);
+    clearTimeout(rajanCopyTimers.get(name));
+    window.caches?.open(RAJAN_START).then(store => store.delete(rajanStartKey(auth.currentUser?.uid) + '/' + name)).catch(() => {});
+}
+
+// Firebase asks its server about a stored login before it tells the page who is logged in, and on a phone
+// that is a second of waiting or more. Without a connection it goes on with the stored login, so it is
+// answered that way while the app opens. checkRajanLogin() then asks for real.
+let rajanLoginHeld = false;
+const releaseRajanLogin = (() => {
+    const real = window.fetch;
+    if (!real || !document.documentElement.classList.contains('opening')) return () => {};
+    window.fetch = function (input, init) {
+        if (!/^https:\/\/(securetoken\.googleapis\.com\/|identitytoolkit\.googleapis\.com\/v1\/accounts:lookup)/.test(input?.url || input))
+            return real.call(this, input, init);
+        rajanLoginHeld = true;
+        return Promise.reject(new TypeError('Failed to fetch'));
+    };
+    return () => { window.fetch = real; };
+})();
+function checkRajanLogin(user) {
+    if (!rajanLoginHeld) return;
+    rajanLoginHeld = false;
+    user.reload().catch(async error => {
+        console.warn('Login check:', error);
+        // The account was disabled or deleted, or got a new password elsewhere. Signing out shows the login page.
+        if (['auth/user-disabled', 'auth/user-token-expired', 'auth/user-not-found', 'auth/invalid-user-token'].includes(error.code)
+            && auth.currentUser?.uid === user.uid) await auth.signOut();
+    });
 }
 
 // ================= DRAFTS =================
@@ -354,12 +467,13 @@ function openRajanAddress(hash) {
 function openRajanStart(profile) {
     // Login has just read the profile, so the first screen does not read it again.
     if (profile) rajanMe = {uid: auth.currentUser.uid, data: profile, ready: Promise.resolve()};
-    loadRajanSafety();
+    if (rajanSafety.uid !== auth.currentUser.uid) loadRajanSafety();
     const hash = window.location.hash;
     if (openRajanAddress(hash)) return;
     showHome();
     if (hash) openSharedLink(hash);
-    else startRajanTour();
+    // A shared video opens before the tour, which then waits for the next visit.
+    else openRajanSharedVideo().then(opened => { if (!opened) startRajanTour(); });
 }
 window.addEventListener('hashchange', () => {
     if (!auth.currentUser?.emailVerified || !document.querySelector('.home-page')) return;
@@ -403,13 +517,18 @@ async function checkRajanDevice(user, devices = {}) {
         // A login made after the request is a new one and stays.
         if (mine?.out && rajanTimeValue(mine.out) > Date.parse((await user.getIdTokenResult()).authTime)) {
             await forgetRajanDevice(user.uid);
+            // Keeps the sign-out from reloading the page before its message is read.
+            rajanAuthActionInProgress = true;
             await signOutRajanHere();
             alert('Aapke doosre device se yahan logout kiya gaya hai. Dobara Login karein.');
             window.location.reload();
             return true;
         }
         const {serverTimestamp, delete: remove} = firebase.firestore.FieldValue;
-        const change = {['devices.' + id]: {name: rajanDeviceName(), seen: serverTimestamp()}};
+        // Only the request that was seen here is cleared. This write can wait for a connection for hours,
+        // and a newer request to log out must not be lost with it.
+        const entry = 'devices.' + id, change = {[entry + '.name']: rajanDeviceName(), [entry + '.seen']: serverTimestamp()};
+        if (mine?.out) change[entry + '.out'] = remove();
         // Keep the list short: forget the ones that have not been used for the longest time.
         Object.entries(devices).filter(([key, device]) => key !== id && !device.out)
             .sort((a, b) => rajanTimeValue(b[1].seen) - rajanTimeValue(a[1].seen)).slice(14)
@@ -427,6 +546,7 @@ async function forgetRajanDevice(uid) {
 }
 async function signOutRajanHere() {
     clearRajanDrafts();
+    void forgetRajanSharedVideo();
     stopRajanPostsListener();
     await auth.signOut();
     await clearRajanStart();
@@ -438,8 +558,12 @@ document.addEventListener('visibilitychange', async () => {
     const user = auth.currentUser;
     if (document.hidden || !user?.emailVerified || !rajanDeviceChecked || Date.now() - rajanDeviceChecked < 900000) return;
     rajanDeviceChecked = Date.now();
-    try { await checkRajanDevice(user, (await loadRajanMe(true)).devices); }
-    catch (error) { console.warn('Device check:', error); }
+    try {
+        // The phone may not have a connection yet. An old list would hide a request to log out.
+        const latest = await rajanServerDoc(db.collection('users').doc(user.uid));
+        if (auth.currentUser?.uid !== user.uid || !latest.exists) return;
+        if (!await checkRajanDevice(user, latest.data().devices)) refreshRajanMe(user.uid, latest.data());
+    } catch (error) { console.warn('Device check:', error); }
 });
 
 async function devicesPanel() {
@@ -476,7 +600,7 @@ async function devicesPanel() {
 // A card above the navigation that points at one button of the screen at a time. The app stays usable behind it.
 
 const RAJAN_TOUR = [
-    ['Home', 'Welcome to Social!', 'Home shows photos and stories from members.'],
+    ['Home', 'Welcome to Social!', 'Home shows photos, shorts and stories from members.'],
     ['Shorts', 'Shorts', 'Watch short videos. Swipe up for the next one.'],
     ['Create', 'Share something', 'Tap + at the top to share a photo, a short or a story.'],
     ['Chats', 'Chats', 'Private messages. People you do not follow wait under Requests.'],
