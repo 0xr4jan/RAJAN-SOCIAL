@@ -1,9 +1,10 @@
-const CACHE_NAME = "rajan-social-social-v19";
+const CACHE_NAME = "rajan-social-social-v20";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=19",
-  "./js/app.js?v=social-v19",
+  "./css/style.css?v=20",
+  "./js/app.js?v=social-v20",
+  "./js/settings.js?v=social-v20",
   "./manifest.webmanifest",
   "./icon-192.png",
   "./icon-512.png"
