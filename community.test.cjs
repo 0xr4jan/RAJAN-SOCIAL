@@ -6,6 +6,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const { JSDOM } = require('jsdom');
+// Use Firestore's browser build, the one the site loads. The Node build streams over
+// gRPC, and under load the emulator's stream breaks with "RESOURCE_EXHAUSTED: Received
+// message larger than max". Node always picks the Node build, so swap the file here.
+globalThis.XMLHttpRequest = new JSDOM('', { url: 'http://127.0.0.1/' }).window.XMLHttpRequest;
+const Module = require('node:module');
+const resolve = Module._resolveFilename;
+Module._resolveFilename = function (request, ...rest) {
+  const file = resolve.call(this, request, ...rest);
+  return request === '@firebase/firestore' ? file.replace('index.node.cjs.js', 'index.cjs.js') : file;
+};
 const f = require('firebase/compat/app');
 require('firebase/compat/auth');
 require('firebase/compat/firestore');
@@ -16,6 +26,8 @@ const html = read('index.html'),
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
+assert.match(require.resolve('@firebase/firestore'), /index\.cjs\.js$/);
+assert(!Object.keys(require.cache).some((k) => k.includes('@grpc')), 'gRPC must not be loaded');
 for (const host of [authHost, dbHost]) assert.match(host || '', /^127\.0\.0\.1:\d+$/);
 const check = (ok, label) => {
   console.log(ok ? 'PASS' : 'FAIL', label);
@@ -647,8 +659,12 @@ async function run() {
       b.d.documentElement.classList.contains('hide-counts'),
     'choices are saved to the private profile and shown in the list',
   );
+  // The app's own timer may already have counted some seconds, so compare the difference.
+  const timeSpent = () =>
+    Object.values(JSON.parse(b.w.localStorage.getItem('rajan_time:' + b.uid) || '{}').days || {}).reduce((sum, n) => sum + n, 0);
+  const timeBefore = timeSpent();
   b.api.countRajanTime(125);
-  check(b.w.localStorage.getItem('rajan_time:' + b.uid).includes('125'), 'time spent is counted on the device');
+  check(timeSpent() - timeBefore === 125, 'time spent is counted on the device');
   await row('Tags and mentions').onclick();
   check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tags row opens the tagged reels');
   await b.api.showSettings();
