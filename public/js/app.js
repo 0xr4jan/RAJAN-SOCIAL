@@ -182,6 +182,7 @@ async function openRajanAccount(user, snapshot, opened) {
   localStorage.setItem("rajan_user", data.displayName || data.username || user.email || "User");
   if (data.username) localStorage.setItem("rajan_username", data.username);
   else localStorage.removeItem("rajan_username");
+  keepRajanAccount(user.uid, data);
   if (opened) refreshRajanMe(user.uid, data);
   else openRajanStart(data);
 }
@@ -228,8 +229,7 @@ async function sendRajanVerificationLink(user, intro) {
     console.warn("Verification email:", error);
   }
   await auth.signOut();
-  localStorage.removeItem("rajan_user");
-  localStorage.removeItem("rajan_username");
+  leaveRajanAccount(false);
   alert(intro + (sent
     ? "Email par verification link bheja gaya hai. Inbox aur Spam folder dekhein, link kholein, phir Login karein."
     : recent ? "Verification link pehle hi bheja ja chuka hai. Inbox aur Spam folder dekhein, link kholein, phir Login karein. Na mile to thodi der baad Login karein."
@@ -386,7 +386,8 @@ async function forgotPassword() {
 }
 
 async function logoutRajan() {
-  if (!confirm("Kya aap Logout karna chahte hain?")) return;
+  const name = rajanAccounts().length > 1 && localStorage.getItem("rajan_username");
+  if (!confirm(name ? "Kya aap @" + name + " se Logout karna chahte hain? Doosre account login rahenge." : "Kya aap Logout karna chahte hain?")) return;
 
   try {
     rajanAuthActionInProgress = true;
@@ -2728,8 +2729,10 @@ if (!firebase.apps.length) {
   firebase.initializeApp(firebaseConfig);
 }
 
-const auth = firebase.auth();
-const db = firebase.firestore();
+// Each further account of this phone has a login of its own (accounts.js).
+const rajanSlotApp = rajanSlot ? firebase.initializeApp(firebaseConfig, rajanSlot) : null;
+const auth = rajanSlotApp ? rajanSlotApp.auth() : firebase.auth();
+const db = rajanSlotApp ? rajanSlotApp.firestore() : firebase.firestore();
 
 const rajanPersistenceReady = auth.setPersistence(
   firebase.auth.Auth.Persistence.LOCAL
@@ -2765,16 +2768,16 @@ async function initializeRajanAuth() {
 
       if (!user) {
         document.documentElement.classList.remove("opening");
-        void clearRajanStart();
-        localStorage.removeItem("rajan_user");
-        localStorage.removeItem("rajan_username");
+        // While an account is being added, the copies on this phone belong to the others.
+        if (!rajanAdding) void clearRajanStart();
+        leaveRajanAccount(false);
         if (!document.getElementById("username") || !document.getElementById("password")) {
           stopRajanChatListeners();
           stopRajanPostsListener();
           stopRajanReelsListener();
           document.body.replaceChildren();
           location.reload();
-        }
+        } else showRajanLoginAccounts();
         return;
       }
 
@@ -3732,6 +3735,18 @@ async function renderRajanStories(){
         for(const doc of stories){
             const data=doc.data();
             const item=rajanStoryItem(doc);
+            if(doc.id===auth.currentUser?.uid){
+                // "Your story" opens the story, where its views are. The + beside it adds another one.
+                // The style sheet shows this in place of the add circle until the story expires.
+                item.append(element('small','Your story'));
+                const add=rajanSocialButton('+',async()=>pickRajanStory());
+                add.className='plus-badge';
+                add.setAttribute('aria-label','Add story');
+                const mine=element('div',null,'my-story');
+                mine.append(item,add);
+                list.querySelector('#addStoryButton').after(mine);
+                continue;
+            }
             item.append(element('small','@'+data.username));
             list.append(markRajanContent(item,doc.id,data.caption));
         }
@@ -3948,7 +3963,11 @@ async function loadRajanMe(fresh) {
         paintRajanMe();
         applyRajanSettings();
         // The copy from the last visit may be out of date.
-        if (!entry.saved && !entry.failed) shareRajanAvatar(uid, entry.data);
+        if (!entry.saved && !entry.failed) {
+            shareRajanAvatar(uid, entry.data);
+            // A new name or photo also shows in the list of accounts.
+            if (rajanAccounts().some(item => item.uid === uid)) keepRajanAccount(uid, entry.data);
+        }
     }
     return entry.data;
 }
@@ -4396,6 +4415,7 @@ function rajanWebsite(value) {
 
 function rajanProfileMenu() {
     const menu = panel('Menu');
+    menu.append(rajanAccountList());
     const options = element('div', null, 'menu-list');
     const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
     option('Edit profile', () => openRajanProfileEditor('rajanEditDisplayName'));

@@ -25,7 +25,7 @@ test('atomic failure writes neither message nor preview; retry sends just one',a
 test('cross-tab sign-out removes previous chat and reloads',async()=>{
  const {window}=new JSDOM('<main id="chatMessages">Private test conversation</main>',{url:'https://example.test/'});
  window.localStorage.setItem('rajan_user','A'); let handler, reloads=0, stops=0;
- const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
+ const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},rajanAdding:'',leaveRajanAccount:()=>window.localStorage.removeItem('rajan_user'),stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
  await init();await handler(null);
  assert.equal(window.localStorage.getItem('rajan_user'),null);assert.equal(window.document.querySelector('main'),null);assert.equal(reloads,1);assert.equal(stops,3);
 });
@@ -122,7 +122,7 @@ function signupFixture({existingAuth=false, existingProfile=null, taken=false, w
  }};
  const code=snippet('function rajanAuthError(','// ================= EMAIL CODE');
  // Replace the screen renderer in this focused test; UI behavior is covered separately.
- const api=run(code,{auth,db,document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,firebase,console:quiet,alert:m=>alerts.push(m),startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),openRajanStart:()=>home.push(1),checkRajanDevice:async()=>false,element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
+ const api=run(code,{auth,db,document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,firebase,console:quiet,alert:m=>alerts.push(m),keepRajanAccount(){},startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),openRajanStart:()=>home.push(1),checkRajanDevice:async()=>false,element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
  return {api,window,alerts,otp,home,writes,records,auth,deletes:()=>deletes};
 }
 test('existing authentication with missing profile safely completes signup using original credentials',async()=>{
@@ -159,7 +159,7 @@ function otpFixture(answers,linkError){
  const alerts=[];let links=0,reloads=0,signOuts=0;
  const user={uid:'a',email:'member@example.test',getIdToken:async()=>'t',sendEmailVerification:async()=>{links++;if(linkError)throw Object.assign(Error(linkError),{code:linkError})}};
  const code=snippet('function rajanAuthError(','async function forgotPassword(');
- const api=run(code,{auth:{currentUser:user,signOut:async()=>signOuts++},document:window.document,localStorage:window.localStorage,rajanAuthActionInProgress:false,RAJAN_STORAGE_ORIGIN:'https://mock.test',fetch:async()=>({json:async()=>answers.shift()}),console:quiet,alert:m=>alerts.push(m),element:(tag,title,cls)=>{const el=window.document.createElement(tag);if(title!=null)el.textContent=title;if(cls)el.className=cls;return el},location:{reload:()=>reloads++}},'{startRajanOtp,rajanAuthBusy}');
+ const api=run(code,{auth:{currentUser:user,signOut:async()=>signOuts++},document:window.document,localStorage:window.localStorage,leaveRajanAccount(){},rajanAuthActionInProgress:false,RAJAN_STORAGE_ORIGIN:'https://mock.test',fetch:async()=>({json:async()=>answers.shift()}),console:quiet,alert:m=>alerts.push(m),element:(tag,title,cls)=>{const el=window.document.createElement(tag);if(title!=null)el.textContent=title;if(cls)el.className=cls;return el},location:{reload:()=>reloads++}},'{startRajanOtp,rajanAuthBusy}');
  return {api,user,alerts,document:window.document,count:()=>({links,reloads,signOuts})};
 }
 test('a used up code limit falls back to the verification link instead of a dead code screen',async()=>{
@@ -264,12 +264,13 @@ test('a chat that looks missing for a moment keeps its messages',()=>{
 });
 test('log out removes chat and Shorts drafts but keeps pending video cleanup',()=>{
  const {window}=new JSDOM('',{url:'https://example.test/'}),{localStorage}=window;
- for(const key of ['rajan_draft:a:photo','rajan_reel_draft:a','rajan_reel_cleanup:a'])localStorage.setItem(key,'x');
+ for(const key of ['rajan_draft:a:photo','rajan_reel_draft:a','rajan_reel_cleanup:a','rajan_draft:b:photo'])localStorage.setItem(key,'x');
  const essentials=fs.readFileSync(__dirname+'/public/js/essentials.js','utf8');
  const at=essentials.indexOf('function clearRajanDrafts(');
  // Object.keys of jsdom storage lists the stored keys, as in a browser.
- run(essentials.slice(at,essentials.indexOf("document.addEventListener('input'",at)),{localStorage},'clearRajanDrafts')();
- assert.deepEqual(Object.keys(localStorage),['rajan_reel_cleanup:a']);
+ run(essentials.slice(at,essentials.indexOf("document.addEventListener('input'",at)),{localStorage,auth:{currentUser:{uid:'a'}}},'clearRajanDrafts')();
+ // The other account of this phone keeps its draft.
+ assert.deepEqual(Object.keys(localStorage).sort(),['rajan_draft:b:photo','rajan_reel_cleanup:a']);
 });
 test('a start without a connection keeps the member logged in and offers a retry',async()=>{
  for(const [code,signOuts] of [['unavailable',0],['permission-denied',1]]){
@@ -426,4 +427,51 @@ test('a failed profile read does not start another save of the first screen',()=
   run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
   assert.equal(saved,saves);
  }
+});
+
+// One page of the app on a phone. Storage stays, as it does when the page is loaded again.
+function phone(){
+ const {window}=new JSDOM('',{url:'https://example.test/app/'}),{localStorage,sessionStorage}=window;
+ const code=fs.readFileSync(__dirname+'/public/js/accounts.js','utf8'),closed=[];
+ return {window,localStorage,sessionStorage,closed,open(uid){
+  let reloads=0;
+  const app=name=>({auth:()=>({onAuthStateChanged:cb=>{setTimeout(cb);return()=>{}},signOut:async()=>closed.push(name)})});
+  const page={history:window.history,location:{pathname:'/app/',reload:()=>reloads++},addEventListener(){}};
+  const env={localStorage,sessionStorage,window:page,auth:{currentUser:uid?{uid}:null},db:{waitForPendingWrites:async()=>{}},rajanSaving:new Set(),rajanUnsaved:()=>false,confirm:()=>true,alert(){},console:quiet,RAJAN_PHOTO:/^data:image/,rajanSmallPhoto:async()=>'data:image/small',firebaseConfig:{},firebase:{app:()=>app(''),initializeApp:(config,name)=>app(name)}};
+  const api=run(code,env,'{slot:rajanSlot,adding:()=>rajanAdding,rajanAccounts,keepRajanAccount,leaveRajanAccount,switchRajanAccount,addRajanAccount}');
+  return {...api,reloads:()=>reloads};
+ }};
+}
+test('accounts on one phone each get their own login, and switching or logging out opens the right one',async()=>{
+ const p=phone();
+ p.localStorage.setItem('rajan_username','alpha');
+ let page=p.open('a');assert.equal(page.slot,'');page.keepRajanAccount('a',{username:'alpha',displayName:'Alpha'});
+ await page.addRajanAccount();assert.equal(page.reloads(),1);
+ // Closing the app now leads back to the first account.
+ assert.equal(p.localStorage.getItem('rajan_username'),'alpha');assert.equal(p.localStorage.getItem('rajan_slot'),null);
+ page=p.open(null);assert.equal(page.slot,'account-1');
+ // The login page of the new account must not touch the one in use.
+ page.leaveRajanAccount(false);assert.equal(p.localStorage.getItem('rajan_username'),'alpha');assert.equal(page.rajanAccounts().length,1);
+ page.keepRajanAccount('b',{username:'bravo',displayName:'Bravo'});assert.equal(page.adding(),'');
+ page=p.open('b');assert.equal(page.slot,'account-1');assert.deepEqual(page.rajanAccounts().map(x=>x.name),['alpha','bravo']);
+ await page.switchRajanAccount(page.rajanAccounts()[0]);assert.equal(p.localStorage.getItem('rajan_username'),'alpha');
+ page=p.open('a');assert.equal(page.slot,'');
+ page.leaveRajanAccount();assert.equal(p.localStorage.getItem('rajan_username'),'bravo');
+ page=p.open('b');assert.equal(page.slot,'account-1');assert.deepEqual(page.rajanAccounts().map(x=>x.uid),['b']);
+ page.leaveRajanAccount();
+ assert.equal(p.localStorage.getItem('rajan_user'),null);assert.equal(p.open(null).slot,'');assert.deepEqual(p.open(null).rajanAccounts(),[]);
+});
+test('adding an account that is already on the phone replaces its old login',async()=>{
+ const p=phone();p.open('a').keepRajanAccount('a',{username:'alpha'});
+ await p.open('a').addRajanAccount();
+ const page=p.open(null);page.keepRajanAccount('a',{username:'alpha'});
+ await new Promise(resolve=>setTimeout(resolve,20));
+ assert.deepEqual(page.rajanAccounts().map(x=>[x.slot,x.uid]),[['account-1','a']]);assert.deepEqual(p.closed,['']);
+});
+test('an ended login leaves the list but does not silently open another account',()=>{
+ const p=phone();p.open('a').keepRajanAccount('a',{username:'alpha'});
+ p.sessionStorage.setItem('rajan_adding','account-1');p.open(null).keepRajanAccount('b',{username:'bravo'});
+ p.open(null).leaveRajanAccount(false);
+ assert.equal(p.localStorage.getItem('rajan_user'),null);assert.equal(p.localStorage.getItem('rajan_slot'),'account-1');
+ assert.deepEqual(p.open(null).rajanAccounts().map(x=>x.name),['alpha']);
 });
