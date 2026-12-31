@@ -224,6 +224,13 @@ test('story caption, music and clip: exact shapes, written together, gone with t
  await assertSucceeds(setDoc(story,data({caption:'Hi',music:{name:'Chill evening',tune:'chill'}})));
  for(const bad of [{caption:''},{caption:'x'.repeat(201)},{caption:5},{music:{name:'x',tune:'song'}},{music:{name:'',tune:'chill'}},{music:{...own,url:'https://x'}},{music:'chill'},{audience:'x'}])
   await assertFails(setDoc(story,data(bad)));
+ const credit={artist:'A. Artist',license:'CC BY 4.0',page:'https://commons.wikimedia.org/wiki/File:Sitar%20song.ogg'};
+ await assertSucceeds(setDoc(story,data({music:{...own,credit}})));
+ for(const license of ['CC0','Public domain']) await assertSucceeds(setDoc(story,data({music:{...own,credit:{...credit,license}}})));
+ for(const bad of [{license:'CC BY-SA 4.0'},{license:'CC BY-NC 4.0'},{artist:''},{artist:'x'.repeat(121)},{page:'https://evil.example/wiki/File:x'},{page:'javascript:alert(1)'},{extra:'x'}])
+  await assertFails(setDoc(story,data({music:{...own,credit:{...credit,...bad}}})));
+ await assertFails(setDoc(story,data({music:{name:'x',tune:'chill',credit}})));
+ await assertFails(setDoc(story,data({music:{...own,credit:{artist:'x'}}})));
  const post=(sound,extra)=>{const batch=writeBatch(alice);batch.set(story,data({music:own}));batch.set(clip(alice),{audio:sound,createdAt:serverTimestamp(),...extra});return batch.commit();};
  await assertSucceeds(post('AAAA'));
  await assertFails(post('A'.repeat(330004)));
@@ -272,6 +279,59 @@ test('Close Friends: only the owner edits the list, and only listed members open
  await assertFails(fresh(story(bob)));
  await assertSucceeds(deleteDoc(story(alice)));
  await assertSucceeds(deleteDoc(link(alice,'alice','bob')));
+});
+test('story items: many per account, private after 24 hours unless shown in a highlight',async()=>{
+ const {getDocsFromServer:list,getDocFromServer:fresh}=require('firebase/firestore');
+ const id=(n)=>'story'.padEnd(19,'0')+n, items=(db,kind='stories')=>collection(db,kind,'alice','items'), item=(db,n,kind)=>doc(items(db,kind),id(n));
+ const data=(extra)=>({username:'alice',createdAt:serverTimestamp(),photo:'data:image/jpeg;base64,abcd',reelId:null,...extra});
+ const day=(q)=>query(q,where('createdAt','>',new Date(Date.now()-86340000)),orderBy('createdAt'),limit(50));
+ const post=(n,kind='stories')=>{const b=writeBatch(alice);b.set(doc(alice,kind,'alice'),{...data(),itemId:id(n)});b.set(item(alice,n,kind),data({caption:'n'+n}));b.set(doc(item(alice,n,kind),'media','music'),{audio:'AAAA',createdAt:serverTimestamp()});return b.commit();};
+ await assertSucceeds(post(1));await assertSucceeds(post(2));
+ await assertFails(setDoc(item(bob,3),data()));
+ await assertFails(setDoc(doc(items(alice),'short'),data()));
+ for(const bad of [{shown:true},{itemId:id(1)},{createdAt:new Date()},{photo:null},{username:'bobby'}])await assertFails(setDoc(item(alice,3),data(bad)));
+ await assertFails(setDoc(doc(alice,'posts','alice','items',id(3)),data()));
+ require('node:assert').equal((await assertSucceeds(list(day(items(bob))))).size,2);
+ await assertFails(list(query(items(bob),limit(50))));
+ await assertFails(list(day(items(anon))));
+ await assertSucceeds(fresh(doc(item(bob,1),'media','music')));
+ // Close Friends items need the list.
+ await assertSucceeds(post(5,'closeStories'));
+ await assertFails(list(day(items(bob,'closeStories'))));await assertFails(fresh(item(bob,5,'closeStories')));
+ await assertFails(updateDoc(item(alice,5,'closeStories'),{shown:true,highlight:'x'}));
+ await assertSucceeds(setDoc(doc(alice,'closeFriends','alice_bob'),{ownerId:'alice',friendId:'bob',createdAt:serverTimestamp()}));
+ await assertSucceeds(list(day(items(bob,'closeStories'))));await assertSucceeds(fresh(doc(item(bob,5,'closeStories'),'media','music')));
+ await assertFails(list(day(items(carol,'closeStories'))));
+ await assertSucceeds(deleteDoc(doc(alice,'closeFriends','alice_bob')));
+ // Views: one per viewer, read by the author.
+ const seen=(db,uid,n=1,kind)=>doc(item(db,n,kind),'views',uid), view=(liked=false)=>({createdAt:serverTimestamp(),liked});
+ await assertFails(setDoc(seen(alice,'alice'),view()));await assertFails(setDoc(seen(bob,'carol'),view()));await assertFails(setDoc(seen(bob,'bob',5,'closeStories'),view()));
+ await assertFails(setDoc(seen(bob,'bob'),{...view(),note:'x'}));
+ await assertSucceeds(setDoc(seen(bob,'bob'),view()));
+ await assertSucceeds(updateDoc(seen(bob,'bob'),{liked:true}));
+ await assertFails(updateDoc(seen(bob,'bob'),{createdAt:serverTimestamp()}));await assertFails(deleteDoc(seen(bob,'bob')));
+ await assertFails(fresh(seen(carol,'bob')));await assertSucceeds(fresh(seen(bob,'bob')));
+ const viewers=(db)=>list(query(collection(item(db,1),'views'),orderBy('createdAt','desc'),limit(100)));
+ await assertSucceeds(viewers(alice));await assertFails(viewers(bob));
+ // The newest copy may go back to an older story only with that story's own time.
+ const old=(await fresh(item(alice,1))).data();
+ await assertFails(setDoc(doc(alice,'stories','alice'),{...old,createdAt:new Date(Date.now()+9e6),itemId:id(1)}));
+ const back=writeBatch(alice);back.delete(item(alice,2));back.set(doc(alice,'stories','alice'),{...old,itemId:id(1)});await assertSucceeds(back.commit());
+ // Expired: only the author, until it is shown.
+ await env.withSecurityRulesDisabled(async c=>setDoc(item(c.firestore(),1),{...old,createdAt:new Date(Date.now()-90000000)}));
+ await assertFails(fresh(item(bob,1)));await assertFails(fresh(doc(item(bob,1),'media','music')));await assertFails(setDoc(seen(carol,'carol'),view()));
+ await assertSucceeds(list(query(items(alice),orderBy('createdAt','desc'),limit(30))));
+ await assertFails(updateDoc(item(bob,1),{shown:true,highlight:'x'}));await assertFails(updateDoc(item(alice,1),{shown:true,highlight:'x',caption:'new'}));
+ await assertSucceeds(updateDoc(item(alice,1),{shown:true,highlight:id(9)}));
+ await assertSucceeds(fresh(item(bob,1)));await assertSucceeds(fresh(doc(item(bob,1),'media','music')));
+ await assertSucceeds(list(query(items(bob),where('shown','==',true),where('highlight','==',id(9)),limit(50))));
+ await assertFails(list(query(items(bob),where('highlight','==',id(9)),limit(51))));
+ await assertSucceeds(updateDoc(item(alice,1),{shown:false,highlight:''}));await assertFails(fresh(item(bob,1)));
+ const set=(db)=>doc(db,'highlights','alice','sets',id(9)), made=(extra)=>({title:'Safar',cover:'',createdAt:serverTimestamp(),...extra});
+ await assertFails(setDoc(set(bob),made()));for(const bad of [{title:''},{title:'x'.repeat(21)},{cover:'https://x'},{note:1}])await assertFails(setDoc(set(alice),made(bad)));
+ await assertSucceeds(setDoc(set(alice),made()));await assertSucceeds(list(query(collection(bob,'highlights','alice','sets'),orderBy('createdAt','desc'),limit(30))));
+ await assertFails(list(query(collection(anon,'highlights','alice','sets'),limit(30))));await assertFails(deleteDoc(set(bob)));await assertSucceeds(deleteDoc(set(alice)));
+ for(const kind of ['stories','closeStories'])await assertSucceeds(deleteDoc(doc(alice,kind,'alice')));
 });
 test('views: one per member, never the owner, and the total moves only with a new view',async()=>{
  await assertSucceeds(setDoc(doc(alice,'posts','seen'),photoPost('alice')));
@@ -408,4 +468,35 @@ test('photo posts: edits are limited to a valid caption and only owners delete',
  await assertSucceeds(getDoc(newPost(bob,'old')));
  await assertSucceeds(updateDoc(newPost(alice,'old'),{caption:'added later'}));
  await assertSucceeds(deleteDoc(newPost(alice,'old')));
+});
+test('video stories: parts stay private until the story exists and follow its audience',async()=>{
+ const {getDocFromServer:fresh,Bytes}=require('firebase/firestore');
+ const id='video000000000000001', item=(db,kind)=>doc(db,kind,'alice','items',id), part=(db,kind,n=0)=>doc(item(db,kind),'media','video'+n);
+ const bytes=(size)=>({data:Bytes.fromUint8Array(new Uint8Array(size))}), video={seconds:12.4,parts:2,type:'video/mp4'};
+ const data=(extra)=>({username:'alice',createdAt:serverTimestamp(),photo:'data:image/jpeg;base64,abcd',reelId:null,video,...extra});
+ for(const kind of ['stories','closeStories']){
+  await assertSucceeds(setDoc(part(alice,kind),bytes(900000)));
+  await assertSucceeds(setDoc(part(alice,kind,1),bytes(10)));
+  await assertFails(fresh(part(bob,kind)));
+  await assertFails(setDoc(part(alice,kind,2),bytes(900001)));
+  await assertFails(setDoc(part(alice,kind,8),bytes(10)));
+  await assertFails(setDoc(part(alice,kind,2),{data:'text'}));
+  await assertFails(setDoc(part(alice,kind,2),{...bytes(10),x:1}));
+  await assertFails(setDoc(part(bob,kind,2),bytes(10)));
+  await assertFails(setDoc(part(alice,kind),bytes(10)));
+  for(const bad of [{seconds:17},{seconds:0},{parts:9},{parts:0},{type:'text/html'},{url:'https://x'}])await assertFails(setDoc(item(alice,kind),data({video:{...video,...bad}})));
+  await assertFails(setDoc(item(alice,kind),data({photo:null})));
+  const batch=writeBatch(alice);batch.set(doc(alice,kind,'alice'),{...data(),itemId:id});batch.set(item(alice,kind),data());await assertSucceeds(batch.commit());
+ }
+ await assertSucceeds(fresh(part(bob,'stories')));await assertFails(fresh(part(anon,'stories')));
+ await assertFails(fresh(part(bob,'closeStories')));
+ const link=doc(alice,'closeFriends','alice_bob');
+ await assertSucceeds(setDoc(link,{ownerId:'alice',friendId:'bob',createdAt:serverTimestamp()}));
+ await assertSucceeds(fresh(part(bob,'closeStories')));await assertFails(fresh(part(carol,'closeStories')));
+ await assertSucceeds(deleteDoc(link));
+ await assertFails(fresh(part(bob,'closeStories')));
+ await env.withSecurityRulesDisabled(async c=>updateDoc(item(c.firestore(),'stories'),{createdAt:new Date(Date.now()-90000000)}));
+ await assertFails(fresh(part(bob,'stories')));await assertSucceeds(fresh(part(alice,'stories')));
+ await assertFails(deleteDoc(part(bob,'stories')));
+ for(const kind of ['stories','closeStories']){await assertSucceeds(deleteDoc(part(alice,kind)));await assertSucceeds(deleteDoc(part(alice,kind,1)));await assertSucceeds(deleteDoc(item(alice,kind)));}
 });

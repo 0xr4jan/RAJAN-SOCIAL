@@ -391,19 +391,58 @@ service cloud.firestore {
       return story.data.createdAt > request.time - duration.value(24, 'h');
     }
 
-    function validStory(uid, story) {
-      return story.keys().hasOnly(['username', 'photo', 'reelId', 'createdAt', 'caption', 'music'])
-        && story.createdAt == request.time
-        && validUsername(story.username)
+    function validStoryPhoto(photo) {
+      return photo is string
+        && photo.size() <= 716800
+        && photo.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+    }
+
+    function validStory(uid, kind, story) {
+      return validUsername(story.username)
         && get(/databases/$(database)/documents/usernames/$(story.username)).data.uid == uid
+        && ((story.reelId == null && validStoryPhoto(story.photo))
+          || (kind == 'stories'
+            && story.photo == null
+            && story.reelId is string
+            && story.reelId.matches('[A-Za-z0-9_-]{1,128}')
+            && get(/databases/$(database)/documents/reels/$(story.reelId)).data.userId == uid))
         && (!('caption' in story)
           || (story.caption is string && story.caption.size() > 0 && story.caption.size() <= 200))
         && (!('music' in story)
           || (story.photo != null
             && story.music is map
-            && story.music.keys().hasOnly(['name', 'tune'])
+            && story.music.keys().hasOnly(['name', 'tune', 'credit'])
+            // Library music always names its artist, licence and source page.
+            && (!('credit' in story.music)
+              || (story.music.tune == 'own'
+                && story.music.credit is map
+                && story.music.credit.keys().hasAll(['artist', 'license', 'page'])
+                && story.music.credit.keys().hasOnly(['artist', 'license', 'page'])
+                && story.music.credit.artist is string && story.music.credit.artist.size() > 0 && story.music.credit.artist.size() <= 120
+                && story.music.credit.license is string && story.music.credit.license.matches('CC0|Public domain|CC BY [0-9][.][0-9]')
+                && story.music.credit.page is string && story.music.credit.page.size() <= 1000
+                && story.music.credit.page.matches('https://commons[.]wikimedia[.]org/wiki/File:[^ <>"]+')))
             && story.music.name is string && story.music.name.size() > 0 && story.music.name.size() <= 60
-            && story.music.tune in ['own', 'chill', 'sunny', 'dreamy', 'night', 'festive']));
+            && story.music.tune in ['own', 'chill', 'sunny', 'dreamy', 'night', 'festive']))
+        // A video story keeps a still in photo and its video in media/video0, video1 and so on.
+        && (!('video' in story)
+          || (story.photo != null
+            && story.video is map
+            && story.video.keys().hasOnly(['seconds', 'parts', 'type'])
+            && story.video.seconds is number && story.video.seconds > 0 && story.video.seconds <= 16
+            && story.video.parts is int && story.video.parts >= 1 && story.video.parts <= 8
+            && story.video.type in ['video/mp4', 'video/webm']));
+    }
+
+    // The document under the member's id holds a copy of their newest story, for lists.
+    // After a removal it goes back to an older one, which keeps its own time.
+    function validLatestStory(uid, kind, story) {
+      return story.keys().hasOnly(['username', 'photo', 'reelId', 'createdAt', 'caption', 'music', 'video', 'itemId'])
+        && validStory(uid, kind, story)
+        && (story.createdAt == request.time
+          || (story.itemId is string
+            && story.itemId.matches('[A-Za-z0-9]{20}')
+            && story.createdAt == getAfter(/databases/$(database)/documents/$(kind)/$(uid)/items/$(story.itemId)).data.createdAt));
     }
 
     // A clip is always written together with its story.
@@ -416,20 +455,12 @@ service cloud.firestore {
         && getAfter(storyPath).data.createdAt == request.time;
     }
 
-    // One current story per account. Expiry is enforced by the server.
+    // The newest story per account. Expiry is enforced by the server.
     match /stories/{uid} {
       allow get: if verified() && activeStory(resource);
       allow list: if verified() && request.query.limit <= 20 && activeStory(resource);
       allow create, update: if verified() && ownUser(uid)
-        && validStory(uid, request.resource.data)
-        && ((request.resource.data.photo is string
-          && request.resource.data.photo.size() <= 716800
-          && request.resource.data.photo.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')
-          && request.resource.data.reelId == null)
-          || (request.resource.data.photo == null
-          && request.resource.data.reelId is string
-          && request.resource.data.reelId.matches('[A-Za-z0-9_-]{1,128}')
-          && get(/databases/$(database)/documents/reels/$(request.resource.data.reelId)).data.userId == uid));
+        && validLatestStory(uid, 'stories', request.resource.data);
       allow delete: if verified() && ownUser(uid);
 
       match /media/music {
@@ -458,29 +489,105 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // Photo stories that only the author and the people on their list can open.
+    // Close Friends stories: only the author and the people on their list can open them.
+    function closeListed(uid) {
+      return ownUser(uid)
+        || exists(/databases/$(database)/documents/closeFriends/$(uid + '_' + request.auth.uid));
+    }
+
     match /closeStories/{uid} {
-      function onList() {
-        return ownUser(uid)
-          || exists(/databases/$(database)/documents/closeFriends/$(uid + '_' + request.auth.uid));
-      }
-      allow get: if verified() && activeStory(resource) && onList();
+      allow get: if verified() && activeStory(resource) && closeListed(uid);
       allow create, update: if verified() && ownUser(uid)
-        && validStory(uid, request.resource.data)
-        && request.resource.data.reelId == null
-        && request.resource.data.photo is string
-        && request.resource.data.photo.size() <= 716800
-        && request.resource.data.photo.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+        && validLatestStory(uid, 'closeStories', request.resource.data);
       allow delete: if verified() && ownUser(uid);
       allow list: if false;
 
       match /media/music {
-        allow get: if verified() && onList()
+        allow get: if verified() && closeListed(uid)
           && activeStory(get(/databases/$(database)/documents/closeStories/$(uid)));
         allow create, update: if verified() && ownUser(uid)
           && validStoryClip(request.resource.data, /databases/$(database)/documents/closeStories/$(uid));
         allow delete: if verified() && ownUser(uid);
       }
+    }
+
+    // Every story of a member, for both audiences. After 24 hours only the author can open one,
+    // unless they show it in a highlight.
+    match /{kind}/{uid}/items/{itemId} {
+      function audience() {
+        return kind == 'stories' || (kind == 'closeStories' && closeListed(uid));
+      }
+      function openStory(story) {
+        return ownUser(uid) || activeStory(story) || story.data.get('shown', false) == true;
+      }
+      function thisStory() {
+        return get(/databases/$(database)/documents/$(kind)/$(uid)/items/$(itemId));
+      }
+      allow get: if verified() && audience() && openStory(resource);
+      allow list: if verified() && audience() && request.query.limit <= 50
+        && (ownUser(uid) || activeStory(resource) || resource.data.shown == true);
+      allow create: if verified() && ownUser(uid) && audience()
+        && itemId.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.keys().hasOnly(['username', 'photo', 'reelId', 'createdAt', 'caption', 'music', 'video'])
+        && request.resource.data.createdAt == request.time
+        && validStory(uid, kind, request.resource.data);
+      // Only its place in a highlight may change, and only for public stories.
+      allow update: if verified() && ownUser(uid) && kind == 'stories'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shown', 'highlight'])
+        && request.resource.data.shown is bool
+        && request.resource.data.highlight is string
+        && request.resource.data.highlight.size() <= 20;
+      allow delete: if verified() && ownUser(uid) && audience();
+
+      match /media/music {
+        allow get: if verified() && audience() && openStory(thisStory());
+        allow create: if verified() && ownUser(uid) && audience()
+          && validStoryClip(request.resource.data, /databases/$(database)/documents/$(kind)/$(uid)/items/$(itemId));
+        allow delete: if verified() && ownUser(uid) && audience();
+      }
+
+      // Parts are uploaded before the story, and nobody else can read them until it exists.
+      match /media/{part} {
+        allow get: if verified() && part.matches('video[0-7]') && audience() && openStory(thisStory());
+        allow create: if verified() && ownUser(uid) && audience()
+          && part.matches('video[0-7]')
+          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() <= 900000;
+        allow delete: if verified() && ownUser(uid) && audience();
+      }
+
+      // One view per member, seen only by the author and that member.
+      match /views/{viewer} {
+        allow get: if verified() && audience() && (ownUser(uid) || ownUser(viewer));
+        allow list: if verified() && ownUser(uid) && audience() && request.query.limit <= 100;
+        allow create: if verified() && ownUser(viewer) && !ownUser(uid) && audience()
+          && activeStory(thisStory())
+          && request.resource.data.keys().hasOnly(['createdAt', 'liked'])
+          && request.resource.data.liked is bool
+          && request.resource.data.createdAt == request.time;
+        allow update: if verified() && ownUser(viewer) && audience()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['liked'])
+          && request.resource.data.liked == true;
+        allow delete: if verified() && ownUser(uid) && audience();
+      }
+    }
+
+    // Highlights on a profile. The stories in one point to it from their own document.
+    match /highlights/{uid}/sets/{setId} {
+      function validSet(data) {
+        return data.keys().hasOnly(['title', 'cover', 'createdAt'])
+          && data.title is string && data.title.size() > 0 && data.title.size() <= 20
+          && (data.cover == '' || (validStoryPhoto(data.cover) && data.cover.size() <= 102400));
+      }
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 30;
+      allow create: if verified() && ownUser(uid)
+        && setId.matches('[A-Za-z0-9]{20}')
+        && validSet(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow delete: if verified() && ownUser(uid);
+      allow update: if false;
     }
 
     match /{document=**} {

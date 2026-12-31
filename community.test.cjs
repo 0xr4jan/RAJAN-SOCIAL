@@ -151,7 +151,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,encodeRajanClip,decodeRajanClip};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, errors, handle };
   clients.push(c);
@@ -450,6 +450,9 @@ async function run() {
   a.el('.rs-panel').close();
   await a.find('More').onclick();
   await a.find('Remove story').onclick();
+  check(a.el('.story-view[open]') && a.d.querySelectorAll('.story-progress span').length === 1, 'the photo and the reel story were both kept');
+  await a.find('More').onclick();
+  await a.find('Remove story').onclick();
   await wait(() => !a.el('#storiesList small'));
   await b.api.renderRajanStories();
   check(!b.el('#storiesList small'), 'owner removes story for both users');
@@ -460,11 +463,21 @@ async function run() {
   const noise = wave.reduce((sum, v, i) => sum + (v - heard[i]) ** 2, 0) / wave.reduce((sum, v) => sum + v * v, 0);
   check(clip.length < 22000 && heard.length === 32000 && noise < 0.001, 'a sound clip survives packing');
 
+  const track = (license, extra) => a.api.rajanLibraryTrack({ title: 'File:Raga Yaman.ogg', videoinfo: [{
+    url: 'https://upload.wikimedia.org/a/Raga.ogg', mime: 'application/ogg', duration: 90,
+    derivatives: [{ src: 'https://upload.wikimedia.org/t/Raga.ogg.mp3', type: 'audio/mpeg' }],
+    extmetadata: { LicenseShortName: { value: license }, Artist: { value: '<a href="//x">A. Artist</a>' }, ...extra } }] });
+  const good = track('CC BY 4.0');
+  check(
+    good.name === 'Raga Yaman' && good.src.endsWith('.mp3') && good.credit.artist === 'A. Artist' &&
+      good.credit.page === 'https://commons.wikimedia.org/wiki/File:Raga_Yaman.ogg' && !!track('CC0') && !!track('Public domain') &&
+      !track('CC BY-SA 4.0') && !track('GFDL') && !track('CC BY-NC 2.0') && !track('CC BY 4.0', { Artist: { value: '' } }),
+    'the music library offers only reusable licences, with the artist named',
+  );
+
   // bravo shares with Close Friends: alpha sees it only while on the list.
   const closeStory = { caption: 'Sirf doston ke liye', music: { name: 'My tune', tune: 'own' }, audio: clip, close: true };
-  await b.api.saveStory(photo, null);
   await b.api.saveStory(photo, null, closeStory);
-  check(!(await a.db.collection('stories').doc(b.uid).get().catch(() => null))?.exists, 'a Close Friends story replaces the public one');
   await a.api.renderRajanStories();
   check(!a.el('#storiesList small'), 'a member outside the list does not see the Close Friends story');
   b.api.closeFriendsPanel();
@@ -480,18 +493,61 @@ async function run() {
   );
   a.el('.story-view').close();
   await b.find('Remove @alpha').onclick();
-  b.el('.rs-panel').close();
+  b.el('.rs-panel[open]').close();
   await a.api.renderRajanStories();
   check(!a.el('#storiesList .story:nth-child(2)'), 'removing a member from the list hides the story from them');
   await b.api.saveStory(photo, null, { caption: 'Sabke liye', music: { name: 'Chill evening', tune: 'chill' } });
+  await b.api.saveStory(photo, null, { caption: 'Doosri' });
   await a.api.renderRajanStories();
   await a.el('#storiesList .story:nth-child(2)').onclick();
-  check(a.el('.story-caption').textContent === 'Sabke liye' && !a.el('.close-badge'), 'a public story keeps its caption');
+  check(
+    a.el('.story-caption').textContent === 'Sabke liye' && !a.el('.close-badge') &&
+      a.d.querySelectorAll('.story-progress span').length === 2,
+    'two public stories play in order, without the Close Friends one',
+  );
+  await a.find('Send a heart').onclick();
+  await a.find('Next story').onclick();
+  check(a.el('.story-caption').textContent === 'Doosri' && !a.el('.story-bar .liked'), 'tapping moves to the next story of the same member');
   a.el('.story-view').close();
+  await a.api.renderRajanStories();
+  check(!!a.el('#storiesList .story.seen'), 'a watched story gets a grey ring');
+
   await b.api.renderRajanStories();
   await b.el('#storiesList .story:nth-child(2)').onclick();
+  check(b.d.querySelectorAll('.story-progress span').length === 3, 'the author sees public and Close Friends stories together');
+  await b.find('Next story').onclick();
+  await b.find('Activity').onclick();
+  await wait(() => b.el('.rs-panel[open] .person'));
+  check(
+    b.el('.rs-panel[open] h2').textContent === 'Seen by 1' && b.el('.rs-panel[open]').textContent.includes('@alpha') && !!b.el('.viewer-heart'),
+    'the author sees who viewed the story and who sent a heart',
+  );
+  b.el('.rs-panel[open]').close();
+  await b.find('Highlight').onclick();
+  b.el('.highlight-form input').value = 'Safar';
+  await b.find('Create', b.el('.highlight-form')).onclick();
   await b.find('More').onclick();
   await b.find('Remove story').onclick();
+  check(b.d.querySelectorAll('.story-progress span').length === 2, 'removing one story keeps the others');
+  b.el('.story-view').close();
+  check((await b.db.collection('highlights').doc(b.uid).collection('sets').limit(30).get()).size === 0, 'a highlight goes away with its last story');
+  await b.api.openRajanArchive();
+  await b.el('.archive-grid button').onclick();
+  b.el('.highlight-form input').value = 'Yaadein';
+  await b.find('Create', b.el('.highlight-form')).onclick();
+  await a.api.publicCard(b.uid);
+  await wait(() => a.el('.highlights .story'));
+  await a.el('.highlights .story').onclick();
+  check(
+    a.el('.story-view').textContent.includes('Yaadein') && a.el('.story-caption').textContent === 'Doosri' && !a.find('Share story'),
+    'another member opens the highlight from the profile',
+  );
+  a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await b.api.openRajanArchive();
+  await b.el('.archive-grid button').onclick();
+  await b.find('Delete selected').onclick();
+  await a.api.renderRajanStories();
+  check(!a.el('#storiesList .story:nth-child(2)'), 'deleting the last public story clears the circle for others');
   await b.find('Comments').onclick();
   await b.find('Delete').onclick();
   await b.find('Like').onclick();

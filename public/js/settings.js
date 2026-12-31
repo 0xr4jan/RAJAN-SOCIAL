@@ -18,7 +18,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v24';
+const RAJAN_VERSION = 'v26';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -260,7 +260,10 @@ function privacyPanel() {
             ['Likes, comments, follows, reposts', 'All verified members'],
             ['Story and note', 'All verified members, for 24 hours'],
             ['Close Friends story', 'Only the people on your list, for 24 hours'],
+            ['Story viewers', 'Only the person who posted the story'],
+            ['Old stories', 'Only you, unless you add them to a highlight'],
             ['Messages', 'Only you and the other person'],
+            ['Story music search', 'Your search words go to Wikimedia Commons'],
             ['Email, bio and link', 'Only you'],
             ['Saved items and these settings', 'Only you']
         ]));
