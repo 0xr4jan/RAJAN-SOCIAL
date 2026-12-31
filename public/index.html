@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Social</title>
-<link rel="stylesheet" href="css/style.css?v=20">
+<link rel="stylesheet" href="css/style.css?v=21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-maskable-512.png">
 </head>
 <body>
 
@@ -23,14 +23,16 @@
 
 <button class="primary" onclick="login()">Log in</button>
 <button onclick="signup()">Create account</button>
-<button type="button" onclick="forgotPassword()">Forgot password?</button>
+<button type="button" class="quiet" onclick="forgotPassword()">Forgot password?</button>
+<button type="button" id="installButton" onclick="installRajanApp()" hidden>Install app</button>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="js/app.js?v=social-v20"></script>
-<script src="js/settings.js?v=social-v20"></script>
+<script src="js/app.js?v=social-v21"></script>
+<script src="js/settings.js?v=social-v21"></script>
+<script src="js/install.js?v=social-v21"></script>
 
 <script>
 if ("serviceWorker" in navigator) {

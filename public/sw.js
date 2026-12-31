@@ -1,13 +1,15 @@
-const CACHE_NAME = "rajan-social-social-v20";
+const CACHE_NAME = "rajan-social-social-v21";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=20",
-  "./js/app.js?v=social-v20",
-  "./js/settings.js?v=social-v20",
+  "./css/style.css?v=21",
+  "./js/app.js?v=social-v21",
+  "./js/settings.js?v=social-v21",
+  "./js/install.js?v=social-v21",
   "./manifest.webmanifest",
   "./icon-192.png",
-  "./icon-512.png"
+  "./icon-512.png",
+  "./icon-maskable-512.png"
 ];
 
 self.addEventListener("install", event => {

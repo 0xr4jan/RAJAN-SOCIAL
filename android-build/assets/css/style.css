@@ -64,7 +64,7 @@ button.primary { background: var(--blue) !important; color: white; }
 .login h1 { font-size: 40px; text-align: center; }
 .login p { margin-bottom: 16px; text-align: center; color: var(--muted); }
 .login button { min-height: 46px; }
-.login button:last-child { background: none; }
+.login .quiet { background: none; }
 
 /* Page frame */
 body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav) + env(safe-area-inset-bottom)); }
@@ -302,6 +302,16 @@ button.follow:not(.following):not(.card-head *) { background: var(--blue); color
 .step-icon > .icon { stroke-width: 1.6; }
 .step-icon i { position: absolute; right: -10px; bottom: -2px; display: grid; place-items: center; width: 27px; height: 27px; border: 2px solid white; border-radius: 50%; background: #15883e; color: white; }
 .step-icon i .icon { width: 16px; height: 16px; stroke-width: 3; }
+
+/* Install */
+.install-bar { display: flex; align-items: center; gap: 8px; margin: 4px var(--pad) 8px; padding: 10px 6px 10px 14px; border-radius: 14px; background: var(--fill); }
+.install-bar span { flex: 1; min-width: 0; }
+.install-bar strong, .install-bar small { display: block; }
+.install-bar small { color: var(--muted); font-size: 13px; }
+.install-bar .primary { min-height: 40px; padding: 0 18px; }
+.install-bar button:last-child { width: 44px; min-height: 44px; font-size: 24px; }
+.install-steps { margin: 0 0 16px; padding-left: 22px; }
+.install-steps li { padding: 6px 0; }
 
 /* Settings */
 body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
