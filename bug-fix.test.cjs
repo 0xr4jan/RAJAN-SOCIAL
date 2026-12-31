@@ -34,7 +34,7 @@ function reel({writeFails=false,ambiguous=false,deleteFails=false,storageFails=f
  Object.defineProperty(window.document.querySelector('input[type=file]'),'files',{value:[{type:'video/mp4',size:1000}]});
  const stored=new Set(initial?[path]:[]),alerts=[];let metadata=initial,failStorage=storageFails;
  const ref={id:'r1',get:async()=>({exists:metadata,data:()=>({userId:'a',storagePath:path})}),set:async()=>{if(ambiguous)metadata=true;if(writeFails)throw Error('write failed');metadata=true},delete:async()=>{if(deleteFails)throw Error('delete failure');metadata=false}};
- const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
+ const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},startRajanSaving:()=>()=>{},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
  return {api,stored,alerts,metadata:()=>metadata,restore:()=>failStorage=false,localStorage:window.localStorage};
 }
 test('failed metadata publication cleans orphan video',async()=>{
@@ -303,4 +303,14 @@ test('pasting six Hindi digits with spaces verifies once without truncation', as
  input.value='१२३ ४५६'.slice(0,input.maxLength);
  await input.oninput();
  assert.equal(replies.length,0);
+});
+
+test('every file names the same version, or members would not be offered the update',()=>{
+ const read=file=>fs.readFileSync(__dirname+'/public/'+file,'utf8');
+ const version=/RAJAN_VERSION = 'v(\d+)'/.exec(read('js/settings.js'))[1];
+ assert.ok(read('sw.js').startsWith('const CACHE_NAME = "rajan-social-social-v'+version+'";'));
+ for(const file of ['index.html','sw.js','privacy.html','js/essentials.js'])
+  for(const [link,found] of read(file).matchAll(/\?v=(?:social-v)?(\d+)/g))assert.equal(found,version,file+': '+link);
+ const scripts=[...read('index.html').matchAll(/src="(js\/[^"]+)"/g)].map(match=>match[1]);
+ for(const script of scripts)assert.ok(read('sw.js').includes('"./'+script+'"'),script+' is missing in sw.js');
 });
