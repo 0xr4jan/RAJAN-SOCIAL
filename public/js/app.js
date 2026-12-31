@@ -553,6 +553,7 @@ async function uploadPost() {
     }
 
     button.disabled = true;
+    const saved = startRajanSaving();
     if (status) status.textContent = "Photo compress aur save ho rahi hai...";
 
     try {
@@ -585,6 +586,7 @@ async function uploadPost() {
         if (status) status.textContent = "Upload failed: " + message;
         alert("Post save nahi hui: " + message);
     } finally {
+        saved();
         button.disabled = false;
     }
 }
@@ -1406,6 +1408,7 @@ async function uploadRajanReel() {
 
     button.disabled = true;
     button.textContent = "Sharing...";
+    const saved = startRajanSaving();
 
     let storagePath = "";
     let published = false;
@@ -1460,6 +1463,7 @@ async function uploadRajanReel() {
         }
         alert(published ? "Short post ho gayi. Feed reload karein." : "Short post status check karein: " + (error.message || error));
     } finally {
+        saved();
         button.disabled = false;
         button.textContent = "Share short";
     }

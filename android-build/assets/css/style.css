@@ -477,6 +477,12 @@ button.follow:not(.following):not(.card-head *) { background: var(--aqua); color
 .install-bar strong, .install-bar small { display: block; }
 .install-bar small { font-size: 13px; }
 .install-bar button:last-child { width: 44px; min-height: 44px; font-size: 24px; }
+.update-bar { position: fixed; z-index: 19; bottom: calc(var(--nav) + 12px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: min(100% - 24px, 440px); padding: 10px 6px 10px 16px; border-radius: var(--card); background: #0c2e36; box-shadow: 0 6px 28px #00000080; }
+.login ~ .update-bar { bottom: calc(12px + env(safe-area-inset-bottom)); }
+.update-bar span { flex: 1; min-width: 0; }
+.update-bar strong, .update-bar small { display: block; }
+.update-bar small { font-size: 13px; }
+.update-bar button:last-child { width: 44px; min-height: 44px; font-size: 24px; }
 .install-steps { margin: 0 0 16px; padding-left: 22px; }
 .install-steps li { padding: 6px 0; }
 
