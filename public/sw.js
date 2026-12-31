@@ -1,20 +1,22 @@
-const CACHE_NAME = "rajan-social-social-v45";
+const CACHE_NAME = "rajan-social-social-v48";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=45",
-  "./js/essentials.js?v=social-v45",
-  "./js/docs-worker.js?v=social-v45",
-  "./js/app.js?v=social-v45",
-  "./js/settings.js?v=social-v45",
-  "./js/safety.js?v=social-v45",
-  "./js/account-delete.js?v=social-v45",
-  "./js/stories.js?v=social-v45",
-  "./js/story-audio.js?v=social-v45",
-  "./js/story-editor.js?v=social-v45",
-  "./js/install.js?v=social-v45",
-  "./js/share-video.js?v=social-v45",
-  "./js/update.js?v=social-v45",
+  "./privacy.html",
+  "./css/style.css?v=48",
+  "./js/essentials.js?v=social-v48",
+  "./js/docs-worker.js?v=social-v48",
+  "./js/ai-caption.js?v=social-v48",
+  "./js/app.js?v=social-v48",
+  "./js/settings.js?v=social-v48",
+  "./js/safety.js?v=social-v48",
+  "./js/account-delete.js?v=social-v48",
+  "./js/stories.js?v=social-v48",
+  "./js/story-audio.js?v=social-v48",
+  "./js/story-editor.js?v=social-v48",
+  "./js/install.js?v=social-v48",
+  "./js/share-video.js?v=social-v48",
+  "./js/update.js?v=social-v48",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -94,7 +96,7 @@ self.addEventListener("fetch", event => {
     event.respondWith(app
       ? Promise.race([page.catch(() => null), new Promise(resolve => setTimeout(resolve, 1000, null))])
           .then(async response => response || await saved() || page)
-      : page.catch(saved));
+      : page.catch(async () => await caches.match(request) || saved()));
     return;
   }
 
