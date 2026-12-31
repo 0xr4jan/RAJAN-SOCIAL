@@ -15,7 +15,7 @@ android {
         // the status bar and the Back button work, so raise it together with those.
         targetSdk = 28
         versionCode = 14
-        versionName = "34"
+        versionName = "35"
         manifestPlaceholders["appLabel"] = "Social"
     }
 
