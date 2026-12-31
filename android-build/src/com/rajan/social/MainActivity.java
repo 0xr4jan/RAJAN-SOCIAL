@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -47,15 +48,31 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
+    // Light screens get a white status bar with dark icons, the Reels screen a dark one.
+    private void setDarkBars(boolean dark) {
+        getWindow().setStatusBarColor(dark ? Color.rgb(12, 16, 20) : Color.WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(
+            dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        );
+    }
+
+    private class PageBridge {
+        @JavascriptInterface
+        public void setDarkBars(final boolean dark) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    MainActivity.this.setDarkBars(dark);
+                }
+            });
+        }
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
 
-        // White system bar with dark icons, to match the app's light screens.
-        getWindow().setStatusBarColor(Color.WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        );
+        setDarkBars(false);
 
         webView = new WebView(this);
 
@@ -68,6 +85,8 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(
             WebSettings.MIXED_CONTENT_NEVER_ALLOW
         );
+
+        webView.addJavascriptInterface(new PageBridge(), "SocialAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
