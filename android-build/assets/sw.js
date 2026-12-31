@@ -1,18 +1,18 @@
-const CACHE_NAME = "rajan-social-social-v36";
+const CACHE_NAME = "rajan-social-social-v39";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./css/style.css?v=36",
-  "./js/essentials.js?v=social-v36",
-  "./js/docs-worker.js?v=social-v36",
-  "./js/app.js?v=social-v36",
-  "./js/settings.js?v=social-v36",
-  "./js/safety.js?v=social-v36",
-  "./js/account-delete.js?v=social-v36",
-  "./js/stories.js?v=social-v36",
-  "./js/story-audio.js?v=social-v36",
-  "./js/story-editor.js?v=social-v36",
-  "./js/install.js?v=social-v36",
+  "./css/style.css?v=39",
+  "./js/essentials.js?v=social-v39",
+  "./js/docs-worker.js?v=social-v39",
+  "./js/app.js?v=social-v39",
+  "./js/settings.js?v=social-v39",
+  "./js/safety.js?v=social-v39",
+  "./js/account-delete.js?v=social-v39",
+  "./js/stories.js?v=social-v39",
+  "./js/story-audio.js?v=social-v39",
+  "./js/story-editor.js?v=social-v39",
+  "./js/install.js?v=social-v39",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -23,7 +23,8 @@ const APP_FILES = [
 self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_FILES))
+      // Straight from the site: the browser may still hold the page of the version before.
+      .then(cache => cache.addAll(APP_FILES.map(file => new Request(file, {cache: "reload"}))))
       .then(() => self.skipWaiting())
   );
 });

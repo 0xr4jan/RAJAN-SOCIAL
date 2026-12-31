@@ -2,13 +2,31 @@
 // the phone's Back button, logged-in devices and the first tour.
 // Loaded before app.js, so nothing here may use app.js until a function is called.
 
+// Phones that stopped at iOS 15 do not have this, and every request that uses it would fail there.
+// Firebase comes from another server. Without it nothing works, so this says why instead of showing the logo for ever.
+if (typeof firebase === 'undefined') {
+    document.documentElement.classList.remove('opening');
+    document.body.innerHTML = '<div class="login"><h1>Social</h1><p class="otp-status" role="status">Internet connection check karein.</p>' +
+        '<button class="primary" type="button" onclick="location.reload()">Dobara try karein</button></div>';
+    window.addEventListener('online', () => location.reload(), {once: true});
+}
+
+AbortSignal.timeout ||= time => {
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), time);
+    return stop.signal;
+};
+
 // ================= LIMITS PER MEMBER =================
 // firestore.rules enforces the same numbers. One member cannot use up the free daily quota of everyone.
 
 const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30};
 
 async function addRajanCounted(kind, ref, data) {
-    rajanOwnPhotos = null;
+    try { await saveRajanCounted(kind, ref, data); }
+    finally { rajanOwnPhotos = null; }
+}
+async function saveRajanCounted(kind, ref, data) {
     const mine = db.collection('limits').doc(rajanSocialUser().uid);
     let used;
     try { used = (await mine.get({source: 'server'})).data()?.[kind]; }
@@ -73,15 +91,42 @@ async function rajanCount(parent, name, where = []) {
 // Pictures are stored inside their documents. The Firebase library always fetches whole documents,
 // so a list that only needs names or times asks the server for just those fields.
 
-async function rajanFields(name, limit, fields, where) {
+async function rajanFields(name, limit, fields, where, order = {orderBy: [{field: {fieldPath: 'createdAt'}, direction: 'DESCENDING'}]}) {
     const answer = await askRajanServer('', 'runQuery', {structuredQuery: {
         select: {fields: fields.map(fieldPath => ({fieldPath}))},
         from: [{collectionId: name}],
         ...(where && {where}),
-        orderBy: [{field: {fieldPath: 'createdAt'}, direction: 'DESCENDING'}],
+        ...order,
         limit
     }});
-    return answer.filter(row => row.document).map(({document}) => ({id: document.name.split('/').pop(), fields: document.fields || {}}));
+    return answer.filter(row => row.document).map(({document}) =>
+        ({id: document.name.split('/').pop(), path: document.name, fields: document.fields || {}}));
+}
+
+// All photos, shorts or reposts of a member, newest first, as [{id}, ...]. Firestore can only sort them
+// itself with an index of its own, so their times are fetched and sorted here.
+async function rajanOwnItems(kind, uid) {
+    // The rules allow at most 101 reposts in one answer.
+    const found = [], size = 100;
+    try {
+        for (let startAt; ;) {
+            const page = await rajanFields(kind, size, ['createdAt'],
+                {fieldFilter: {field: {fieldPath: 'userId'}, op: 'EQUAL', value: {stringValue: uid}}},
+                {orderBy: [{field: {fieldPath: '__name__'}}], ...(startAt && {startAt})});
+            found.push(...page.map(({id, fields}) => ({id, time: Date.parse(fields.createdAt?.timestampValue) || 0})));
+            if (page.length < size) return found.sort((a, b) => b.time - a.time);
+            startAt = {values: [{referenceValue: page.at(-1).path}], before: false};
+        }
+    } catch (error) {
+        console.warn('Own items:', error);
+        const list = await db.collection(kind).where('userId', '==', uid).limit(48).get({source: 'server'});
+        return list.docs.map(doc => ({id: doc.id, doc, time: rajanPhotoTime(doc)})).sort((a, b) => b.time - a.time || 0);
+    }
+}
+// The whole documents of some of them. One that was deleted in the meantime is left out.
+async function rajanItemDocs(kind, items) {
+    const docs = await Promise.all(items.map(({id, doc}) => doc || rajanContentDoc(kind, id)));
+    return docs.filter(doc => doc.exists);
 }
 async function rajanNewestAuthors(kind, limit) {
     try {
@@ -110,7 +155,7 @@ function rajanWorkerFetch(url, init, time) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v38');
+            const worker = new Worker('js/docs-worker.js?v=social-v39');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -254,7 +299,7 @@ function restoreRajanDraft(name, input) {
     if (!input.value) input.value = localStorage.getItem(rajanDraftKey(name)) || '';
 }
 function clearRajanDrafts() {
-    Object.keys(localStorage).filter(key => key.startsWith('rajan_draft:')).forEach(key => localStorage.removeItem(key));
+    Object.keys(localStorage).filter(key => /^rajan_(reel_)?draft:/.test(key)).forEach(key => localStorage.removeItem(key));
 }
 document.addEventListener('input', ({target}) => {
     if (!auth.currentUser) return;
@@ -269,11 +314,13 @@ const rajanScreens = () => ({shorts: showReels, search: showSearch, chats: showM
 
 // Every screen names itself, so a reload or a link opens it again. up is where Back leads.
 let rajanBackWatcher = null;
+let rajanUp = null;
 let rajanScreen = null;
 function rajanAt(name, up) {
     // A screen that is drawn at once would otherwise keep the scroll position of the one before.
     if (name !== rajanScreen) window.scrollTo(0, 0);
     rajanScreen = name;
+    rajanUp = up;
     window.history.replaceState(null, '', window.location.pathname + (name && '#' + name));
     rajanBackWatcher?.destroy();
     rajanBackWatcher = null;
@@ -282,6 +329,18 @@ function rajanAt(name, up) {
     if (!up || !window.CloseWatcher || !matchMedia('(pointer: coarse)').matches) return;
     rajanBackWatcher = new window.CloseWatcher();
     rajanBackWatcher.onclose = () => { rajanBackWatcher = null; up(); };
+}
+
+// The Android app calls this for its Back button, because the screens are not in the browser's history.
+// Returns false on the first screen, where Back leaves the app.
+function rajanBack() {
+    const open = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (open) {
+        // As in Chrome, a dialog can ask first, for example before an unfinished story is lost.
+        if (open.dispatchEvent(new Event('cancel', {cancelable: true}))) open.close();
+    } else if (rajanUp) rajanUp();
+    else return false;
+    return true;
 }
 
 function openRajanAddress(hash) {

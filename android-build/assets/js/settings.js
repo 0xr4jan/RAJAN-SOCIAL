@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v36';
+const RAJAN_VERSION = 'v39';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -199,8 +199,7 @@ async function yourActivityPanel() {
     let removers = new Map();
     const picked = new Set();
     const mine = kind => async () => {
-        const docs = kind === 'posts' ? await rajanDocs(kind, {where: ['userId', '==', uid], limit: 48})
-            : (await db.collection(kind).where('userId', '==', uid).limit(48).get()).docs;
+        const docs = await rajanItemDocs(kind, (await rajanOwnItems(kind, uid)).slice(0, 48));
         if (kind === 'reposts') return rajanRepostTiles(docs);
         const found = new Map();
         const tiles = docs.map(doc => {
