@@ -16,7 +16,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v28';
+const RAJAN_VERSION = 'v29';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -199,9 +199,9 @@ async function yourActivityPanel() {
     };
     let version = 0;
     const kinds = [
-        ['Likes', liked, 'Your likes on the newest 30 photos and 30 clips.'],
+        ['Likes', liked, 'Your likes on the newest 30 photos and 30 shorts.'],
         ['Photos', mine('posts'), 'Photos you shared.'],
-        ['Clips', mine('reels'), 'Clips you shared.'],
+        ['Shorts', mine('reels'), 'Shorts you shared.'],
         ['Reposts', mine('reposts'), 'Posts you reposted.']
     ];
     for (const [label, load, hint] of kinds) {
@@ -254,7 +254,7 @@ function privacyPanel() {
     const view = panel('Account privacy');
     view.append(element('p', 'All accounts on Social are public to signed-in members. A private account is not available yet.', 'note-hint'),
         rajanFacts([
-            ['Photos and clips', 'All signed-in members'],
+            ['Photos and shorts', 'All signed-in members'],
             ['Likes, comments, follows, reposts', 'All verified members'],
             ['Story and note', 'All verified members, for 24 hours'],
             ['Close Friends story', 'Only the people on your list, for 24 hours'],
@@ -281,7 +281,7 @@ function hiddenWordsPanel() {
         view.close();
     });
     save.className = 'primary';
-    view.append(element('p', 'Posts, clips and comments with these words are hidden from you. Other members still see them. Separate words with commas.', 'muted note-hint'), input, save);
+    view.append(element('p', 'Posts, shorts and comments with these words are hidden from you. Other members still see them. Separate words with commas.', 'muted note-hint'), input, save);
 }
 
 function invitePanel() {
@@ -314,12 +314,12 @@ function mutedPanel() {
         if (!muted.length) list.append(element('p', 'No muted accounts.', 'empty'));
     };
     draw();
-    view.append(element('p', "You don't see posts, clips, stories or notes from muted accounts. They are not told. To mute someone, open their profile or the menu on their post.", 'muted note-hint'), list);
+    view.append(element('p', "You don't see posts, shorts, stories or notes from muted accounts. They are not told. To mute someone, open their profile or the menu on their post.", 'muted note-hint'), list);
 }
 
 function countsPanel() {
     panel('Like and share counts').append(rajanSwitch('Hide like and repost counts',
-        'You will not see totals on photos and clips. Other members still do.',
+        'You will not see totals on photos and shorts. Other members still do.',
         !!rajanSettings().hideCounts, hideCounts => saveRajanSettings({hideCounts})));
 }
 
@@ -331,7 +331,7 @@ function accessibilityPanel() {
 
 function dataPanel() {
     panel('Data usage and media quality').append(rajanSwitch('Data saver',
-        'Clips do not load or play until you tap them.',
+        'Shorts do not load or play until you tap them.',
         !!rajanSettings().dataSaver, dataSaver => saveRajanSettings({dataSaver})));
 }
 
@@ -339,8 +339,8 @@ function helpPanel() {
     const view = panel('Help');
     for (const [question, answer] of [
         ['I forgot my password', 'Open Account and tap Change password. If you are logged out, type your email on the login page and tap Forgot password.'],
-        ['My clip does not upload', 'Use an MP4 or WebM video of up to 50 MiB, and a verified email address.'],
-        ['How do I delete a photo or clip?', 'Tap the three dots on your own photo or clip, then Delete.'],
+        ['My short does not upload', 'Use an MP4 or WebM video of up to 50 MiB, and a verified email address.'],
+        ['How do I delete a photo or short?', 'Tap the three dots on your own photo or short, then Delete.'],
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
     ]) {
@@ -382,7 +382,7 @@ async function showSettings() {
         ]],
         ['How you use Social', [
             ['bookmark', 'Saved', savedPanel],
-            ['activity', 'Your activity', yourActivityPanel, null, 'likes photos clips reels reposts'],
+            ['activity', 'Your activity', yourActivityPanel, null, 'likes photos shorts clips reels reposts'],
             ['bell', 'Notifications', notificationsPanel, null, 'likes comments followers'],
             ['clock', 'Time management', timePanel, () => rajanMinutes((rajanTime().days || {})[rajanDay()]), 'reminder daily limit']
         ]],
@@ -394,14 +394,14 @@ async function showSettings() {
             ['send', 'Message requests', () => { showMessages(); document.getElementById('requestsButton').click(); }],
             ['tagged', 'Tags and mentions', async () => {
                 await showProfile();
-                return switchRajanProfileTab('tagged', document.querySelector('[aria-label="Tagged clips"]'));
+                return switchRajanProfileTab('tagged', document.querySelector('[aria-label="Tagged shorts"]'));
             }],
             ['words', 'Hidden Words', hiddenWordsPanel, () => count(rajanSettings().hiddenWords?.length), 'comments filter'],
             ['addPerson', 'Follow and invite friends', invitePanel, null, 'share']
         ]],
         ['What you see', [
             ['bellOff', 'Muted', mutedPanel, () => count(Object.keys(rajanSettings().muted || {}).length)],
-            ['heart', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
+            ['like', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
         ['Your app and media', [
             ...(canInstallRajan() ? [['install', 'Install app', installRajanApp, null, 'download phone home screen']] : []),

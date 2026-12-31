@@ -52,8 +52,6 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 textarea { resize: vertical; }
 .icon { display: block; width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .icon.filled { fill: currentColor; }
-/* The middle of a pressed marigold flower. */
-.icon.filled circle { fill: var(--marigold); stroke: var(--marigold); }
 .muted { color: var(--muted); }
 .empty { grid-column: 1 / -1; padding: 48px var(--pad); text-align: center; color: var(--muted); }
 .mark { display: block; flex: none; width: 1.15em; height: 1em; }
@@ -165,8 +163,8 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .action-bar { display: flex; align-items: center; gap: 6px; padding-top: 10px; }
 .action-bar button { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 46px; min-height: 42px; padding: 0 11px; border-radius: 21px; background: var(--fill); font-weight: 600; }
 .action-bar .icon { width: 22px; height: 22px; }
-.action-bar .liked { background: #fde3d8; color: #a83508; }
-.action-bar .liked .icon { color: var(--ember); }
+.action-bar .liked { background: #ffe2a3; }
+.action-bar .liked .icon { fill: var(--marigold); }
 .action-bar .reposted { background: #cfe6e4; color: var(--brand); }
 .views { display: flex; align-items: center; gap: 5px; font-weight: 600; }
 .views .icon { width: 18px; height: 18px; }
@@ -211,8 +209,8 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .reel-card .action-bar { position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 8px; padding: 0; }
 .reel-card .action-bar button { flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 0 8px; border-radius: 18px; background: var(--night-2); }
 .reel-card .action-bar .save { margin: 0; }
-.reel-card .action-bar .liked { background: #5a2a17; color: #ffd9c8; }
-.reel-card .action-bar .liked .icon { color: #ff7a47; }
+.reel-card .action-bar .liked { background: var(--marigold); color: var(--ink); }
+.reel-card .action-bar .liked .icon { fill: white; }
 .reel-card .action-bar .reposted { background: #1c6a6f; color: white; }
 /* Who made it: a chip on the top edge of the video. */
 .reel-card > .card-head { position: absolute; z-index: 3; top: 10px; left: 22px; right: 22px; padding: 0; }
@@ -275,7 +273,8 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .story-bar > button { display: grid; place-items: center; flex: none; min-width: 48px; min-height: 48px; border-radius: 18px; background: var(--night-2); font-weight: 600; }
 .story-bar .story-send { display: none; background: var(--marigold); color: var(--ink); }
 .story-bar input:focus ~ .story-send, .story-bar input:not(:placeholder-shown) ~ .story-send { display: grid; padding: 0 14px; }
-.story-bar .liked { color: #ff7a47; }
+.story-bar .liked { background: var(--marigold); color: var(--ink); }
+.story-bar .liked .icon { fill: white; }
 .story-sent { position: absolute; bottom: calc(100% + 18px); left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 18px; background: var(--marigold); color: var(--ink); font-weight: 600; }
 .story-sent:empty { display: none; }
 .story-bar.own { gap: 6px; }
@@ -287,7 +286,8 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .story-caption { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; padding: 40px 18px 18px; background: linear-gradient(#06282c00, #06282cd1); font-size: 17px; overflow-wrap: anywhere; pointer-events: none; }
 .close-badge { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
 .close-badge .icon { width: 14px; height: 14px; color: #ff7a47; }
-.viewer-heart { display: grid; color: var(--ember); }
+.viewer-heart { display: grid; }
+.viewer-heart .icon { fill: var(--marigold); }
 .highlight-form { display: flex; gap: 8px; margin-bottom: 10px; }
 .highlight-form button { flex: none; padding: 0 18px; border-radius: 12px; font-weight: 600; }
 .archive-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }

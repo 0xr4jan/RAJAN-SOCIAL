@@ -264,16 +264,16 @@ async function run() {
   check(b.el('#storiesList').textContent.includes('@alpha'), '24h story appears for a second verified user');
   await b.el('#storiesList .story:nth-child(2)').onclick();
   check(
-    !!b.el('.story-view[open] .story-photo') && !b.find('More') && !!b.find('Send a flower'),
+    !!b.el('.story-view[open] .story-photo') && !b.find('More') && !!b.find('Send a like'),
     'photo story opens full screen without owner controls',
   );
   b.el('.story-bar input').value = 'Nice view';
   await b.find('Send').onclick();
-  await b.find('Send a flower').onclick();
-  await b.find('Send a flower').onclick();
+  await b.find('Send a like').onclick();
+  await b.find('Send a like').onclick();
   const replies = await b.db.collection('chats').doc([a.uid, b.uid].sort().join('_')).collection('messages').orderBy('createdAt').get();
   check(
-    replies.docs.map((m) => m.data().text).join('|') === 'Replied to your story: Nice view|Reacted to your story: 🌼',
+    replies.docs.map((m) => m.data().text).join('|') === 'Replied to your story: Nice view|Reacted to your story: 👍',
     'story reply and a single heart arrive as messages',
   );
   b.el('dialog[open]').close();
@@ -396,10 +396,10 @@ async function run() {
   await wait(() => b.el('.load-reel'));
   await a.api.showProfile();
   await a.api.switchRajanProfileTab('tagged', a.el('.profile-tabs button:nth-child(4)'));
-  check(a.el('#profileGrid').textContent === 'No tagged clips yet.', 'tagged tab is empty for an untagged member');
+  check(a.el('#profileGrid').textContent === 'No tagged shorts yet.', 'tagged tab is empty for an untagged member');
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(
-    !a.el('#profileGrid').textContent.includes('Your clips will appear here.') &&
+    !a.el('#profileGrid').textContent.includes('Your shorts will appear here.') &&
       a.el('#profileGrid').children.length === 2,
     'own reels tab displays both reels',
   );
@@ -505,7 +505,7 @@ async function run() {
       a.d.querySelectorAll('.story-progress span').length === 2,
     'two public stories play in order, without the Close Friends one',
   );
-  await a.find('Send a flower').onclick();
+  await a.find('Send a like').onclick();
   await a.find('Next story').onclick();
   check(a.el('.story-caption').textContent === 'Doosri' && !a.el('.story-bar .liked'), 'tapping moves to the next story of the same member');
   a.el('.story-view').close();
@@ -520,7 +520,7 @@ async function run() {
   await wait(() => b.el('.rs-panel[open] .person'));
   check(
     b.el('.rs-panel[open] h2').textContent === 'Seen by 1' && b.el('.rs-panel[open]').textContent.includes('@alpha') && !!b.el('.viewer-heart'),
-    'the author sees who viewed the story and who sent a heart',
+    'the author sees who viewed the story and who sent a like',
   );
   b.el('.rs-panel[open]').close();
   await b.find('Highlight').onclick();
