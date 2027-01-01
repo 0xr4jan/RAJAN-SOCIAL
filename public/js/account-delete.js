@@ -115,7 +115,8 @@ async function deleteRajanData(user, tell) {
     const chats = await db.collection('chats').where('members', 'array-contains', uid).get({source: 'server'});
     await inRajanGroups(chats.docs, 5, chat => leaveRajanChat(chat, uid));
     await deleteRajanRefs([db.collection('notes').doc(uid), db.collection('avatars').doc(uid)]);
-    // Rules from before promotions and public profiles refuse these, and then there is nothing to delete.
+    // Rules from before collabs, promotions and public profiles refuse these, and then there is nothing to delete.
+    for (const field of ['ownerId', 'partnerId']) await deleteRajanFound(own('collabs', field), 50).catch(error => { if (error.code !== 'permission-denied') throw error; });
     await deleteRajanFound(own('promotions', 'ownerId'), 50).catch(error => { if (error.code !== 'permission-denied') throw error; });
     await db.collection('profiles').doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
     // Rules from before v68 do not know these, and then there is nothing to delete.

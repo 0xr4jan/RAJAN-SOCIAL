@@ -261,15 +261,16 @@ async function publicCard(uid) {
     grid.setAttribute('aria-live', 'polite');
     view.append(tabs, grid);
     const lists = {};
-    const ask = kind => lists[kind] = rajanOwnItems(kind, uid).catch(error => { delete lists[kind]; throw error; });
+    const find = kind => kind === 'reels' ? rajanProfileShorts(uid) : rajanOwnItems(kind, uid);
+    const ask = kind => lists[kind] = find(kind).catch(error => { delete lists[kind]; throw error; });
     // The list of the last visit is used at once. When something was added or deleted since, the tab is drawn again.
     const listOf = async (kind, again) => {
         if (lists[kind]) return lists[kind];
-        const saved = await readRajanCopy(auth.currentUser.uid, 'items-' + kind + '-' + uid);
+        const saved = await readRajanCopy(auth.currentUser.uid, 'items-' + (kind === 'reels' ? 'shorts' : kind) + '-' + uid);
         if (lists[kind] || !saved) return lists[kind] || ask(kind);
         lists[kind] = Promise.resolve(saved);
         const ids = list => list.map(({id}) => id).join();
-        rajanOwnItems(kind, uid).then(list => {
+        find(kind).then(list => {
             lists[kind] = Promise.resolve(list);
             if (ids(list) !== ids(saved)) again();
         }).catch(error => { delete lists[kind]; console.warn('Profile list:', error); });

@@ -1111,6 +1111,66 @@ test('groups: everyone finds them, only people who joined write, and the total f
  await assertSucceeds(deleteDoc(doc(jana,'groups',G,'posts',P)));
 });
 
+test('collabs: the owner of a Short invites, only the invited member accepts, and both can end it',async()=>{
+ const pia=asMember('pia'),quin=asMember('quin'),rosa=asMember('rosa');
+ for(const [db,uid] of [[pia,'pia'],[quin,'quin'],[rosa,'rosa']])await signup(db,uid,uid);
+ const postedAt=new Date('2027-01-01T10:00:00.123Z');
+ await admin(async db=>{for(const id of ['pia-one','pia-two','pia-three'])await setDoc(doc(db,'reels',id),{...reel('pia'),createdAt:postedAt});});
+ const at=(db,id='pia-one')=>doc(db,'collabs',id);
+ const ask=(extra={})=>({reelId:'pia-one',ownerId:'pia',partnerId:'quin',status:'invited',postedAt,createdAt:serverTimestamp(),...extra});
+ const answer=(status,extra={})=>({status,answeredAt:serverTimestamp(),...extra});
+ for(const bad of [{status:'accepted'},{partnerId:'pia'},{partnerId:'nobody'},{postedAt:new Date()},{createdAt:new Date(0)},{answeredAt:serverTimestamp()},{ownerId:'quin'},{reelId:'pia-two'}])
+  await assertFails(setDoc(at(pia),ask(bad)));
+ await assertFails(setDoc(at(quin),ask({ownerId:'quin',partnerId:'rosa'})));
+ await assertFails(setDoc(at(pia,'missing'),ask({reelId:'missing'})));
+ await assertFails(setDoc(at(env.authenticatedContext('pia',{email_verified:false}).firestore()),ask()));
+ await assertSucceeds(getDoc(at(rosa)));
+ await assertSucceeds(setDoc(at(pia),ask()));
+ // While it waits only the two know of it, and nobody but the partner can accept.
+ const list=(db,...by)=>getDocs(query(collection(db,'collabs'),...by,limit(50)));
+ await assertFails(getDoc(at(rosa)));await assertSucceeds(getDoc(at(quin)));
+ await assertSucceeds(list(quin,where('partnerId','==','quin'),where('status','==','invited')));
+ await assertFails(list(rosa,where('partnerId','==','quin'),where('status','==','invited')));
+ await assertFails(updateDoc(at(pia),answer('accepted')));
+ await assertFails(updateDoc(at(rosa),answer('accepted')));
+ await assertFails(updateDoc(at(quin),answer('accepted',{ownerId:'rosa'})));
+ await assertFails(setDoc(at(pia),ask({partnerId:'rosa'})));
+ await assertSucceeds(updateDoc(at(quin),answer('accepted')));
+ // Everyone sees it now, by member and by the Shorts on screen.
+ assert.equal((await assertSucceeds(list(rosa,where('partnerId','==','quin'),where('status','==','accepted')))).size,1);
+ assert.equal((await assertSucceeds(list(rosa,where('status','==','accepted'),where('reelId','in',['pia-one','pia-two'])))).size,1);
+ await assertFails(list(rosa));await assertFails(list(anon,where('status','==','accepted')));
+ await assertFails(deleteDoc(at(rosa)));await assertFails(deleteDoc(at(quin)));
+ // The partner leaves and cannot be asked again for this Short. Another member can.
+ await assertSucceeds(updateDoc(at(quin),answer('declined')));
+ await assertFails(updateDoc(at(quin),answer('accepted')));
+ await assertFails(deleteDoc(at(pia)));
+ await assertFails(setDoc(at(pia),ask()));
+ await assertSucceeds(setDoc(at(pia),ask({partnerId:'rosa'})));
+ await assertSucceeds(updateDoc(at(rosa),answer('accepted')));
+ await assertSucceeds(deleteDoc(at(pia)));
+ // A block stops invitations and answers.
+ await assertSucceeds(setDoc(at(pia,'pia-two'),ask({reelId:'pia-two'})));
+ await assertSucceeds(setDoc(doc(quin,'blocks/quin_pia'),{ownerId:'quin',blockedId:'pia',createdAt:serverTimestamp()}));
+ await assertFails(updateDoc(at(quin,'pia-two'),answer('accepted')));
+ await assertSucceeds(updateDoc(at(quin,'pia-two'),answer('declined')));
+ await assertFails(setDoc(at(pia,'pia-three'),ask({reelId:'pia-three'})));
+ // It goes with the Short, and with an account that is being deleted.
+ await assertSucceeds(deleteDoc(doc(pia,'reels/pia-two')));await assertSucceeds(deleteDoc(at(pia,'pia-two')));
+ await assertSucceeds(setDoc(at(pia,'pia-three'),ask({reelId:'pia-three',partnerId:'rosa'})));
+ await admin(db=>deleteDoc(doc(db,'reels/pia-three')));
+ await assertFails(updateDoc(at(rosa,'pia-three'),answer('accepted')));
+ await assertSucceeds(updateDoc(profile(rosa,'rosa'),{leavingAt:serverTimestamp()}));
+ await assertSucceeds(deleteDoc(at(rosa,'pia-three')));
+});
+
+test('deleting something that is already gone is not refused, but nothing of others can be deleted',async()=>{
+ const sara=asMember('sara'),tom=asMember('tom');
+ const paths=['posts/sara-gone','reels/sara-gone','promotions/reels_sara-gone','collabs/sara-gone'];
+ for(const path of paths){await assertSucceeds(deleteDoc(doc(sara,path)));await assertFails(deleteDoc(doc(anon,path)));}
+ await admin(async db=>{for(const path of paths)await setDoc(doc(db,path),{userId:'sara',ownerId:'sara',partnerId:'rosa',status:'accepted'});});
+ for(const path of paths){await assertFails(deleteDoc(doc(tom,path)));await assertSucceeds(deleteDoc(doc(sara,path)));}
+});
 test('badges: only moderators give them, they protect the username, and they end with it',async()=>{
  const [vera,wes,mod]=['vera','wes','markmod'].map(asMember),at=(db,path)=>doc(db,path);
  await signup(vera,'vera','vera_7');await signup(wes,'wes','wes');

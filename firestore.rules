@@ -559,7 +559,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption'])
         && validPostCaption(request.resource.data.get('caption', null))
         && !promotionOpen('posts_' + postId);
-      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+      // A delete that is sent twice, after its answer was lost, must not fail.
+      allow delete: if (signedIn() && (resource == null || resource.data.userId == request.auth.uid))
         || moderator();
     }
 
@@ -632,7 +633,8 @@ service cloud.firestore {
         )
         && request.resource.data.createdAt == request.time;
 
-      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+      // A delete that is sent twice, after its answer was lost, must not fail.
+      allow delete: if (signedIn() && (resource == null || resource.data.userId == request.auth.uid))
         || moderator();
 
       allow update: if false;
@@ -871,7 +873,50 @@ service cloud.firestore {
         || (resource.data.status == 'active' && request.resource.data.status == 'stopped'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endsAt'])
           && request.resource.data.endsAt == request.time));
-      allow delete: if verified() && (resource.data.ownerId == request.auth.uid || moderator());
+      // The app deletes this with every post. A refusal would also send the writes beside it again.
+      allow delete: if verified() && (resource == null || resource.data.ownerId == request.auth.uid || moderator());
+    }
+
+    // A Short with two authors, one document per Short and named like it. The member who posted it invites,
+    // and only the invited member can accept. Nobody is named on a Short without having agreed.
+    match /collabs/{reelId} {
+      function validInvite(data) {
+        let short = get(/databases/$(database)/documents/reels/$(reelId)).data;
+        return data.keys().hasOnly(['reelId', 'ownerId', 'partnerId', 'status', 'postedAt', 'createdAt'])
+          // Lists cannot ask for document names under these rules, so the name is a field as well.
+          && data.reelId == reelId
+          && data.ownerId == request.auth.uid
+          && short.userId == request.auth.uid
+          && data.postedAt == short.createdAt
+          && validUid(data.partnerId)
+          && data.partnerId != request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(data.partnerId))
+          && unblockedPair([data.ownerId, data.partnerId])
+          && data.status == 'invited'
+          && data.createdAt == request.time;
+      }
+      allow get: if verified() && (resource == null || resource.data.status == 'accepted'
+        || resource.data.ownerId == request.auth.uid || resource.data.partnerId == request.auth.uid);
+      allow list: if verified() && request.query.limit <= 101 && (resource.data.status == 'accepted'
+        || resource.data.ownerId == request.auth.uid || resource.data.partnerId == request.auth.uid);
+      allow create: if verified() && validInvite(request.resource.data);
+      // Someone who said no cannot be asked again for the same Short, but another member can.
+      allow update: if verified() && (
+        (resource.data.ownerId == request.auth.uid && resource.data.status == 'declined'
+          && request.resource.data.partnerId != resource.data.partnerId
+          && validInvite(request.resource.data))
+        || (resource.data.partnerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answeredAt'])
+          && request.resource.data.answeredAt == request.time
+          && ((resource.data.status == 'invited' && request.resource.data.status == 'accepted'
+              && visibleContent('reels', reelId)
+              && unblockedPair([resource.data.ownerId, resource.data.partnerId]))
+            || (resource.data.status in ['invited', 'accepted'] && request.resource.data.status == 'declined'))));
+      // The app deletes this with every Short, whether there was an invitation or not.
+      allow delete: if verified() && (resource == null
+        || (resource.data.ownerId == request.auth.uid
+          && (resource.data.status != 'declined' || !existsAfter(/databases/$(database)/documents/reels/$(reelId))))
+        || ((resource.data.ownerId == request.auth.uid || resource.data.partnerId == request.auth.uid) && leaving()));
     }
 
     // Groups that every member can find, read and join. Only people who joined can write in one.
