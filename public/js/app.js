@@ -846,6 +846,7 @@ function addRajanFollow(container, targetUid, onCard) {
             else tx.delete(ref);
         });
         rajanFollowing.set(ref.id, Promise.resolve(want));
+        rajanMyFollows = null;
         paint(want);
         // Other cards of the same member show it too.
         for (const other of document.querySelectorAll('button.follow')) if (other.dataset.uid === targetUid) other.paintFollow(want);
@@ -2375,6 +2376,7 @@ async function showProfile(then) {
           <label for="rajanEditWebsite">Link</label>
           <input id="rajanEditWebsite" type="url" maxlength="200" placeholder="https://example.com"
             value="${rajanEscapeProfileText(website)}">
+          <p class="muted note-hint">After you save, other members can see your name, bio and link on your profile.</p>
           <button class="primary" onclick="saveRajanProfile()">Save</button>
           <button onclick="openRajanProfileEditor()">Cancel</button>
         </div>
@@ -2476,6 +2478,7 @@ async function saveRajanProfile() {
 
         localStorage.setItem("rajan_user", displayName);
         if (rajanMe?.uid === user.uid) Object.assign(rajanMe.data, change);
+        await shareRajanProfileText(user.uid, {displayName, bio, website});
         alert("Profile Firebase mein save ho gayi!");
         // On a slow connection the member may have moved on to something else.
         if (nameInput.isConnected) await showProfile();
@@ -3508,69 +3511,6 @@ function panel(title) {
     d.showModal();
     return d;
 }
-async function publicCard(uid) {
-    const known=rajanHandles.get(uid);
-    // The profile opens with the tap and fills in as the answers arrive.
-    const d=panel(known?'@'+known:'Loading...');
-    let name;
-    try{
-        name=known||await handleFor(uid);
-        if(!name) throw Error('Profile is unavailable.');
-        await rajanSafety.ready;
-        if(rajanBlocked(uid)&&!rajanBlockedByMe(uid)) throw Error('Profile is unavailable.');
-    }catch(error){d.close();throw error}
-    // Closed, or the member is on another screen by now.
-    if(!d.open||!d.isConnected) return;
-    d.querySelector('h2').replaceChildren(rajanName(uid,name,'@','span'));
-    // The account may have been deleted since its name was saved.
-    if(known) handleFor(uid,true).then(now=>{if(now)name=now;else if(d.open&&d.isConnected){d.close();alert('Profile is unavailable.')}}).catch(()=>{});
-    const photo=rajanAvatar(name,uid);
-    photo.classList.add('large');
-    d.append(photo);
-    if(rajanBlockedByMe(uid)) return blockedCard(d,uid,'@'+name);
-    addRajanFollow(d,uid);
-    if(uid!==auth.currentUser.uid) d.append(rajanSocialButton('Message',()=>{document.querySelectorAll('dialog').forEach(x=>x.close());return openChatWithUser(uid,name)}));
-    d.append(rajanSocialButton('Followers',()=>peopleList(uid,'followingId')),rajanSocialButton('Following',()=>peopleList(uid,'followerId')),rajanSocialButton('Reposts',()=>repostsPanel(uid,name)));
-    d.append(rajanSocialButton('Share profile',()=>shareRajanLink('@'+name+' on Social',RAJAN_SITE+'#profile='+name)));
-    if(uid!==auth.currentUser.uid) d.append(rajanSocialButton(rajanIsMuted(uid)?'Unmute':'Mute',async button=>{await toggleRajanMute(uid,name);button.textContent=rajanIsMuted(uid)?'Unmute':'Mute'}));
-    addRajanSafetyOptions((label,action)=>{const button=rajanSocialButton(label,action);button.classList.add('danger');d.append(button)},'users/'+uid,uid,'@'+name);
-    const highlights=element('div',null,'stories highlights');
-    highlights.hidden=true;
-    d.append(highlights);
-    rajanHighlightItems(uid).then(sets=>{highlights.append(...sets);highlights.hidden=!sets.length}).catch(()=>{});
-    d.append(element('h3','Photos'));
-    const grid=element('div',null,'rs-grid');
-    const more=rajanSocialButton('Show more',load);
-    more.hidden=true;
-    d.append(grid,more);
-    const items=await rajanOwnItems('posts',uid);
-    let shown=0;
-    async function load(){
-        const page=items.slice(shown,shown+12);
-        // Each photo appears as soon as it is here. An empty tile keeps its place.
-        const drawn=[],spaces=page.map(()=>{const space=rajanSocialButton('',()=>{});space.className='space';return space});
-        grid.append(...spaces);
-        more.hidden=true;
-        try{await Promise.all(page.map(async(item,i)=>{
-            const p=item.doc||await rajanPhotoDoc(item.id);
-            const data=p.exists?p.data():{};
-            if(!/^data:image\/jpeg;base64,/.test(data.mediaData)) return spaces[i].remove();
-            const img=element('img');
-            img.src=data.mediaData;
-            img.alt=data.caption||'Photo by @'+name;
-            const b=rajanSocialButton('',()=>{const view=panel('@'+name);view.append(img.cloneNode(),element('p',data.caption));addRajanActivity(view,'posts',p.id,data);view.append(rajanReportButton(p.ref.path,uid,'@'+name))});
-            b.append(img);spaces[i].replaceWith(b);drawn.push(b);
-        }))}catch(error){
-            more.hidden=false;
-            for(const tile of [...spaces,...drawn]) tile.remove();
-            throw error;
-        }
-        shown+=12;
-        more.hidden=shown>=items.length;
-    }
-    await load();
-    if(!items.length) grid.textContent='No photos yet.';
-}
 async function peopleList(uid,field) {
     const inbound=field==='followingId';
     const d=panel(inbound?'Followers':'Following');
@@ -3619,6 +3559,7 @@ async function activityInbox(){
         (await rajanAllFollows('followingId',uid)).forEach(f=>add(f.data().followerId,'followed you',f.data()));
         await Promise.all(['posts','reels'].map(async kind=>{
             const feed=await rajanNewestAuthors(kind,20);
+            for(const item of feed) if(item.time>rajanSettings().bells?.[item.userId]) add(item.userId,kind==='posts'?'shared a new photo':'shared a new short',{createdAt:{toMillis:()=>item.time}});
             const mine=feed.filter(item=>item.userId===uid).slice(0,5).map(item=>({id:item.id,ref:db.collection(kind).doc(item.id)}));
             await Promise.all(mine.map(async doc=>{
                 const label=kind==='posts'?'photo':'short';
@@ -3632,7 +3573,7 @@ async function activityInbox(){
         }));
         if(!d.isConnected||auth.currentUser?.uid!==uid)return;
         const recent=events.sort((a,b)=>b.time-a.time).slice(0,20);
-        status.textContent=recent.length?'Recent follows and activity on your latest posts in the feed.':'No recent activity.';
+        status.textContent=recent.length?'Recent follows, activity on your latest posts, and new posts from members whose bell is on.':'No recent activity.';
         const names=new Map();
         for(const e of recent){
             if(!d.isConnected)return;
@@ -4361,18 +4302,6 @@ async function rajanRepostTiles(docs) {
         return doc.exists && rajanMediaTile(kind, doc);
     }));
     return tiles.filter(Boolean);
-}
-
-async function repostsPanel(uid, name) {
-    const view = panel('Reposts by @' + name);
-    const grid = element('div', null, 'profile-grid');
-    view.append(grid);
-    grid.append(element('p', 'Loading...', 'empty'));
-    try {
-        const newest = (await rajanOwnItems('reposts', uid)).slice(0, 48);
-        grid.replaceChildren(...await rajanRepostTiles(await rajanItemDocs('reposts', newest)));
-        if (!grid.children.length) grid.append(element('p', 'No reposts yet.', 'empty'));
-    } catch { grid.replaceChildren(element('p', 'Reposts could not be loaded.', 'empty')); }
 }
 
 async function savedPanel() {

@@ -112,6 +112,8 @@ async function deleteRajanData(user, tell) {
     const chats = await db.collection('chats').where('members', 'array-contains', uid).get({source: 'server'});
     await inRajanGroups(chats.docs, 5, chat => leaveRajanChat(chat, uid));
     await deleteRajanRefs([db.collection('notes').doc(uid), db.collection('avatars').doc(uid)]);
+    // Rules from before public profiles refuse this, and then there is nothing to delete.
+    await db.collection('profiles').doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
 }
 
 function forgetRajanAccountHere(uid) {
