@@ -395,6 +395,10 @@ test('public profile: only the owner writes name, bio and link, verified members
  await assertFails(getDoc(ref(anon)));
  await assertFails(setDoc(ref(bob),data));
  for(const bad of [{email:'x'},{name:'a'.repeat(31)},{bio:'a'.repeat(151)},{website:'javascript:alert(1)'},{website:'http://example.com'},{updatedAt:new Date(0)}])await assertFails(setDoc(ref(alice),{...data,...bad}));
+ const link={title:'Shop',url:'https://example.com/shop'};
+ await assertSucceeds(setDoc(ref(alice),{...data,interests:[],links:[]}));
+ await assertSucceeds(setDoc(ref(alice),{...data,interests:['music','food','art','pets','cars'],links:[link,{...link,title:''},link]}));
+ for(const bad of [{interests:['a','b','c','d','e','f'].map(x=>x+'aa')},{interests:['Music']},{interests:['x'.repeat(16)]},{interests:[{a:1}]},{interests:['music,food','art','pets','cars','tech']},{interests:'music'},{links:[link,link,link,link]},{links:[link,{title:'x',url:'http://example.com'}]},{links:[link,link,{title:'x'.repeat(31),url:link.url}]},{links:[{...link,more:1}]},{links:[{url:link.url}]},{links:['https://example.com']},{links:link}])await assertFails(setDoc(ref(alice),{...data,...bad}));
  await assertFails(getDocs(query(collection(bob,'profiles'),limit(5))));
  await assertFails(deleteDoc(ref(bob)));
  await assertSucceeds(deleteDoc(ref(alice)));

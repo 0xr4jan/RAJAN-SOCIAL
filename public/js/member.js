@@ -1,12 +1,22 @@
 // Another member's profile: a full page that opens with the tap and fills in as the answers arrive.
 
 // What a member shares on their profile. They publish it themselves with Save in Edit profile.
-async function shareRajanProfileText(uid, {displayName, bio, website}) {
+async function shareRajanProfileText(uid, {displayName, bio, website, interests, links}) {
+    const text = {
+        name: displayName || '', bio: bio || '', website: website || '',
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    const more = {interests: rajanInterests(interests), links: rajanLinks(links)};
+    const smart = more.interests.length || more.links.length;
+    const ref = db.collection('profiles').doc(uid);
     try {
-        await db.collection('profiles').doc(uid).set({
-            name: displayName || '', bio: bio || '', website: website || '',
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        await ref.set(smart ? {...text, ...more} : text).catch(async error => {
+            if (error.code !== 'permission-denied' || !smart) throw error;
+            localStorage.setItem(rajanShareLater(uid), '1');
+            await ref.set(text);
+            throw error;
         });
+        localStorage.removeItem(rajanShareLater(uid));
     } catch (error) {
         // The public copy needs the newest Firestore rules; the private profile does not.
         if (error.code !== 'permission-denied') throw error;
@@ -170,14 +180,15 @@ async function publicCard(uid) {
         if (data.name) { named = true; fullName.textContent = rajanPlainName(data.name) || name; }
         if (data.bio) bio.append(element('p', data.bio));
         const website = rajanWebsite(data.website);
-        if (!website) return;
+        const smart = rajanSmartBio(data, own ? [] : rajanInterests(rajanMe?.data.interests));
+        if (!website) return bio.append(...smart);
         const link = element('a');
         link.href = website;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.innerHTML = rajanIcon('link');
         link.append(website.replace(/^https:\/\//, ''));
-        bio.append(link);
+        bio.append(link, ...smart);
     };
     before.then(saved => {
         if (saved.text && !facts.text) paintText(saved.text);
@@ -185,8 +196,8 @@ async function publicCard(uid) {
             if (saved[field] >= 0 && !(field in facts)) node.textContent = rajanCountLabel(saved[field]);
     });
     db.collection('profiles').doc(uid).get({source: 'server'}).then(doc => {
-        const {name: shown = '', bio: about = '', website = ''} = doc.data() || {};
-        learn({text: {name: shown, bio: about, website}});
+        const {name: shown = '', bio: about = '', website = '', interests = [], links = []} = doc.data() || {};
+        learn({text: {name: shown, bio: about, website, interests, links}});
         paintText(facts.text);
         paintTrust();
     }).catch(() => { /* Before the newest rules are published there is no public name, bio or link. */ });

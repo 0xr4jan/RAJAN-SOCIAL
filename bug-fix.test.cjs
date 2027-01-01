@@ -584,3 +584,13 @@ test('QR codes stay as they were when a scanner read them (versions 1, 7 and 20)
  assert.equal(['A','upi://pay?pa=test@bank&am=99.00&cu=INR'.padEnd(120,'x'),'y'.repeat(660)].map(print).join(),'080dfd8bc82e899a,28ca043f66603110,ba23c68ab1fc1b78');
  assert.throws(()=>rajanQr('y'.repeat(700)),/too long/);
 });
+test('interests and links wait for the newest Firestore rules and do not hold back the bio',async()=>{
+ const code=['smart-profile','member'].map(name=>fs.readFileSync(__dirname+'/public/js/'+name+'.js','utf8')).join('\n');
+ const {window}=new JSDOM('',{url:'https://example.test/'});let old=true,saved;
+ const db={collection:()=>({doc:()=>({set:async data=>{if(old&&data.interests)throw Object.assign(Error('rules'),{code:'permission-denied'});saved=data}})})};
+ const api=run(code,{db,firebase,localStorage:window.localStorage,console:quiet,rajanWebsite:url=>/^https:/.test(url)?url:''},'{shareRajanProfileText,shareRajanSmartLater}');
+ const data={username:'a',displayName:'A',bio:'Hi',website:'',interests:['music','unknown'],links:[{title:'x',url:'javascript:1'}]};
+ await api.shareRajanProfileText('a',data);assert.equal(saved.bio,'Hi');assert.equal(saved.interests,undefined);
+ old=false;await api.shareRajanSmartLater('a',data);assert.deepEqual(saved.interests,['music']);assert.deepEqual(saved.links,[]);
+ saved=null;await api.shareRajanSmartLater('a',data);assert.equal(saved,null);
+});

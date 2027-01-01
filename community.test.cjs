@@ -25,7 +25,7 @@ const emailOtpService = require('./email-otp-service.cjs');
 const fetch = (...args) => globalThis.fetch(...args).catch(() => globalThis.fetch(...args));
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/verify.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/collab.js') + read('js/groups.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/verify.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/smart-profile.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/collab.js') + read('js/groups.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -286,11 +286,23 @@ async function run() {
   await a.api.showProfile();
   a.el('#rajanEditBio').value = 'Safar aur chai';
   a.el('#rajanEditWebsite').value = 'example.com';
+  check(a.el('#smartCard').textContent.includes('%'), 'the smart card shows how complete the profile is');
+  for (const id of ['music', 'food', 'art', 'pets', 'cars']) a.el('[data-interest=' + id + ']').onclick();
+  check(a.el('[data-interest=dance]').disabled, 'five interests are the most');
+  a.find('Add another link').onclick();
+  const [linkTitle, linkUrl] = a.d.querySelectorAll('.link-row input');
+  linkTitle.value = 'My <b>shop</b>'; linkTitle.oninput();
+  linkUrl.value = 'javascript:alert(1)'; linkUrl.oninput();
+  await a.api.saveRajanProfile();
+  check(!a.el('#rajanProfileEditor .primary').disabled && a.el('#rajanEditLinks').value.includes('javascript'), 'an unsafe link is not saved');
+  linkUrl.value = 'shop.example.com'; linkUrl.oninput();
   await a.api.saveRajanProfile();
   b.el('dialog[open]').close();
   await b.api.publicCard(a.uid);
   await wait(() => b.el('.member-page .profile-bio').textContent.includes('example.com'));
   check(b.el('.member-page .profile-bio').textContent.includes('Safar aur chai'), 'saved bio and link show on the profile');
+  check(b.d.querySelectorAll('.member-page .interest').length === 5, 'interests show on the profile');
+  check([...b.d.querySelectorAll('.member-page .profile-bio a')].some((link) => link.href === 'https://shop.example.com/' && link.textContent === 'My <b>shop</b>'), 'more links show as plain text');
   check(b.el('.member-page .profile-summary > strong').textContent === 'alpha test', 'the profile shows the full name');
   await wait(() => !b.el('.followed-by').hidden);
   check(b.el('.followed-by').textContent.includes('Followed by unknown'), 'accounts I follow that also follow the member are named');

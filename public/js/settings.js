@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v80';
+const RAJAN_VERSION = 'v81';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -347,7 +347,8 @@ function privacyPanel() {
             ['A request for the verified badge', 'Only the people who run Social'],
             ['A verified badge and its name', 'All verified members'],
             ['Story music search', 'Your search words go to Wikimedia Commons'],
-            ['Email, bio and link', 'Only you'],
+            ['Name, bio, links and interests', 'All verified members, after you tap Save in Edit profile'],
+            ['Email', 'Only you'],
             ['Saved items and these settings', 'Only you']
         ]));
     if (rajanPremium.on) view.append(rajanVisitSwitch());

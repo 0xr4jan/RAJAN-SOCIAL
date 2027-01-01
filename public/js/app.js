@@ -2498,6 +2498,8 @@ async function showProfile(then) {
           <button aria-label="Find people" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('addPerson')}</button>
         </div>
 
+        <section id="smartCard" class="smart-card" aria-label="Smart profile" hidden></section>
+
         <section id="creatorEarnings" class="creator-earnings" aria-label="Creator Earnings"></section>
 
         <div id="rajanProfileEditor" class="rajan-profile-editor" hidden>
@@ -2512,7 +2514,12 @@ async function showProfile(then) {
           <label for="rajanEditWebsite">Link</label>
           <input id="rajanEditWebsite" type="url" maxlength="200" placeholder="https://example.com"
             value="${rajanEscapeProfileText(website)}">
-          <p class="muted note-hint">After you save, other members can see your name, bio and link on your profile.</p>
+          <input id="rajanEditLinks" type="text" value="${rajanEscapeProfileText(JSON.stringify(rajanLinks(data.links)))}" hidden>
+          <div id="rajanLinkRows" class="link-rows" role="group" aria-label="More links"></div>
+          <label id="rajanInterestLabel">Interests</label>
+          <input id="rajanEditInterests" type="text" value="${rajanEscapeProfileText(JSON.stringify(rajanInterests(data.interests)))}" hidden>
+          <div id="rajanInterestChoices" role="group" aria-labelledby="rajanInterestLabel" tabindex="-1"></div>
+          <p class="muted note-hint">After you save, other members can see your name, bio, links and interests on your profile.</p>
           <button class="primary" onclick="saveRajanProfile()">Save</button>
           <button onclick="openRajanProfileEditor()">Cancel</button>
         </div>
@@ -2539,12 +2546,18 @@ async function showProfile(then) {
 
     paintRajanTrust(document.getElementById("profileTrust"), currentUser.uid);
     const screen = document.querySelector(".member-profile");
+    screen.querySelector(".profile-bio").append(...rajanSmartBio(data));
+    paintRajanSmartEditor();
+    void fresh.then(saved => shareRajanSmartLater(currentUser.uid, saved));
     paintRajanLook(screen, rajanIsPlus() && rajanLooks.get(currentUser.uid));
     loadRajanLook(currentUser.uid).then(look => paintRajanLook(screen, look));
     if (known) fresh.then(saved => {
         const fields = {displayName: "rajanEditDisplayName", bio: "rajanEditBio", website: "rajanEditWebsite"};
         const changed = Object.keys(fields).filter(key => (saved[key] || "") !== (known[key] || ""));
-        if (!changed.length || !saved.username || !screen.isConnected) return;
+        const lists = {interests: ["rajanEditInterests", rajanInterests], links: ["rajanEditLinks", rajanLinks]};
+        const text = (from, key) => JSON.stringify(lists[key][1](from[key]));
+        const changedLists = Object.keys(lists).filter(key => text(saved, key) !== text(known, key));
+        if (!(changed.length || changedLists.length) || !saved.username || !screen.isConnected) return;
         if (document.getElementById("rajanProfileEditor").hidden) return showProfile();
         // The editor is open. What the member has not touched gets the newer text, or Save would undo it.
         screen.dataset.old = "true";
@@ -2552,6 +2565,11 @@ async function showProfile(then) {
             const input = document.getElementById(fields[key]);
             if (input.value === input.defaultValue) input.value = input.defaultValue = saved[key] || "";
         }
+        for (const key of changedLists) {
+            const input = document.getElementById(lists[key][0]);
+            if (input.value === input.defaultValue) input.value = input.defaultValue = text(saved, key);
+        }
+        if (changedLists.length) paintRajanSmartEditor();
     });
     loadRajanFollowCounts().then(following => renderRajanProfileSteps(data, following));
     renderRajanHighlight(currentUser.uid);
@@ -2569,6 +2587,7 @@ function openRajanProfileEditor(field) {
     if (!editor.hidden) return;
     // Cancel leaves nothing behind for the next time.
     editor.querySelectorAll("input, textarea").forEach(input => { input.value = input.defaultValue; });
+    paintRajanSmartEditor();
     if (editor.closest(".member-profile").dataset.old) showProfile();
 }
 
@@ -2599,12 +2618,18 @@ async function saveRajanProfile() {
         return;
     }
 
+    let smart;
+    try { smart = readRajanSmartEditor(); }
+    catch (error) { alert(error.message); return; }
+
     // Only what was changed here. The editor may have opened with a copy of the profile that is not the newest.
     const touched = input => input.value !== input.defaultValue;
     const change = {
         ...((touched(nameInput) || !rajanMe?.data.displayName) && {displayName}),
         ...(touched(bioInput) && {bio}),
-        ...(touched(linkInput) && {website})
+        ...(touched(linkInput) && {website}),
+        ...(touched(document.getElementById("rajanEditInterests")) && {interests: smart.interests}),
+        ...(touched(document.getElementById("rajanEditLinks")) && {links: smart.links})
     };
     const button = document.querySelector("#rajanProfileEditor .primary");
     if (button.disabled) return;
@@ -2618,7 +2643,7 @@ async function saveRajanProfile() {
 
         localStorage.setItem("rajan_user", displayName);
         if (rajanMe?.uid === user.uid) Object.assign(rajanMe.data, change);
-        await shareRajanProfileText(user.uid, {displayName, bio, website});
+        await shareRajanProfileText(user.uid, {displayName, bio, website, ...smart});
         alert("Profile Firebase mein save ho gayi!");
         // On a slow connection the member may have moved on to something else.
         if (nameInput.isConnected) await showProfile();
@@ -4651,12 +4676,8 @@ function rajanProfileMenu() {
 function renderRajanProfileSteps(data, following) {
     const box = document.getElementById('profileSteps');
     if (!box) return;
-    const steps = [
-        ['Add bio', 'Tell your followers a little bit about yourself.', 'comment', !!data.bio, 'Edit bio', () => openRajanProfileEditor('rajanEditBio')],
-        ['Add your name', "Add your full name so your friends know it's you.", 'person', !!data.displayName, 'Edit name', () => openRajanProfileEditor('rajanEditDisplayName')],
-        ['Add profile photo', 'Choose a photo to represent yourself.', 'camera', !!data.photoData, 'Change photo', () => document.getElementById('profilePhotoInput').click()],
-        ['Find people', 'Follow people you know to see their posts.', 'addPerson', following > 0, 'Find more', () => { showSearch(); document.getElementById('searchInput').focus(); }]
-    ].sort((a, b) => a[3] - b[3]);
+    const steps = rajanProfileSteps(data, following);
+    renderRajanSmartCard(steps);
     const done = steps.filter(step => step[3]).length;
     box.hidden = done === steps.length;
     if (box.hidden) return;
