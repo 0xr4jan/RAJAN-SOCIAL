@@ -93,7 +93,7 @@ function endRajanTranslator() {
 function askRajanTranslator(pairs, texts, more) {
     clearTimeout(rajanTranslatorRest);
     if (!rajanTranslator) {
-        rajanTranslator = new Worker('js/translate-worker.js?v=social-v76');
+        rajanTranslator = new Worker('js/translate-worker.js?v=social-v79');
         rajanTranslator.onerror = endRajanTranslator;
         rajanTranslator.onmessage = ({data: {id, bytes, texts: done, error}}) => {
             const job = rajanTranslating.get(id);
@@ -111,7 +111,7 @@ function askRajanTranslator(pairs, texts, more) {
         rajanTranslating.set(id, {resolve, reject, more});
         rajanTranslator.postMessage({id, texts,
             // An Android app that was built before this has no engine inside and takes it from the site.
-            program: {code: new URL('js/translate-engine.js?v=social-v76', window.location.href).href, addresses: [rajanEngineAddress(), RAJAN_SITE + RAJAN_ENGINE]},
+            program: {code: new URL('js/translate-engine.js?v=social-v79', window.location.href).href, addresses: [rajanEngineAddress(), RAJAN_SITE + RAJAN_ENGINE]},
             steps: pairs.map(pair => ({pair, files: rajanPairFiles(pair).map(([address]) => address)}))});
     });
 }

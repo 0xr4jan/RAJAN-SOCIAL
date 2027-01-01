@@ -21,6 +21,7 @@ function loadRajanSafety(again) {
     const uid = auth.currentUser?.uid;
     if (!uid) return Promise.resolve();
     void loadRajanPremium();
+    void countRajanInviteDay();
     const known = rajanSafety.uid === uid ? rajanSafety : null;
     // Until the new answer is here, the last known list and options stay.
     const next = {uid, on: !!known?.on, moderator: !!known?.moderator, reports: known?.reports || 0,

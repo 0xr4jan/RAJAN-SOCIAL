@@ -875,3 +875,10 @@ button.ai-open { display: flex; align-items: center; justify-content: center; ga
 #chatMessages .translation small { padding: 0; }
 .reel-info .translation { max-height: 30dvh; margin-left: 14px; overflow-y: auto; color: white; text-shadow: 0 1px 3px #000a; }
 .reel-info .translation :is(button, small) { color: #d5dee2; }
+
+/* Invite & Earn (js/invite.js) */
+.invite-share, .invite-give { width: 100%; min-height: 50px; margin-bottom: 18px; border-radius: 16px; font-weight: 600; }
+.premium-request .invite-give { min-height: 44px; margin: 8px 0 0; }
+.premium-request .rs-row { margin: 0 0 0 16px; }
+.premium-request .rs-row > button:not(.person) { flex: none; }
+.premium-request .person { background: none; }
