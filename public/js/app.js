@@ -2424,7 +2424,7 @@ async function showProfile(then) {
     document.body.innerHTML = `
       <header class="top-bar">
         <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
+        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}" class="${rajanIsPremium() ? 'premium-name' : ''} ${rajanIsPlus() ? 'plus-name' : ''}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
         <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
@@ -2465,7 +2465,7 @@ async function showProfile(then) {
           <label for="rajanEditUsername">Username</label>
           <button type="button" id="rajanEditUsername" onclick="changeUsernamePanel()"><span data-name-of="${currentUser.uid}" data-name-before="@">${username ? '@' + rajanEscapeProfileText(username) : 'Not set'}</span><span>Change</span></button>
           <label for="rajanEditBio">Bio</label>
-          <textarea id="rajanEditBio" maxlength="150"
+          <textarea id="rajanEditBio" maxlength="${rajanBioMost()}"
             placeholder="Apne baare mein likhein">${rajanEscapeProfileText(data.bio)}</textarea>
           <label for="rajanEditWebsite">Link</label>
           <input id="rajanEditWebsite" type="url" maxlength="200" placeholder="https://example.com"
@@ -2496,6 +2496,8 @@ async function showProfile(then) {
     `;
 
     const screen = document.querySelector(".member-profile");
+    paintRajanLook(screen, rajanIsPlus() && rajanLooks.get(currentUser.uid));
+    loadRajanLook(currentUser.uid).then(look => paintRajanLook(screen, look));
     if (known) fresh.then(saved => {
         const fields = {displayName: "rajanEditDisplayName", bio: "rajanEditBio", website: "rajanEditWebsite"};
         const changed = Object.keys(fields).filter(key => (saved[key] || "") !== (known[key] || ""));
@@ -2543,8 +2545,8 @@ async function saveRajanProfile() {
     const link = linkInput.value.trim();
     const website = link && rajanWebsite(/^[a-z]+:/i.test(link) ? link : "https://" + link);
 
-    if (!displayName || displayName.length > 30 || bio.length > 150) {
-        alert("Display Name 1-30 aur Bio maximum 150 characters rakhein.");
+    if (!displayName || displayName.length > 30 || bio.length > rajanBioMost()) {
+        alert("Display Name 1-30 aur Bio maximum " + rajanBioMost() + " characters rakhein.");
         return;
     }
 
@@ -2764,7 +2766,8 @@ async function renderRajanProfileGrid(kind) {
                     if (fresh === rajanOwnPhotos) rajanOwnPhotos = null;
                     if (grid.isConnected && version === profileGridVersion) renderRajanProfileGrid(kind);
                 }).catch(error => console.warn("Own photos:", error));
-                const wanted = items.slice(shown, shown + pageSize);
+                const look = photos && !kept && (rajanLooks.get(uid) || await loadRajanLook(uid));
+                const wanted = (look && rajanIsPlus(uid) ? rajanPinsFirst(items, look) : items).slice(shown, shown + pageSize);
                 if (photos && !kept) {
                     if (count.textContent === "—" && grid.isConnected) count.textContent = String(items.length);
                     if (version === profileGridVersion) {
@@ -4147,6 +4150,7 @@ function rajanCardHead(kind, doc, subtitle, remove) {
             option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
             addRajanSafetyOptions(option, kind + '/' + doc.id, data.userId, name);
         } else {
+            if (kind === 'posts' && rajanIsPlus()) option(rajanPinned(data.userId, doc.id) ? 'Unpin from profile' : 'Pin to profile', () => toggleRajanPin(doc.id));
             option(kind === 'posts' ? 'Delete post' : 'Delete short', () => remove(doc.id, more));
             options.lastChild.classList.add('danger');
         }
@@ -4186,6 +4190,7 @@ function rajanMediaTile(kind, doc) {
     }
     const tile = rajanSocialButton("", () => openProfileMedia(kind, doc));
     tile.className = "profile-grid-item";
+    tile.classList.toggle("pinned", photo && rajanPinned(data.userId, doc.id));
     if (photo) {
         const image = element("img");
         image.loading = "lazy";
