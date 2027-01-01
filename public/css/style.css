@@ -176,6 +176,18 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .card-head .avatar { width: 36px; font-size: 15px; box-shadow: 0 0 0 1.5px #fffc; }
 .card-head .follow { min-height: 34px; padding: 0 16px; border: 1px solid #fffc; border-radius: 10px; font-weight: 600; }
 .card-head .more { display: grid; place-items: center; width: 40px; height: 44px; }
+/* Two quick taps like a photo or a Short. The browser must not zoom in on them. */
+.post-photo, .tap-photo, .short-open, .reel-tap, .video-tap { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.like-burst { position: absolute; z-index: 3; width: 104px; height: 104px; margin: -52px 0 0 -52px; pointer-events: none; animation: like-burst .9s ease-out both; }
+.like-burst .icon { width: 100%; height: 100%; color: var(--coral); fill: var(--coral); filter: drop-shadow(0 2px 10px #0008); }
+@keyframes like-burst {
+    0% { opacity: 0; transform: scale(.3) rotate(-12deg); }
+    18% { opacity: 1; transform: scale(1.15) rotate(-6deg); }
+    30%, 65% { opacity: 1; transform: scale(1) rotate(-6deg); }
+    100% { opacity: 0; transform: translateY(-46px) scale(1.1) rotate(-6deg); }
+}
+@keyframes like-burst-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .like-burst { animation-name: like-burst-still; } }
 .action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 0; overflow-wrap: normal; }
 .action-bar > * { flex: none; }
 .action-bar button { display: flex; align-items: center; gap: 6px; min-width: 40px; min-height: 44px; padding: 0 6px; font-weight: 600; }
@@ -608,7 +620,10 @@ dialog.comments { max-height: calc(90dvh / var(--text, 1)); }
 .rs-panel > header button { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; background: var(--fill); font-family: var(--display); font-weight: 600; }
 .rs-panel h3 { margin: 18px 0 8px; font-size: 18px; }
 .rs-panel > button { margin: 0 8px 8px 0; }
-.rs-panel > :is(img, video) { display: block; width: 100%; max-height: 68dvh; margin-bottom: 10px; border-radius: 22px; object-fit: contain; background: var(--fill); }
+.video-frame { position: relative; }
+.video-tap { position: absolute; inset: 0 0 84px; width: 100%; }
+.video-tap:active { opacity: 1; }
+.rs-panel > img, .video-frame > video { display: block; width: 100%; max-height: 68dvh; margin-bottom: 10px; border-radius: 22px; object-fit: contain; background: var(--fill); }
 .rs-panel .highlights { padding-inline: 0; }
 .rs-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .rs-panel > .rs-event { display: block; width: 100%; margin: 0 0 6px; padding: 10px 14px; border-radius: 18px; text-align: left; font: 500 15px/1.4 system-ui, -apple-system, Roboto, sans-serif; }

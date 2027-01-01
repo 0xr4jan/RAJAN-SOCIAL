@@ -604,10 +604,39 @@ function rajanSocialButton(label, action) {
     button.onclick = async () => {
         button.disabled = true;
         try { await action(button); }
-        catch (error) { alert(error.code === 'unavailable' ? RAJAN_NOT_LOADED : 'Action failed: ' + (error.message || error)); }
+        catch (error) { showRajanActionError(error); }
         finally { button.disabled = false; }
     };
     return button;
+}
+
+function showRajanActionError(error) {
+    alert(error.code === 'unavailable' ? RAJAN_NOT_LOADED : 'Action failed: ' + (error.message || error));
+}
+
+// Two quick taps on a photo or a Short like it. What a single tap does waits until no second tap can follow.
+const RAJAN_DOUBLE_TAP = 280;
+function rajanTaps(card, single) {
+    let timer = 0, last = -Infinity;
+    return event => {
+        // A keyboard or a screen reader presses once and has no double tap.
+        if (!event?.detail) { single?.(); return; }
+        const quick = event.timeStamp - last < RAJAN_DOUBLE_TAP;
+        last = event.timeStamp;
+        clearTimeout(timer);
+        if (!quick) {
+            if (single) timer = setTimeout(() => { if (card.isConnected) single(); }, RAJAN_DOUBLE_TAP);
+            return;
+        }
+        const box = card.getBoundingClientRect();
+        const burst = element('div', null, 'like-burst');
+        burst.innerHTML = rajanIcon('like', true);
+        burst.style.left = event.clientX - box.left + 'px';
+        burst.style.top = event.clientY - box.top + card.scrollTop + 'px';
+        card.append(burst);
+        setTimeout(() => burst.remove(), 900);
+        card.likeByTap();
+    };
 }
 
 function rajanSocialUser() {
@@ -689,9 +718,10 @@ function addRajanActivity(card, kind, contentId, data) {
         if (size != null) like.append(element('span', rajanCountLabel(size)));
         like.classList.toggle('liked', liked);
         like.setAttribute('aria-label', liked ? 'Unlike' : 'Like');
+        if (size !== undefined) likes = size;
     };
     // An answer that was asked for before the last tap is out of date.
-    let taps = 0;
+    let taps = 0, likes = null, saving = Promise.resolve();
     const refreshLikes = async () => {
         const user = rajanSocialUser(), asked = taps;
         const [mine, total] = await Promise.all([
@@ -701,22 +731,38 @@ function addRajanActivity(card, kind, contentId, data) {
         if (!section.isConnected || asked !== taps || auth.currentUser?.uid !== user.uid) return;
         paintLike(mine.exists, total);
     };
-    const like = rajanSocialButton('', async () => {
+    const saveLike = async want => {
         const user = rajanSocialUser();
         const mine = ref.collection('likes').doc(user.uid);
-        // What the member saw decides: on a slow connection a heart can still be empty for a photo they like.
-        const want = !like.classList.contains('liked');
-        taps++;
         await db.runTransaction(async tx => {
             const before = await tx.get(mine);
             if (before.exists === want) return;
             if (want) tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
             else tx.delete(mine);
         });
-        paintLike(want);
+        if (like.classList.contains('liked') !== want) paintLike(want);
         await refreshLikes();
-    });
+    };
+    // One after the other, so the last tap decides.
+    const setLike = want => {
+        taps++;
+        return saving = saving.catch(() => {}).then(() => saveLike(want));
+    };
+    // What the member saw decides: on a slow connection a heart can still be empty for a photo they like.
+    const like = rajanSocialButton('', () => setLike(!like.classList.contains('liked')));
     paintLike(false);
+    // A double tap only ever likes. The heart fills at once and empties again if it could not be saved.
+    card.likeByTap = async () => {
+        if (like.classList.contains('liked') && !like.disabled) return;
+        const before = likes;
+        paintLike(true, before == null ? undefined : before + 1);
+        const asked = taps + 1;
+        try { await setLike(true); }
+        catch (error) {
+            if (asked === taps) paintLike(false, before ?? undefined);
+            showRajanActionError(error);
+        }
+    };
     const loadComments = async () => {
         const user = rajanSocialUser();
         const snapshot = await ref.collection('comments').orderBy('createdAt', 'desc').limit(30).get({source: 'server'});
@@ -918,6 +964,7 @@ function rajanPostCard(doc) {
     img.decoding = "async";
     const size = rajanPhotoSize(data.mediaData);
     if (size) { img.width = size.width; img.height = size.height; }
+    img.onclick = rajanTaps(post);
 
     const description = document.createElement("p");
     description.className = "post-caption";
@@ -1163,10 +1210,10 @@ function rajanHomeShort(doc) {
     open.type = "button";
     open.innerHTML = rajanIcon("play", true);
     open.setAttribute("aria-label", "Open Short");
-    open.onclick = () => {
+    open.onclick = rajanTaps(card, () => {
         if (!video.muted) rajanReelsMuted = false;
         showReels(doc);
-    };
+    });
     const sound = element("button", null, "reel-sound");
     sound.type = "button";
     const paintSound = () => {
@@ -1848,11 +1895,11 @@ function rajanReelCard(doc) {
     tap.type = "button";
     tap.innerHTML = rajanIcon("play", true);
     tap.setAttribute("aria-label", "Play");
-    tap.onclick = () => {
+    tap.onclick = rajanTaps(card, () => {
         if (!video.getAttribute("src")) load.click();
         else if (video.paused) video.play().catch(() => {});
         else { card.stoppedByTap = true; video.pause(); }
-    };
+    });
     const paintPlaying = playing => {
         card.classList.toggle("playing", playing);
         tap.setAttribute("aria-label", playing ? "Pause" : "Play");
@@ -2583,6 +2630,8 @@ async function openProfileMedia(kind, doc) {
         const image = element("img");
         image.alt = data.caption || "My photo";
         image.src = data.mediaData;
+        image.className = "tap-photo";
+        image.onclick = rajanTaps(view);
         view.append(image);
     } else {
         const status = element("p", "Loading video…");
@@ -2599,9 +2648,16 @@ async function openProfileMedia(kind, doc) {
             video.loop = true;
             video.src = src;
             video.onerror = () => {
-                if (view.open) video.replaceWith(element("p", "Video unavailable. Reopen to retry."));
+                if (view.open) frame.replaceWith(element("p", "Video unavailable. Reopen to retry."));
             };
-            status.replaceWith(video);
+            // Lies over the video, but leaves the browser's own controls at the bottom free.
+            const tap = element("button", null, "video-tap");
+            tap.type = "button";
+            tap.setAttribute("aria-label", "Play or pause");
+            tap.onclick = rajanTaps(view, () => { if (video.paused) video.play().catch(() => {}); else video.pause(); });
+            const frame = element("div", null, "video-frame");
+            frame.append(video, tap);
+            status.replaceWith(frame);
             video.play().catch(() => {});
         } catch {
             status.textContent = "Video unavailable. Reopen to retry.";
