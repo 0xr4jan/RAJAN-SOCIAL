@@ -2458,6 +2458,8 @@ async function showProfile(then) {
           <button aria-label="Find people" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('addPerson')}</button>
         </div>
 
+        <section id="creatorEarnings" class="creator-earnings" aria-label="Creator Earnings"></section>
+
         <div id="rajanProfileEditor" class="rajan-profile-editor" hidden>
           <label for="rajanEditDisplayName">Name</label>
           <input id="rajanEditDisplayName" maxlength="30"
@@ -2511,6 +2513,7 @@ async function showProfile(then) {
     loadRajanFollowCounts().then(following => renderRajanProfileSteps(data, following));
     renderRajanHighlight(currentUser.uid);
     renderRajanProfileNote();
+    renderRajanEarnings();
     const photos = renderRajanProfileGrid("posts");
     await Promise.all([photos, typeof then === "function" && then()]);
 }
@@ -4344,6 +4347,76 @@ async function paintRajanViews(node, kind, contentId, ownerId) {
         node.setAttribute('aria-label', count + (count === 1 ? ' view' : ' views'));
         node.hidden = false;
     } catch { /* The count stays hidden. */ }
+}
+
+// ================= CREATOR EARNINGS =================
+// On the member's own profile only. It adds up the views of their Shorts, which count every member once
+// per Short. Ads are never part of it: Google closes ad accounts that pay people for ad views.
+// The page only shows the total. Nothing is paid or requested here.
+
+const RAJAN_EARNING_VIEWS = 1000;
+let rajanEarnings = null;
+
+async function rajanShortsViews(uid) {
+    const ids = (await rajanOwnItems('reels', uid)).map(({id}) => id);
+    const root = 'projects/' + firebaseConfig.projectId + '/databases/(default)/documents/reels/';
+    let total = 0;
+    for (let at = 0; at < ids.length; at += 100) {
+        const answer = await askRajanServer('', 'batchGet', {documents: ids.slice(at, at + 100).map(id => root + id + '/stats/views')});
+        for (const {found} of answer) total += Number(found?.fields?.count?.integerValue) || 0;
+    }
+    return total;
+}
+
+function paintRajanEarnings(box, views, message) {
+    const known = Number.isFinite(views);
+    const eligible = known && views >= RAJAN_EARNING_VIEWS;
+    const refresh = rajanSocialButton('Refresh', () => renderRajanEarnings(true));
+    const head = element('header');
+    head.append(element('h2', 'Creator Earnings'), refresh);
+    const total = element('p', null, 'earning-total');
+    total.append(element('strong', known ? views.toLocaleString('en-IN') : '—'), ' / ' + RAJAN_EARNING_VIEWS.toLocaleString('en-IN') + ' Shorts views');
+    const bar = element('progress');
+    bar.max = RAJAN_EARNING_VIEWS;
+    bar.value = known ? Math.min(views, RAJAN_EARNING_VIEWS) : 0;
+    bar.setAttribute('aria-label', 'Shorts views');
+    const left = RAJAN_EARNING_VIEWS - views;
+    const status = element('p', message || (eligible ? 'Eligible' : left.toLocaleString('en-IN') + (left === 1 ? ' more view' : ' more views') + ' to become eligible'),
+        'earning-status' + (eligible && !message ? ' eligible' : ''));
+    status.setAttribute('role', 'status');
+    const how = element('details');
+    how.append(element('summary', 'How it works'),
+        element('p', 'Each member counts once per Short. Your own views do not count, and deleting a Short removes its views.'),
+        element('p', 'Ads never count. Do not ask anyone to watch or tap ads. Fake views or Shorts that are not yours can end your eligibility.'));
+    box.replaceChildren(head, total, bar, status,
+        element('p', 'Payments have not started yet. Eligible does not mean a payment is guaranteed: the owner of Social reviews every creator first.', 'muted'), how);
+}
+
+// Each Short costs a read, so the total is asked for again only after ten minutes or by the button.
+async function renderRajanEarnings(again) {
+    const box = document.getElementById('creatorEarnings');
+    const uid = auth.currentUser?.uid;
+    if (!box || !uid) return;
+    const here = () => box.isConnected && auth.currentUser?.uid === uid;
+    let known = rajanEarnings?.uid === uid ? rajanEarnings : null;
+    if (!known) {
+        paintRajanEarnings(box, NaN, 'Counting views…');
+        known = await readRajanCopy(uid, 'earnings');
+        if (!here()) return;
+    }
+    if (known) paintRajanEarnings(box, known.views, again ? 'Counting views…' : '');
+    if (known && !again && Date.now() - known.at < 600000) return;
+    box.querySelector('header button').disabled = true;
+    try {
+        const views = await rajanShortsViews(uid);
+        if (auth.currentUser?.uid !== uid) return;
+        rajanEarnings = {uid, views, at: Date.now()};
+        keepRajanCopy('earnings', () => ({views, at: rajanEarnings.at}));
+        if (here()) paintRajanEarnings(box, views);
+    } catch (error) {
+        console.warn('Earnings:', error);
+        if (here()) paintRajanEarnings(box, known ? known.views : NaN, 'Could not count the views. Tap Refresh.');
+    }
 }
 
 function rajanRepostButton(kind, contentId, section) {
