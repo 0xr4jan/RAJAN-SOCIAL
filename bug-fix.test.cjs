@@ -213,7 +213,7 @@ test('the privacy policy names a real contact address in both languages',()=>{
 function adsFixture(bridge){
  const dom=new JSDOM('<main id="feed"></main>',{runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window;w.ResizeObserver=class{observe(){}};w.SocialAndroid=bridge;
- w.eval("function element(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}\n"+
+ w.rajanIsPremium=()=>!!w.premium;w.eval("function element(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}\n"+
   fs.readFileSync(__dirname+'/public/js/ads.js','utf8')+'\nObject.assign(window,{rajanFeedAds,rajanAdFailed,placeRajanAds,rajanAdSpace});');
  const cards=n=>Array.from({length:n},(_,i)=>{const card=w.document.createElement('article');card.id='p'+i;return card});
  return {w,cards,order:list=>list.map(node=>node.id||'ad').join(' ')};
@@ -244,6 +244,10 @@ test('the Android app can read the version and the files of an update from sw.js
  const index=read('index.html');for(const [,script] of index.matchAll(/src="(js\/[^"?]+)/g))assert(files.includes(script),script);
  assert(files.includes('js/settings.js'));assert(index.includes('js/app.js?v=social-v'+version+'"'));
  assert(index.includes('js/ads.js'));assert(read('js/settings.js').includes("RAJAN_VERSION = 'v"+version+"'"));
+});
+test('a Premium member sees no ads',()=>{
+ const f=adsFixture({adHeight:()=>300,placeAds(){}}),list=f.cards(12);f.w.premium=true;
+ assert.deepEqual([...f.w.rajanFeedAds()(list)],list);assert.equal(f.w.rajanAdSpace('banner'),null);
 });
 test('ads count photos only and leave the Shorts between them in place',()=>{
  const f=adsFixture({adHeight:()=>300,placeAds(){}}),photos=f.cards(5),short=f.w.document.createElement('article');short.id='short';
@@ -459,7 +463,7 @@ test('a failed profile read does not start another save of the first screen',()=
  const source=settings.slice(at,settings.indexOf('\n}',at)+2);
  for(const [failed,saves] of [[true,0],[false,1]]){
   const {document}=new JSDOM('').window;let saved=0;
-  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
+  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},paintRajanPremium:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
   assert.equal(saved,saves);
  }
 });

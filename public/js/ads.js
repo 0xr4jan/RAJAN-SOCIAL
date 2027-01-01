@@ -12,6 +12,7 @@ function rajanAdHeight(kind, width) {
 }
 
 function rajanAdSpace(kind) {
+    if (rajanIsPremium()) return null;
     const width = Math.min(window.innerWidth, 600) - 24;
     const height = rajanAdHeight(kind, width);
     if (!height) return null;

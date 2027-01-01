@@ -91,6 +91,8 @@ async function publicCard(uid) {
     }).catch(() => {});
     const own = uid === auth.currentUser.uid;
 
+    const look = loadRajanLook(uid);
+    look.then(found => paintRajanLook(view, found));
     const main = element('div', null, 'profile-main');
     const photo = element('div', null, 'profile-avatar-wrap');
     const ring = rajanSocialButton('', () => viewRajanStory(ring.story));
@@ -289,7 +291,8 @@ async function publicCard(uid) {
                     tiles = page.slice(0, 50).filter(doc => rajanTagsMember(doc.data().taggedPeople, name.toLowerCase()))
                         .map(doc => rajanMediaTile('reels', doc));
                 } else {
-                    const items = await listOf(kind, () => { if (mine === turn && here()) void open(kind, emptyIcon, emptyText); });
+                    const list = await listOf(kind, () => { if (mine === turn && here()) void open(kind, emptyIcon, emptyText); });
+                    const items = kind === 'posts' ? rajanPinsFirst(list, await look) : list;
                     if (kind === 'posts') posts.textContent = String(items.length);
                     if (mine !== turn) return;
                     const page = items.slice(shown, shown + 12);
