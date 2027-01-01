@@ -203,7 +203,16 @@ async function paintRajanPayment(box, uid, active) {
         say('We got your payment number ' + sent.ref + '. Premium starts as soon as we have found the payment. A person checks this, so it can take a day.');
         return;
     }
-    if (!info) { say('Premium cannot be bought yet. It opens soon.'); return; }
+    if (!info) {
+        say('Premium cannot be bought yet. It opens soon.');
+        if (!rajanSafety.moderator) return;
+        // A moderator can change that, so the missing step stands at the top instead of below the lists.
+        const add = rajanSocialButton('Add UPI number and prices', () => rajanUpiPanel(() => paintRajanPayment(box, uid, active)));
+        add.className = 'primary';
+        box.replaceChildren(element('p', 'Nobody can buy Premium yet, because your UPI number is missing. Only moderators see this message.', 'premium-soon'), add);
+        box.parentElement.querySelector('.premium-top').after(box);
+        return;
+    }
     box.replaceChildren();
     if (sent) box.append(element('p', 'We could not find the payment ' + sent.ref + '. Check the number and send it again. '
         + 'If it is right, write to the address in the Privacy Policy.', 'premium-soon'));
@@ -387,7 +396,7 @@ async function premiumMembersPanel() {
 }
 
 // Where members pay to. It lives in the database, not in the code, which is public. Without it nobody can buy.
-async function rajanUpiPanel() {
+async function rajanUpiPanel(onSaved) {
     rajanSocialUser();
     const view = panel('UPI number and prices');
     const ref = db.collection('premiumInfo').doc('upi');
@@ -432,6 +441,7 @@ async function rajanUpiPanel() {
             await ref.set({...data, updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
             view.close();
             alert('Saved. Members can buy Premium now.');
+            await onSaved?.();
         } catch (error) { status.textContent = 'Not saved: ' + (error.message || error); save.disabled = false; }
     };
     const priced = (label, input) => {
