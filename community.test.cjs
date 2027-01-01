@@ -500,6 +500,8 @@ async function run() {
   const seenByA = async () => (await b.db.collection('chats').doc(chatId).get({ source: 'server' })).data();
   const readByA = async () => (await seenByA()).lastReadAt[a.uid].toMillis();
   await wait(async () => (await readByA()) >= (await seenByA()).lastMessageAt.toMillis());
+  // Alpha sends one receipt per message. The first can satisfy the line above while the second is still on its way.
+  await a.db.waitForPendingWrites();
   const readBefore = await readByA();
   Object.defineProperty(a.d, 'hidden', { value: true, configurable: true });
   b.el('#chatText').value = 'Kahan ho?';
@@ -630,6 +632,20 @@ async function run() {
   await b.find('Delete selected').onclick();
   await a.api.renderRajanStories();
   check(!a.el('#storiesList .story:nth-child(2)'), 'deleting the last public story clears the circle for others');
+  // A story saved by a version from before view counts has no entry of its own to count on.
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  const oldStory = b.db.collection('stories').doc(b.uid);
+  await oldStory.set({ username: 'bravo', photo, reelId: null, createdAt: stamp() });
+  await b.api.showProfile();
+  await wait(() => b.el('.profile-avatar-wrap .story-ring:not(.none)'));
+  await b.el('.profile-avatar-wrap .story-ring').onclick();
+  check(!!b.el('.story-view') && b.el('.story-views').textContent === '–', 'the profile photo opens the own story, and an old story shows the eye too');
+  await b.el('.story-bar button').onclick();
+  check(b.el('.activity-rows').textContent.includes('before Social counted views'), 'an old story explains why it has no count');
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await oldStory.delete();
+  await b.api.showHome();
+  await wait(() => b.find('Comments'));
   await b.find('Comments').onclick();
   await b.find('Delete').onclick();
   // This card has not heard yet that the member likes the photo.
