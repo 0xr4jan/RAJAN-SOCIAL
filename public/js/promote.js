@@ -67,8 +67,8 @@ function rajanFeedPromos(places, cardFor) {
         for (const id of [...places.keys()]) if (!cards.some(card => card.id === id)) places.delete(id);
         const used = new Set([...places.values()].map(({doc}) => doc.id));
         const shown = new Set(all.map(card => card.dataset.id));
-        // Something that is in this part of the feed anyway only gets its label.
-        const free = rajanPromos.uid === auth.currentUser?.uid ? rajanPromos.docs.filter(({doc}) => !used.has(doc.id) && !shown.has(doc.id)) : [];
+        // Something that is in this part of the feed anyway only gets its label. Premium promises a Home without ads.
+        const free = rajanPromos.uid === auth.currentUser?.uid && !rajanIsPremium() ? rajanPromos.docs.filter(({doc}) => !used.has(doc.id) && !shown.has(doc.id)) : [];
         let since = RAJAN_PROMO_EVERY - 1;
         for (const {id, card} of cards) {
             if (card.hidden) continue;

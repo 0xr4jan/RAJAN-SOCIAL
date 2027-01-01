@@ -115,6 +115,7 @@ async function deleteRajanData(user, tell) {
     // Rules from before promotions and public profiles refuse these, and then there is nothing to delete.
     await deleteRajanFound(own('promotions', 'ownerId'), 50).catch(error => { if (error.code !== 'permission-denied') throw error; });
     await db.collection('profiles').doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
+    for (const name of ['premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
 }
 
 function forgetRajanAccountHere(uid) {
@@ -258,6 +259,7 @@ async function deleteAccountPanel() {
     wait.remove();
     list('Deleted for good', [
         'Your profile, photos, shorts, stories, highlights and note',
+        ...(rajanIsPremium() ? ['The rest of your Premium membership'] : []),
         'Your likes, comments, votes, reposts, follows and lists',
         'The messages you sent',
         'Your login. Your username becomes free for others'
