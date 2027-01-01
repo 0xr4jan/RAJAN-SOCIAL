@@ -497,9 +497,16 @@ async function run() {
   check(b.el('#chatText').value === '', 'Enter on an Android keyboard sends it');
   await wait(() => a.el('#chatMessages').textContent.includes('Namaste ji') && !b.el('#sendChatBtn').disabled);
   // Seen only once the member is looking at the app again.
-  const seenByA = async () => (await b.db.collection('chats').doc(chatId).get({ source: 'server' })).data();
-  const readByA = async () => (await seenByA()).lastReadAt[a.uid].toMillis();
-  await wait(async () => (await readByA()) >= (await seenByA()).lastMessageAt.toMillis());
+  // Asked past Firebase's library: for a chat that is open on a screen, the library answers with what that screen has,
+  // which can be older than the server's.
+  const chatTimes = async () => {
+    const url = 'http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/chats/' + chatId;
+    const ask = () => fetch(url, { headers: { Authorization: 'Bearer owner' } });
+    const { fields } = await (await ask().catch(ask)).json();
+    return { read: fields.lastReadAt.mapValue.fields[a.uid].timestampValue, message: fields.lastMessageAt.timestampValue };
+  };
+  const readByA = async () => Date.parse((await chatTimes()).read);
+  await wait(async () => { const { read, message } = await chatTimes(); return Date.parse(read) >= Date.parse(message); });
   // Alpha sends one receipt per message. The first can satisfy the line above while the second is still on its way.
   await a.db.waitForPendingWrites();
   const readBefore = await readByA();
