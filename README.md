@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V72**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V74**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -42,7 +42,7 @@ GitHub Pages (public/)
                      +--> Private rajan-reels bucket
                           Signed upload and temporary playback URLs
                email-otp: email verification code delivery (optional setup)
-               ai-caption: caption ideas from Cloudflare Workers AI (optional setup)
+               ai-caption: caption ideas and help with posts from Cloudflare Workers AI (optional setup)
 ```
 
 ## Project structure

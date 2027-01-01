@@ -441,7 +441,7 @@ test('every file names the same version, or members would not be offered the upd
  const read=file=>fs.readFileSync(__dirname+'/public/'+file,'utf8');
  const version=/RAJAN_VERSION = 'v(\d+)'/.exec(read('js/settings.js'))[1];
  assert.ok(read('sw.js').startsWith('const CACHE_NAME = "rajan-social-social-v'+version+'";'));
- for(const file of ['index.html','sw.js','privacy.html','terms.html','child-safety.html','delete-account.html','js/essentials.js'])
+ for(const file of ['index.html','sw.js','privacy.html','terms.html','child-safety.html','delete-account.html','js/essentials.js','js/translate.js'])
   for(const [link,found] of read(file).matchAll(/\?v=(?:social-v)?(\d+)/g))assert.equal(found,version,file+': '+link);
  const scripts=[...read('index.html').matchAll(/src="(js\/[^"]+)"/g)].map(match=>match[1]);
  for(const script of scripts)assert.ok(read('sw.js').includes('"./'+script+'"'),script+' is missing in sw.js');
