@@ -289,6 +289,11 @@ async function collectRajanCopy(tell) {
         });
         return sorted(found);
     });
+    await section('Shorts with two authors', async () => {
+        const docs = [...await allRajanDocs(own('collabs', 'ownerId'), 50), ...await allRajanDocs(own('collabs', 'partnerId'), 50)];
+        await nameAll(docs.flatMap(doc => [doc.data().ownerId, doc.data().partnerId]));
+        return docs.map(doc => line(doc.data().createdAt, text(at(doc.data().ownerId) + ' with ' + at(doc.data().partnerId) + ', ' + doc.data().status) + link('reel', doc.id)));
+    });
     await section('Who invited you and whom you invited', async () => {
         const mine = await db.collection('invites').doc(uid).get({source: 'server'}), sent = await allRajanDocs(own('invites', 'by'));
         await nameAll([...(mine.exists ? [mine.data().by] : []), ...sent.map(doc => doc.id)]);
