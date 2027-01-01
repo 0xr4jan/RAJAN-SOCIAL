@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -1203,6 +1203,12 @@ async function run() {
   plusPrice.value = '900';
   await submit(c);
   check(c.el('dialog[open]').textContent.includes('7000000000') && !c.find('Add UPI number and prices'), 'the Premium screen shows the saved number at once');
+  const upiScript = (...answers) => require('node:child_process').spawnSync(process.execPath, ['scripts/set-upi.mjs'], { encoding: 'utf8', input: answers.join('\n') + '\n' });
+  const upiSaved = () => c.db.doc('premiumInfo/upi').get({ source: 'server' }).then((doc) => doc.data());
+  check(upiScript('70000 00001', 'Other', 'nahi').status === 1 && (await upiSaved()).upi === '7000000000', 'the script saves nothing without a yes');
+  const script = upiScript('123', '+91 70000 00000', '', 'Test Name', 'haan');
+  const resaved = await upiSaved();
+  check(script.status === 0 && resaved.upi === '7000000000' && resaved.name === 'Test Name' && resaved.plus === 900 && Object.keys(resaved).length === 6, 'the script asks again after a mistake and keeps the prices: ' + script.stdout);
   c.el('dialog[open]').close();
   await settingsRow(c, 'Premium members').onclick();
   check((await premiumText(a)).includes('7000000000') && a.el('dialog[open]').textContent.includes('Test Name'), 'the member sees where to pay');

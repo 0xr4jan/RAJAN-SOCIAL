@@ -190,6 +190,43 @@ async function premiumPanel() {
     await paintRajanPayment(pay, uid, active);
 }
 
+// The apps that open from the payment step. They get no payee and no amount: NPCI tells UPI apps to refuse payment
+// links to a personal UPI ID (UPI consolidated circular of September 2026, 7.9). The ID is copied instead, and the
+// QR code carries the amount, because scanning one is allowed.
+// Android shows the app in Google Play when it is not installed.
+const RAJAN_UPI_APPS = [['PhonePe', 'com.phonepe.app', 'scheme=phonepe'], ['Paytm', 'net.one97.paytm', 'scheme=paytmmp'],
+    ['Google Pay', 'com.google.android.apps.nbu.paisa.user', 'scheme=tez'], ['Navi', 'com.naviapp', 'action=android.intent.action.MAIN']];
+
+function rajanUpiApps(info, copied) {
+    const box = element('div', null, 'upi-apps');
+    for (const [name, app, how] of RAJAN_UPI_APPS) box.append(rajanSocialButton(name, async () => {
+        // A page in the background may not copy, so this comes first.
+        try { await navigator.clipboard.writeText(info.upi); copied(); }
+        catch { alert('Write this in ' + name + ': ' + info.upi); }
+        window.location.href = 'intent://#Intent;' + how + ';package=' + app + ';end';
+    }));
+    return box;
+}
+
+// A QR code with the payee and the amount, as a picture that UPI apps can read from the gallery.
+function rajanUpiPicture(info, price, note) {
+    const query = {pa: info.upi, pn: info.name.slice(0, 40), am: price.toFixed(2), cu: 'INR', tn: note};
+    const code = rajanQr('upi://pay?' + Object.entries(query).map(([key, value]) => key + '=' + encodeURIComponent(value).replaceAll('%40', '@')).join('&'));
+    const dot = Math.floor(640 / (code.length + 8)), edge = dot * (code.length + 8);
+    const canvas = document.createElement('canvas');
+    canvas.width = edge;
+    canvas.height = edge + 70;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = '#000000';
+    code.forEach((row, y) => row.forEach((dark, x) => { if (dark) context.fillRect((x + 4) * dot, (y + 4) * dot, dot, dot); }));
+    context.font = '700 40px system-ui, sans-serif';
+    context.textAlign = 'center';
+    context.fillText('Social Premium, ' + rajanRupees(price), edge / 2, edge + 24, edge - 40);
+    return canvas;
+}
+
 async function paintRajanPayment(box, uid, active) {
     const say = text => box.replaceChildren(element('p', text, 'premium-soon'));
     say('Loading...');
@@ -219,20 +256,47 @@ async function paintRajanPayment(box, uid, active) {
     const plans = Object.keys(RAJAN_PLANS).filter(plan => info[plan] > 0);
     let plan = plans[0];
     const amount = element('strong');
-    const paint = () => { amount.textContent = rajanRupees(info[plan]); };
+    // A bare mobile number is no UPI ID, so it gets no QR code.
+    const code = info.upi.includes('@') && element('div', null, 'upi-code');
+    const note = code && 'Social ' + await handleFor(uid).catch(() => '');
+    const paint = () => {
+        amount.textContent = rajanRupees(info[plan]);
+        if (!code) return;
+        const canvas = rajanUpiPicture(info, info[plan], note.trim());
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', 'QR code to pay ' + rajanRupees(info[plan]));
+        // Ready before the tap, because sharing must follow a tap at once.
+        let file;
+        canvas.toBlob(blob => { file = new File([blob], 'social-premium.png', {type: 'image/png'}); });
+        const share = rajanSocialButton('Other UPI app', async () => {
+            if (file && navigator.canShare?.({files: [file]})) {
+                try { await navigator.share({files: [file]}); return; }
+                catch (error) { if (error.name === 'AbortError') return; }
+            }
+            const link = element('a');
+            link.href = canvas.toDataURL('image/png');
+            link.download = 'social-premium.png';
+            link.click();
+        });
+        code.replaceChildren(share, element('small', 'Sends this QR code, with ' + rajanRupees(info[plan]) + ' filled in, to your UPI app. Or scan it with another phone.'), canvas);
+    };
     paint();
     box.append(element('h3', active ? 'Add more time' : 'Get Premium'), rajanChoices('Plan',
         plans.map(key => [key, RAJAN_PLANS[key].name + ', ' + rajanRupees(info[key])]), plan, value => { plan = value; paint(); }));
     const steps = element('ol', null, 'premium-steps');
     const first = element('li', 'Pay ');
-    first.append(amount, ' in any UPI app to');
+    first.append(amount, ' to');
     const copy = rajanSocialButton('', async () => {
         try { await navigator.clipboard.writeText(info.upi); copy.lastChild.textContent = 'Copied'; }
         catch { alert(info.upi); }
     });
     copy.className = 'premium-upi';
     copy.append(element('strong', info.upi), element('span', 'Copy'));
-    first.append(copy, element('small', 'The UPI app shows the name ' + info.name + '. If it shows another name, do not pay.'));
+    first.append(copy);
+    if (/Android/.test(navigator.userAgent)) first.append(rajanUpiApps(info, () => { copy.lastChild.textContent = 'Copied'; }),
+        element('small', 'The button copies the ' + (code ? 'UPI ID' : 'number') + ' and opens the app. Choose to pay a ' + (code ? 'UPI ID' : 'mobile number') + ' there and paste it.'));
+    if (code) first.append(code);
+    first.append(element('small', 'The UPI app shows the name ' + info.name + '. If it shows another name, do not pay.'));
     steps.append(first, element('li', 'Write the 12 digit UTR or UPI reference number of the payment here.'));
     const form = element('form', null, 'username-form');
     const input = element('input');
