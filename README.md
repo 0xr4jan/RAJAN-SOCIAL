@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V53**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V62**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -63,7 +63,8 @@ RAJAN-SOCIAL/
 │   │   ├── stories.js
 │   │   ├── story-editor.js
 │   │   ├── story-audio.js
-│   │   └── install.js
+│   │   ├── install.js
+│   │   └── ads.js
 │   ├── sw.js
 │   └── manifest.webmanifest
 ├── firestore.rules
@@ -83,7 +84,24 @@ RAJAN-SOCIAL/
 └── .github/workflows/static.yml
 ```
 
-The live `reel-upload` Edge Function is managed in Supabase. See [REEL_UPLOAD.md](REEL_UPLOAD.md) for its integration and release checks. The Android directory contains Android wrapper/build assets; the primary deployed application is the web/PWA.
+The live `reel-upload` Edge Function is managed in Supabase. See [REEL_UPLOAD.md](REEL_UPLOAD.md) for its integration and release checks. The Android directory contains the Android wrapper app; the primary deployed application is the web/PWA.
+
+### Android app
+
+With JDK 17 or later and the Android SDK:
+
+```sh
+cd android-build
+./gradlew assembleDebug
+```
+
+This makes `android-build/build/outputs/apk/debug/`, a test app that installs next to the real one. The app takes its pages straight from `public/`; the older copy in `android-build/assets/` is no longer used. Raise `versionCode` in `build.gradle.kts` for each version you hand out. `assembleRelease` makes an unsigned APK, which has to be signed with the release key outside the repository.
+
+Ads (Google AdMob) appear only in the Android app: a native ad in the home feed and a banner in search. `public/js/ads.js` keeps the space free and `AdSpaces.java` draws the ad there. The test app always shows Google's test ads. A release shows none until the three `admob.*` ids are in `android-build/gradle.properties`.
+
+The app updates its pages by itself: `SitePages.java` downloads a newer version from the website (the number and the files named in `public/sw.js`), keeps it on the phone and opens it the next time the page loads, also without a connection. Only changes to the Android code need a new APK.
+
+Pull requests that change the Android directory build the app and open it once on an emulator, with the test ads. The test APK and a screenshot are attached to the run.
 
 ## Getting started
 
@@ -168,6 +186,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V53 | Shorts stand between the photos on Home, the first after two photos and then one after every three; one plays at a time, without sound, and is downloaded only once a member stops at it; a tap opens it in the Shorts player and Back returns to the same place; a video link is used again until it expires |
 | V55 | Several accounts on one phone: add, switch and log out one at a time, from the username on the profile |
 | V57 | Members can change their username under Edit profile or Settings > Account; names on photos, Shorts, comments, stories and chats follow the account |
+| V62 | Places for Google's ads in the Android app (home feed and Search), a choice about ads where the law asks for it, and ads in the privacy policy; no ads on the website; the app brings new versions of its pages to the phone by itself |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

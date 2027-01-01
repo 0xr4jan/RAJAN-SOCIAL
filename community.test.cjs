@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/accounts.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -259,13 +259,54 @@ async function run() {
   check(b.el('#searchResults').textContent.includes('@alpha'), 'username lookup with mixed case');
   await b.find('Follow').onclick();
   check(!!b.find('Following'), 'follow from search');
+  const carolId = 'mutualMember';
+  const ownerWrites = (writes) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents:commit', {
+    method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }),
+  });
+  const docName = (path) => 'projects/' + projectId + '/databases/(default)/documents/' + path;
+  const seed = (path, data) => ownerWrites([{ update: { name: docName(path), fields: Object.fromEntries(Object.entries(data).map(([key, stringValue]) => [key, { stringValue }])) } }]);
+  const unseed = (path) => ownerWrites([{ delete: docName(path) }]);
+  await seed('follows/' + b.uid + '_' + carolId, { followerId: b.uid, followingId: carolId });
+  await seed('follows/' + carolId + '_' + a.uid, { followerId: carolId, followingId: a.uid });
   await b.api.publicCard(a.uid);
   check(
     b.el('dialog[open] h2').textContent === '@alpha' &&
-      !!b.el('.rs-grid img') &&
+      !!b.el('dialog[open] .profile-grid img') &&
       !b.el('dialog[open]').textContent.includes('@example.test'),
     'member profile shows author photo without private email',
   );
+  await wait(() => b.el('.member-page .profile-stats button strong').textContent === '2');
+  check(!b.el('.member-page .profile-bio').textContent, 'bio and link stay private until their owner saves them');
+  await a.api.showProfile();
+  a.el('#rajanEditBio').value = 'Safar aur chai';
+  a.el('#rajanEditWebsite').value = 'example.com';
+  await a.api.saveRajanProfile();
+  b.el('dialog[open]').close();
+  await b.api.publicCard(a.uid);
+  await wait(() => b.el('.member-page .profile-bio').textContent.includes('example.com'));
+  check(b.el('.member-page .profile-bio').textContent.includes('Safar aur chai'), 'saved bio and link show on the profile');
+  check(b.el('.member-page .profile-summary > strong').textContent === 'alpha test', 'the profile shows the full name');
+  await wait(() => !b.el('.followed-by').hidden);
+  check(b.el('.followed-by').textContent.includes('Followed by unknown'), 'accounts I follow that also follow the member are named');
+  await unseed('follows/' + b.uid + '_' + carolId);
+  await unseed('follows/' + carolId + '_' + a.uid);
+  await b.find('Following', b.el('.member-page')).onclick();
+  check(!!b.find('Unfollow') && !!b.find('Mute', b.d.querySelectorAll('dialog[open]')[1]), 'Following opens a menu first');
+  await b.find('Unfollow').onclick();
+  await wait(() => b.find('Follow', b.el('.member-page')));
+  await b.find('Follow', b.el('.member-page')).onclick();
+  await b.find('New posts: off').onclick();
+  await b.find('Turn on').onclick();
+  check(!!b.find('New posts: on'), 'the bell remembers this member');
+  await b.api.saveRajanSettings({ bells: { [a.uid]: 1 } });
+  await b.api.activityInbox();
+  check([...b.d.querySelectorAll('.rs-event')].some((row) => row.textContent.includes('alpha') && row.textContent.includes('shared a new photo')), 'their new photos show in Notifications');
+  [...b.d.querySelectorAll('dialog')].at(-1).close();
+  await b.find('New posts: on').onclick();
+  await b.find('Turn off').onclick();
+  check(!!b.find('New posts: off'), 'and forgets them again');
+  await b.find('Tagged shorts', b.el('.member-page')).onclick();
+  check(b.el('.profile-none').textContent === 'No tagged shorts yet', 'an empty tab says so');
   b.el('dialog[open]').close();
   await a.api.activityInbox();
   const alerts = a.el('dialog[open]').textContent;
@@ -426,6 +467,19 @@ async function run() {
   await wait(() => b.el('#reelsList .reel-card'));
   await b.find('Share').onclick();
   check(b.alerts.at(-1).includes('#reel=' + b.el('.reel-card').dataset.id), 'share gives a link to the reel');
+  // A single tap pauses a Short only when no second tap follows. A double tap likes it and never unlikes it.
+  const reelTap = b.el('.reel-tap'), reelVideo = b.el('.reel-card video');
+  const press = (...times) => times.forEach((timeStamp) => reelTap.onclick({ detail: 1, timeStamp, clientX: 50, clientY: 90 }));
+  const videoCalls = () => b.media.filter(([, video]) => video === reelVideo).length;
+  const callsBefore = videoCalls();
+  press(1000, 1150);
+  check(b.find('Unlike') && b.el('.reel-card .like-burst')?.style.left === '50px', 'a double tap shows a heart at the finger and fills the like at once');
+  await wait(() => b.find('Unlike')?.textContent === '1');
+  press(3000, 3150);
+  await new Promise((r) => setTimeout(r, 400));
+  check(b.find('Unlike')?.textContent === '1' && videoCalls() === callsBefore, 'another double tap keeps the like, and the video goes on');
+  await b.find('Unlike').onclick();
+  check(b.find('Like')?.textContent === '0', 'the button still takes the like away');
   await b.find('Like').onclick();
   await b.find('Comments').onclick();
   b.el('.social-actions textarea').value = 'Nice demo';
@@ -439,6 +493,10 @@ async function run() {
   check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tagged tab lists reels that tag the member');
   await b.el('#profileGrid .profile-grid-item').onclick();
   check(!!b.el('dialog[open] video'), 'tagged reel from another member opens');
+  const openShort = b.el('dialog[open]:has(.video-tap)');
+  for (const timeStamp of [1000, 1150]) openShort.querySelector('.video-tap').onclick({ detail: 1, timeStamp, clientX: 50, clientY: 90 });
+  check(openShort.querySelector('.like-burst') && b.find('Unlike', openShort), 'a double tap also likes a Short opened from a profile');
+  await wait(() => b.find('Unlike', openShort)?.textContent === '1');
   b.el('dialog[open]').close();
   b.api.showReels();
   await wait(() => b.el('.load-reel'));
@@ -701,9 +759,9 @@ async function run() {
   check(numbers(a, '#profileGrid') === newest(1) && !a.find('Show more'), 'the last page goes on in order');
   b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   await b.api.publicCard(a.uid);
-  check(numbers(b, 'dialog[open] .rs-grid') === newest(3), 'others see the newest photos first');
+  check(numbers(b, 'dialog[open] .profile-grid') === newest(3), 'others see the newest photos first');
   await b.find('Show more', b.el('dialog[open]')).onclick();
-  check(numbers(b, 'dialog[open] .rs-grid') === newest(1) && b.find('Show more', b.el('dialog[open]')).hidden, 'and can go on to the oldest');
+  check(numbers(b, 'dialog[open] .profile-grid') === newest(1) && b.find('Show more', b.el('dialog[open]')).hidden, 'and can go on to the oldest');
   b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(a.el('#profilePostCount').textContent === '14', 'reels never overwrite photo count');
@@ -928,7 +986,7 @@ async function run() {
   b.el('dialog[open] textarea').value = 'Newer 30, NEWER 29, newer 30';
   await b.find('Save', b.el('dialog[open]')).onclick();
   check(
-    JSON.stringify(await saved()) === JSON.stringify({ notifyOff: ['liked'], hideCounts: true, hiddenWords: ['newer 30', 'newer 29'] }) &&
+    JSON.stringify({ ...(await saved()), bells: undefined }) === JSON.stringify({ notifyOff: ['liked'], hideCounts: true, hiddenWords: ['newer 30', 'newer 29'] }) &&
       row('Hidden Words').querySelector('.set-value').textContent === '2' &&
       b.d.documentElement.classList.contains('hide-counts'),
     'choices are saved to the private profile and shown in the list',
@@ -1087,6 +1145,7 @@ async function run() {
 
   await a.db.collection('follows').doc(a.uid + '_' + b.uid).set({ followerId: a.uid, followingId: b.uid, createdAt: stamp() });
   await b.api.publicCard(a.uid);
+  await b.find('More', open(b)).onclick();
   await b.find('Block', open(b)).onclick();
   a.el('#chatText').value = 'Mana kiya hua message';
   await a.api.sendChatMessage(chatId);

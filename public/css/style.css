@@ -156,7 +156,9 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .post { position: relative; padding-bottom: 14px; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 620px; }
 .feed-space { height: 540px; }
 .feed-more { display: block; width: 100%; min-height: 56px; color: var(--muted); }
-#feed > .ad-space { margin: 0 12px 14px; }
+/* Kept free for an ad that the Android app draws on top. */
+.ad-space { display: grid; place-items: center; margin: 12px; background: var(--fill); color: var(--muted); font-size: 13px; }
+#feed > .ad-space { margin: 0 12px 14px; border-radius: 20px; }
 .post-photo { display: block; width: 100%; height: auto; min-height: 220px; max-height: 82dvh; object-fit: cover; background: var(--fill); }
 /* Shorts between the photos. A tap opens the full-screen player. */
 .short-frame { position: relative; aspect-ratio: 4 / 5; max-height: 82dvh; width: 100%; background: linear-gradient(160deg, #0e7490, #000000); }
@@ -174,6 +176,18 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .card-head .avatar { width: 36px; font-size: 15px; box-shadow: 0 0 0 1.5px #fffc; }
 .card-head .follow { min-height: 34px; padding: 0 16px; border: 1px solid #fffc; border-radius: 10px; font-weight: 600; }
 .card-head .more { display: grid; place-items: center; width: 40px; height: 44px; }
+/* Two quick taps like a photo or a Short. The browser must not zoom in on them. */
+.post-photo, .tap-photo, .short-open, .reel-tap, .video-tap { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.like-burst { position: absolute; z-index: 3; width: 104px; height: 104px; margin: -52px 0 0 -52px; pointer-events: none; animation: like-burst .9s ease-out both; }
+.like-burst .icon { width: 100%; height: 100%; color: var(--coral); fill: var(--coral); filter: drop-shadow(0 2px 10px #0008); }
+@keyframes like-burst {
+    0% { opacity: 0; transform: scale(.3) rotate(-12deg); }
+    18% { opacity: 1; transform: scale(1.15) rotate(-6deg); }
+    30%, 65% { opacity: 1; transform: scale(1) rotate(-6deg); }
+    100% { opacity: 0; transform: translateY(-46px) scale(1.1) rotate(-6deg); }
+}
+@keyframes like-burst-still { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .like-burst { animation-name: like-burst-still; } }
 .action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 0; overflow-wrap: normal; }
 .action-bar > * { flex: none; }
 .action-bar button { display: flex; align-items: center; gap: 6px; min-width: 40px; min-height: 44px; padding: 0 6px; font-weight: 600; }
@@ -512,6 +526,7 @@ button.follow:not(.following):not(.card-head *) { background: var(--aqua); color
 .update-bar strong, .update-bar small { display: block; }
 .update-bar small { font-size: 13px; }
 .update-bar button:last-child { width: 44px; min-height: 44px; font-size: 24px; }
+.set-switch + .primary { margin-top: 14px; }
 .install-steps { margin: 0 0 16px; padding-left: 22px; }
 .install-steps li { padding: 6px 0; }
 
@@ -560,6 +575,28 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 /* The larger text settings enlarge this whole sheet, its height included. */
 dialog.comments { max-height: calc(90dvh / var(--text, 1)); }
 .rs-panel::backdrop { background: #000000b3; }
+/* Another member's profile: a full page */
+.rs-panel.member-page { height: 100dvh; max-height: none; padding: env(safe-area-inset-top) 0 calc(20px + env(safe-area-inset-bottom)); border-radius: 0; background: var(--ground); }
+.member-page .profile-stats { overflow-wrap: normal; }
+@media (max-width: 359px) { .member-page .profile-stats > * { font-size: 13px; } .member-page .profile-main { gap: 12px; } }
+.rs-panel.member-page > header { gap: 0; margin: 0; padding: 0 4px; background: var(--ground); }
+.rs-panel.member-page > header h2 { flex: 1; padding: 0 4px; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-size: 21px; }
+.rs-panel.member-page > header button { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; background: none; }
+.rs-panel.member-page > header button.on { color: var(--aqua); }
+.member-page > :is(p, button:not(.followed-by)) { margin-inline: var(--pad); }
+.member-page .highlights { padding-inline: 8px; }
+.member-page .profile-action-row button { display: block; flex: 1; }
+.member-page .follow.following::after { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 0 3px 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.rs-panel > .followed-by { border-radius: 0; background: none; font-family: inherit; font-weight: 400; display: flex; align-items: center; gap: 10px; width: 100%; margin: 0; padding: 6px var(--pad); text-align: left; font-size: 14px; line-height: 1.35; }
+.rs-panel > .followed-by[hidden] { display: none; }
+.followed-by strong { font-weight: 600; }
+.faces { display: flex; flex: none; }
+.faces .avatar { width: 32px; font-size: 14px; border: 2px solid var(--ground); box-sizing: content-box; }
+.faces .avatar + .avatar { margin-left: -14px; }
+.profile-none { grid-column: 1 / -1; display: grid; justify-items: center; gap: 16px; padding: 72px var(--pad); font: 700 24px/1.2 var(--display); }
+.profile-none span { display: grid; place-items: center; width: 96px; height: 96px; border: 2px solid var(--ink); border-radius: 50%; }
+.profile-none .icon { width: 48px; height: 48px; }
+.bell-text { margin-bottom: 14px; }
 /* Story activity: a full page over the story */
 .rs-panel.activity-page { height: 100dvh; max-height: none; padding-top: env(safe-area-inset-top); border-radius: 0; background: var(--ground); }
 .rs-panel.activity-page > header { margin: 0 calc(-1 * var(--pad)); padding: 0 8px; background: var(--surface); }
@@ -583,11 +620,10 @@ dialog.comments { max-height: calc(90dvh / var(--text, 1)); }
 .rs-panel > header button { flex: none; min-height: 40px; padding: 0 16px; border-radius: 20px; background: var(--fill); font-family: var(--display); font-weight: 600; }
 .rs-panel h3 { margin: 18px 0 8px; font-size: 18px; }
 .rs-panel > button { margin: 0 8px 8px 0; }
-.rs-panel > :is(img, video) { display: block; width: 100%; max-height: 68dvh; margin-bottom: 10px; border-radius: 22px; object-fit: contain; background: var(--fill); }
-.rs-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.rs-grid button { aspect-ratio: 3 / 4; border-radius: 18px; overflow: hidden; }
-.rs-grid img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.rs-grid:not(:has(button)) { padding: 24px 0; color: var(--muted); }
+.video-frame { position: relative; }
+.video-tap { position: absolute; inset: 0 0 84px; width: 100%; }
+.video-tap:active { opacity: 1; }
+.rs-panel > img, .video-frame > video { display: block; width: 100%; max-height: 68dvh; margin-bottom: 10px; border-radius: 22px; object-fit: contain; background: var(--fill); }
 .rs-panel .highlights { padding-inline: 0; }
 .rs-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .rs-panel > .rs-event { display: block; width: 100%; margin: 0 0 6px; padding: 10px 14px; border-radius: 18px; text-align: left; font: 500 15px/1.4 system-ui, -apple-system, Roboto, sans-serif; }

@@ -143,11 +143,12 @@ async function rajanItemDocs(kind, items) {
 }
 async function rajanNewestAuthors(kind, limit) {
     try {
-        return (await rajanFields(kind, limit, ['userId'])).map(({id, fields}) => ({id, userId: fields.userId?.stringValue}));
+        return (await rajanFields(kind, limit, ['userId', 'createdAt'])).map(({id, fields}) =>
+            ({id, userId: fields.userId?.stringValue, time: Date.parse(fields.createdAt?.timestampValue) || 0}));
     } catch (error) {
         console.warn('Authors:', error);
         const list = await db.collection(kind).orderBy('createdAt', 'desc').limit(limit).get();
-        return list.docs.map(doc => ({id: doc.id, userId: doc.data().userId}));
+        return list.docs.map(doc => ({id: doc.id, userId: doc.data().userId, time: rajanPhotoTime(doc)}));
     }
 }
 // The same text as rajanStoryKey() makes from a whole story.
@@ -173,7 +174,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v57');
+            const worker = new Worker('js/docs-worker.js?v=social-v62');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
