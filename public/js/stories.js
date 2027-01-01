@@ -498,13 +498,13 @@ function playRajanStories(stories, ids, highlight) {
             row.append(button);
         };
         const {item} = story;
+        add('Activity', 'eye', openActivity);
+        const button = row.lastChild;
+        const number = element('b', item ? '' : '–');
+        const line = element('span', null, 'story-views');
+        line.append(button.firstChild, number);
+        button.prepend(line);
         if (item) {
-            add('Activity', 'eye', openActivity);
-            const button = row.lastChild;
-            const number = element('b');
-            const line = element('span', null, 'story-views');
-            line.append(button.firstChild, number);
-            button.prepend(line);
             // Stays current while the story is open, so a new viewer shows at once.
             stopViews = story.ref.collection('views').orderBy('createdAt', 'desc').limit(100).onSnapshot(seen => {
                 number.textContent = rajanStoryViewCount(seen);
@@ -669,6 +669,11 @@ function rajanStoryActivity(list, current, {pick, remove, add}) {
         const tile = strip.querySelector('[aria-pressed=true]');
         if (tile) strip.scrollLeft = tile.offsetLeft + tile.offsetWidth / 2 - strip.clientWidth / 2;
         counts.replaceChildren();
+        if (!chosen.item) {
+            stop = null;
+            rows.replaceChildren(element('p', 'This story was posted before Social counted views, so there is no count for it. Add a new story to see who views it.', 'empty'));
+            return;
+        }
         rows.replaceChildren(element('p', 'Loading...', 'empty'));
         stop = chosen.ref.collection('views').orderBy('createdAt', 'desc').limit(100).onSnapshot(seen => {
             if (mine === turn) paint(seen, mine);

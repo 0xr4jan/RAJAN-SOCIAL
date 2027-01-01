@@ -630,6 +630,20 @@ async function run() {
   await b.find('Delete selected').onclick();
   await a.api.renderRajanStories();
   check(!a.el('#storiesList .story:nth-child(2)'), 'deleting the last public story clears the circle for others');
+  // A story saved by a version from before view counts has no entry of its own to count on.
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  const oldStory = b.db.collection('stories').doc(b.uid);
+  await oldStory.set({ username: 'bravo', photo, reelId: null, createdAt: stamp() });
+  await b.api.showProfile();
+  await wait(() => b.el('.profile-avatar-wrap .story-ring:not(.none)'));
+  await b.el('.profile-avatar-wrap .story-ring').onclick();
+  check(!!b.el('.story-view') && b.el('.story-views').textContent === '–', 'the profile photo opens the own story, and an old story shows the eye too');
+  await b.el('.story-bar button').onclick();
+  check(b.el('.activity-rows').textContent.includes('before Social counted views'), 'an old story explains why it has no count');
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await oldStory.delete();
+  await b.api.showHome();
+  await wait(() => b.find('Comments'));
   await b.find('Comments').onclick();
   await b.find('Delete').onclick();
   // This card has not heard yet that the member likes the photo.
