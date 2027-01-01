@@ -263,9 +263,11 @@ async function run() {
   await b.find('Follow').onclick();
   check(!!b.find('Following'), 'follow from search');
   const carolId = 'mutualMember';
-  const ownerWrites = (writes) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents:commit', {
+  // Asked once more when the emulator has just closed the connection that was kept open. Repeating these changes nothing.
+  const again = (ask) => ask().catch(ask);
+  const ownerWrites = (writes) => again(() => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents:commit', {
     method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }),
-  });
+  }));
   const docName = (path) => 'projects/' + projectId + '/databases/(default)/documents/' + path;
   const seed = (path, data) => ownerWrites([{ update: { name: docName(path), fields: Object.fromEntries(Object.entries(data).map(([key, stringValue]) => [key, { stringValue }])) } }]);
   const unseed = (path) => ownerWrites([{ delete: docName(path) }]);
@@ -735,9 +737,9 @@ async function run() {
   await wait(() => !a.el('#feed article:not(.feed-short)'));
   check(true, 'owner photo removal updates feed');
   // Lets the test share more than a member may in one day.
-  const resetLimit = (uid) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/limits/' + uid, {
+  const resetLimit = (uid) => again(() => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/limits/' + uid, {
     method: 'DELETE', headers: { Authorization: 'Bearer owner' },
-  });
+  }));
   for (let i = 1; i <= 14; i++)
     await a.api.addRajanCounted('posts', a.db.collection('posts').doc('photo' + i), {
       userId: a.uid,
