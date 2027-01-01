@@ -20,9 +20,12 @@ const f = require('firebase/compat/app');
 require('firebase/compat/auth');
 require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
+// The emulators close a connection that was idle, sometimes just as the next request goes out on it.
+// Such a request never arrived, so it is sent once more on a new connection.
+const fetch = (...args) => globalThis.fetch(...args).catch(() => globalThis.fetch(...args));
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/smart-profile.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/smart-profile.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -46,7 +49,7 @@ const removedVideos = [],
 const photo = 'data:image/jpeg;base64,/9j/2Q==';
 const otpService = emailOtpService({ projectId, authHost, dbHost });
 // Without the code service, signup falls back to Firebase's verification link.
-const setup = async (handle, withCode) => {
+const setup = async (handle, withCode, invitedBy) => {
   const app = f.initializeApp(
     { apiKey: 'demo-key', authDomain: projectId + '.firebaseapp.com', projectId },
     handle,
@@ -64,7 +67,7 @@ const setup = async (handle, withCode) => {
       Timestamp: f.firestore.Timestamp,
     }),
   };
-  const dom = new JSDOM(html, { url: 'https://example.test/RAJAN-SOCIAL/', pretendToBeVisual: true });
+  const dom = new JSDOM(html, { url: 'https://example.test/RAJAN-SOCIAL/' + (invitedBy ? '#invite=' + invitedBy : ''), pretendToBeVisual: true });
   const w = dom.window,
     d = w.document;
   const el = (s) => d.querySelector(s),
@@ -173,7 +176,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,promos:()=>rajanPromos};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,inviteEarnPanel,inviteRewardsPanel,countRajanInviteDay,promos:()=>rajanPromos};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -1285,6 +1288,33 @@ async function run() {
   check((await premiumText(a)).includes('could not find the payment'), 'the member learns that a payment was not found');
   a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  // Invite & Earn: echo joins with alpha's link, uses Social on three days, and a moderator gives alpha the days.
+  const e = await setup('echo', false, a.uid);
+  const invited = () => e.db.doc('invites/' + e.uid).get({ source: 'server' }).then((doc) => doc.data());
+  await wait(async () => (await invited())?.days === 1);
+  check((await invited()).by === a.uid && !e.w.location.hash, 'a friend who joins with the link is kept with the first day');
+  await e.api.countRajanInviteDay();
+  check((await invited()).days === 1, 'the same day does not count twice');
+  await a.api.showSettings();
+  await wait(() => settingsRow(a, 'Invite & Earn'));
+  check(!settingsRow(a, 'Invite rewards'), 'only a moderator can open the rewards');
+  await settingsRow(a, 'Invite & Earn').onclick();
+  check(a.el('dialog[open]').textContent.includes('@echo') && a.el('dialog[open]').textContent.includes('1 of 3 days'), 'the member sees how far the friend is');
+  a.el('dialog[open]').close();
+  const pastDay = (fields) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/invites/' + e.uid + '?updateMask.fieldPaths=days&updateMask.fieldPaths=last',
+    { method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+  await pastDay({ days: { integerValue: '2' }, last: { integerValue: '1' } });
+  e.w.localStorage.removeItem('rajan_invite_day:' + e.uid);
+  await e.api.countRajanInviteDay();
+  check((await invited()).days === 3, 'the third day is counted');
+  const endsBefore = (await a.db.doc('premium/' + a.uid).get({ source: 'server' })).data();
+  await c.api.inviteRewardsPanel();
+  check(c.el('.premium-request').textContent.includes('@alpha') && c.el('.premium-request').textContent.includes('@echo'), 'the moderator sees who invited whom');
+  await c.find('Give 7 days').onclick();
+  check(!c.el('.premium-request') && (await invited()).status === 'paid', 'the friend counts once');
+  const endsAfter = (await a.db.doc('premium/' + a.uid).get({ source: 'server' })).data();
+  check(endsAfter.until.toMillis() - endsBefore.until.toMillis() === 7 * 86400000 && endsAfter.plusUntil.isEqual(endsBefore.plusUntil), 'seven days are added and Premium Plus stays as it was');
+  c.el('dialog[open]').close();
   await settingsRow(c, 'Reports').onclick();
   await wait(() => c.el('dialog[open]').textContent.split('by @alpha').length === 4 && !c.el('dialog[open]').textContent.includes('Loading'));
   const reports = c.el('dialog[open]').textContent;

@@ -194,11 +194,55 @@ service cloud.firestore {
       allow list, update, delete: if false;
     }
 
+    // Who was invited by whom, named after the new member. It is written only together with a new profile.
+    // The new member counts the days on which they opened Social, one a day and three in all
+    // (public/js/invite.js). Only a moderator decides about the reward.
+    match /invites/{uid} {
+      // Days of India, numbered like in public/js/invite.js.
+      function today() {
+        return (request.time.toMillis() + 19800000) / 86400000;
+      }
+      function changed() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+      function profile(member) {
+        return /databases/$(database)/documents/users/$(member);
+      }
+      allow get: if signedIn() && (ownUser(uid) || resource.data.by == request.auth.uid || moderator());
+      allow list: if verified() && request.query.limit <= 100
+        && (resource.data.by == request.auth.uid || moderator());
+      allow create: if ownUser(uid)
+        && !exists(profile(uid)) && existsAfter(profile(uid))
+        && request.resource.data.keys().hasOnly(['by', 'status', 'days', 'last', 'createdAt'])
+        && validUid(request.resource.data.by)
+        && request.resource.data.by != uid
+        && exists(profile(request.resource.data.by))
+        && request.resource.data.status == 'new'
+        && request.resource.data.days == 0
+        && request.resource.data.last == 0
+        && request.resource.data.createdAt == request.time;
+      allow update: if verified() && ownUser(uid)
+        && changed().hasOnly(['days', 'last'])
+        && resource.data.days < 3
+        && request.resource.data.days == resource.data.days + 1
+        && resource.data.last < today()
+        && request.resource.data.last == today();
+      allow update: if moderator()
+        && changed().hasOnly(['status'])
+        && resource.data.status == 'new'
+        && resource.data.days == 3
+        && request.resource.data.status in ['paid', 'refused'];
+      allow delete: if verified() && (ownUser(uid) || resource.data.by == request.auth.uid) && leaving();
+    }
+
     // The app asks for these to learn which rules are published. The documents do not exist.
     match /release/v35 {
       allow get: if signedIn();
     }
     match /release/v57 {
+      allow get: if signedIn();
+    }
+    match /release/invites {
       allow get: if signedIn();
     }
 
