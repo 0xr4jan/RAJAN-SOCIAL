@@ -8,8 +8,15 @@ const RAJAN_STORY_FONTS = [
     ['Classic', '700', 'system-ui, Roboto, sans-serif'],
     ['Serif', '600', 'Georgia, "Noto Serif", serif'],
     ['Typewriter', '600', '"Courier New", "Droid Sans Mono", monospace'],
-    ['Script', '700', '"Dancing Script", "Brush Script MT", cursive']
+    ['Script', '700', '"Dancing Script", "Brush Script MT", cursive'],
+    ['Round', '800', '"Baloo 2", system-ui, sans-serif'],
+    ['Thin', '300', 'system-ui, Roboto, sans-serif'],
+    ['Elegant', 'italic 500', 'Georgia, "Noto Serif", serif']
 ];
+// The first of each list are for everyone. The rest come with Premium.
+const RAJAN_FREE_FONTS = 4, RAJAN_FREE_EFFECTS = 9;
+const RAJAN_STORY_BACKS = [['Sunset', '#ff8a00', '#b5179e'], ['Ocean', '#22d3ee', '#1e3a8a'], ['Forest', '#a3e635', '#065f46'], ['Night', '#312e81', '#000000'], ['Gold', '#fde68a', '#92400e'], ['Candy', '#fbcfe8', '#a78bfa']];
+const RAJAN_STORY_FRAMES = ['No frame', 'White', 'Gold', 'Neon', 'Film', 'Corners'];
 const RAJAN_STORY_EMOJI = ['😂', '😍', '🥰', '😎', '🤩', '🥳', '😭', '😡', '🙏', '👍', '👏', '💪', '❤️', '💔', '🔥', '✨', '⭐', '🎉', '🎂', '🌹', '🌈', '☀️', '🌙', '⚡', '🎵', '📍', '✅', '💯'];
 // Each effect is a colour matrix: red, green and blue rows with an offset.
 const RAJAN_STORY_EFFECTS = [
@@ -21,7 +28,13 @@ const RAJAN_STORY_EFFECTS = [
     ['Sepia', [.39, .77, .19, 0, .35, .69, .17, 0, .27, .53, .13, 0]],
     ['Mono', [.3, .59, .11, 0, .3, .59, .11, 0, .3, .59, .11, 0]],
     ['Noir', [.45, .88, .17, -50, .45, .88, .17, -50, .45, .88, .17, -50]],
-    ['Rose', [1.08, .08, .04, 14, .02, .9, .04, 2, .06, .04, 1, 12]]
+    ['Rose', [1.08, .08, .04, 14, .02, .9, .04, 2, .06, .04, 1, 12]],
+    ['Golden', [1.2, .1, 0, 14, .06, 1.02, 0, 6, 0, .04, .7, -6]],
+    ['Cinema', [1.14, -.06, .02, -6, -.04, 1.06, .04, -4, .02, .1, 1.08, 8]],
+    ['Mint', [.86, .06, .02, 2, .04, 1.1, .04, 10, .04, .1, .98, 8]],
+    ['Dusk', [1.04, 0, .12, 6, 0, .84, .1, 0, .1, .06, 1.16, 14]],
+    ['Retro', [.96, .16, .04, 18, .08, .86, .06, 14, .06, .1, .66, 22]],
+    ['Ink', [-.3, -.59, -.11, 255, -.3, -.59, -.11, 255, -.3, -.59, -.11, 255]]
 ];
 
 function rajanCanvas(width, height) {
@@ -189,6 +202,8 @@ async function openRajanStoryEditor(file) {
     let look = original;
     let effect = 0;
     let background = 'blur';
+    let frame = 0;
+    const premium = rajanIsPremium();
     let blurred;
     let selected = null;
     let drawing = null;
@@ -352,6 +367,12 @@ async function openRajanStoryEditor(file) {
             target.drawImage(blurred, 0, 0, W, H);
         } else {
             target.fillStyle = background;
+            if (Array.isArray(background)) {
+                const colours = target.createLinearGradient(0, 0, W * .4, H);
+                colours.addColorStop(0, background[1]);
+                colours.addColorStop(1, background[2]);
+                target.fillStyle = colours;
+            }
             target.fillRect(0, 0, W, H);
         }
         target.save();
@@ -363,8 +384,41 @@ async function openRajanStoryEditor(file) {
         }
         withEffect(target, () => target.drawImage(source, -original.width / 2, -original.height / 2, original.width, original.height));
         target.restore();
+        drawFrame(target);
         target.drawImage(layer, 0, 0);
         items.forEach(item => drawItem(target, item));
+    };
+    // Under the drawing and the text, so a frame never covers them.
+    const drawFrame = target => {
+        const name = RAJAN_STORY_FRAMES[frame];
+        if (!frame) return;
+        target.save();
+        if (name === 'Film') {
+            target.fillStyle = '#000000';
+            target.fillRect(0, 0, 54, H);
+            target.fillRect(W - 54, 0, 54, H);
+            target.fillStyle = '#ffffff';
+            for (let y = 20; y < H; y += 64) { target.fillRect(14, y, 26, 34); target.fillRect(W - 40, y, 26, 34); }
+        } else if (name === 'Corners') {
+            target.strokeStyle = '#ffffff';
+            target.lineWidth = 8;
+            for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+                const left = x ? W - 36 : 36, top = y ? H - 36 : 36, dx = x ? -110 : 110, dy = y ? -110 : 110;
+                target.beginPath();
+                target.moveTo(left + dx, top);
+                target.lineTo(left, top);
+                target.lineTo(left, top + dy);
+                target.stroke();
+            }
+        } else {
+            target.strokeStyle = name === 'Gold' ? '#fbbf24' : name === 'Neon' ? '#22d3ee' : '#ffffff';
+            target.lineWidth = name === 'White' ? 44 : 14;
+            if (name === 'Neon') { target.shadowColor = '#22d3ee'; target.shadowBlur = 40; }
+            const inset = name === 'White' ? 22 : 30;
+            target.strokeRect(inset, inset, W - inset * 2, H - inset * 2);
+            if (name === 'Gold') { target.lineWidth = 4; target.strokeRect(48, 48, W - 96, H - 96); }
+        }
+        target.restore();
     };
     let queued = false;
     const redraw = () => {
@@ -537,7 +591,7 @@ async function openRajanStoryEditor(file) {
     // ---------- Text ----------
     function editText(item, start = {}) {
         const draft = {text: '', font: 0, color: '#ffffff', fill: false, ...start, ...item};
-        const names = RAJAN_STORY_FONTS.map(([name]) => name);
+        const names = RAJAN_STORY_FONTS.map(([name]) => name).slice(0, premium ? undefined : RAJAN_FREE_FONTS);
         const cover = element('div', null, 'editor-text');
         const input = element('textarea');
         input.maxLength = 200;
@@ -548,7 +602,8 @@ async function openRajanStoryEditor(file) {
         const paintInput = () => {
             const [, weight, family] = RAJAN_STORY_FONTS[draft.font];
             input.style.fontFamily = family;
-            input.style.fontWeight = weight;
+            input.style.fontWeight = weight.replace('italic ', '');
+            input.style.fontStyle = weight.startsWith('italic') ? 'italic' : 'normal';
             input.style.color = draft.fill ? readable(draft.color) : draft.color;
             input.style.background = draft.fill ? draft.color : 'none';
             fill.setAttribute('aria-pressed', String(draft.fill));
@@ -825,7 +880,7 @@ async function openRajanStoryEditor(file) {
         small.getContext('2d').drawImage(original, 60 - original.width * scale / 2, 60 - original.height * scale / 2,
             original.width * scale, original.height * scale);
         const row = element('div', null, 'editor-effects');
-        RAJAN_STORY_EFFECTS.forEach(([name, matrix], i) => {
+        RAJAN_STORY_EFFECTS.slice(0, premium ? undefined : RAJAN_FREE_EFFECTS).forEach(([name, matrix], i) => {
             const button = rajanSocialButton('', async () => {
                 effect = i;
                 row.querySelectorAll('button').forEach((other, n) => other.setAttribute('aria-pressed', String(n === i)));
@@ -850,6 +905,14 @@ async function openRajanStoryEditor(file) {
             video.muted = !withSound;
         });
         sheet.append(options, element('h3', 'Background colour'), colorRow(background, color => { background = color; sheet.close(); change(); }));
+        if (!premium) { sheet.append(element('p', 'Premium members also have coloured backgrounds, frames, more effects and letters.', 'muted note-hint')); return; }
+        sheet.append(element('h3', 'Premium backgrounds'), choiceRow(RAJAN_STORY_BACKS.map(([name]) => name), Array.isArray(background) ? background[0] : '', name => {
+            background = RAJAN_STORY_BACKS.find(([back]) => back === name);
+            // A photo over the whole picture would hide it.
+            Object.assign(photo, {x: W / 2, y: H / 2, r: 0, s: Math.min(fit, W * .84 / original.width)});
+            sheet.close();
+            change();
+        }), element('h3', 'Premium frames'), choiceRow(RAJAN_STORY_FRAMES, RAJAN_STORY_FRAMES[frame], name => { frame = RAJAN_STORY_FRAMES.indexOf(name); sheet.close(); change(); }));
     }
 
     // ---------- Sharing ----------

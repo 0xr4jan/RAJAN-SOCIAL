@@ -756,6 +756,39 @@ test('premium payments: the number is private, gives nothing by itself and count
  await assertFails(setDoc(paid(mod),used('mod')));await assertFails(deleteDoc(paid(mod)));
  await assertFails(getDoc(paid(fred)));await assertSucceeds(deleteDoc(mine(fred)));
 });
+test('support: only Premium members ask, only moderators answer, nobody else reads',async()=>{
+ const [mod,erin,fred]=['mod','erin','fred'].map(asMember),at=db=>doc(db,'supportTickets/erin');
+ const ask=more=>({topic:'problem',text:'Help',status:'open',createdAt:serverTimestamp(),...more});
+ await assertFails(setDoc(at(erin),ask()));
+ await admin(db=>setDoc(doc(db,'premium/erin'),{until:new Date(Date.now()+864e5),by:'mod',updatedAt:new Date()}));
+ for(const bad of [{text:''},{text:'a'.repeat(1001)},{topic:'x'},{status:'answered'},{reply:'me'}])await assertFails(setDoc(at(erin),ask(bad)));
+ await assertSucceeds(setDoc(at(erin),ask()));await assertFails(setDoc(doc(fred,'supportTickets/erin'),ask()));
+ await assertFails(getDoc(at(fred)));await assertSucceeds(getDoc(at(mod)));
+ const open=db=>getDocs(query(collection(db,'supportTickets'),where('status','==','open'),limit(100)));
+ await assertSucceeds(open(mod));await assertFails(open(erin));
+ const answer={status:'answered',reply:'Done',repliedAt:serverTimestamp()};
+ await assertFails(updateDoc(at(erin),answer));await assertFails(updateDoc(at(mod),{...answer,text:'changed'}));
+ await assertSucceeds(updateDoc(at(mod),answer));await assertSucceeds(setDoc(at(erin),ask()));await assertSucceeds(deleteDoc(at(erin)));
+});
+test('profile visits: one count a day, totals for the owner, names only of those who give them',async()=>{
+ const [erin,fred,dana]=['erin','fred','dana'].map(asMember),day=Math.floor((Date.now()+19800000)/86400000);
+ const root='profileVisits/erin',seen=(db,uid,d=day)=>doc(db,root+'/seen/'+uid+'_'+d),total=(db,d=day)=>doc(db,root+'/days/'+d);
+ const visit=(db,uid,count=increment(1),d=day)=>{const batch=writeBatch(db);batch.set(seen(db,uid,d),{createdAt:serverTimestamp()});batch.set(total(db,d),{day:d,count},{merge:true});return batch.commit()};
+ await admin(db=>setDoc(doc(db,'premium/erin'),{until:new Date(Date.now()+864e5),by:'mod',updatedAt:new Date()}));
+ await assertFails(visit(fred,'fred'));
+ await admin(db=>setDoc(doc(db,'premium/erin'),{until:new Date(Date.now()+864e5),plusUntil:new Date(Date.now()+864e5),by:'mod',updatedAt:new Date()}));
+ await assertFails(setDoc(total(fred),{day,count:1}));await assertFails(visit(fred,'dana'));await assertFails(visit(erin,'erin'));
+ await assertFails(visit(fred,'fred',5));await assertFails(visit(fred,'fred',increment(1),day-1));
+ await assertSucceeds(visit(fred,'fred'));await assertFails(visit(fred,'fred'));
+ const days=db=>getDocs(query(collection(db,root+'/days'),where('day','>',day-30),limit(31)));
+ assert.equal((await assertSucceeds(days(erin))).docs[0].data().count,1);await assertFails(days(fred));
+ // Who was counted stays closed, also for the owner.
+ await assertSucceeds(getDoc(seen(fred,'fred')));await assertFails(getDoc(seen(erin,'fred')));await assertFails(getDocs(query(collection(erin,root+'/seen'),limit(5))));
+ const named=(db,uid='fred')=>doc(db,root+'/named/'+uid),names=(db,since)=>getDocs(query(collection(db,root+'/named'),where('at','>',new Date(Date.now()-since)),orderBy('at','desc'),limit(50)));
+ await assertFails(setDoc(named(erin),{at:serverTimestamp()}));await assertSucceeds(setDoc(named(fred),{at:serverTimestamp()}));
+ assert.equal((await assertSucceeds(names(erin,6*864e5))).size,1);await assertFails(names(erin,8*864e5));await assertFails(names(fred,6*864e5));
+ await assertSucceeds(deleteDoc(named(fred)));
+});
 test('leaving: wider deletes only after leavingAt, which cannot be forged, moved or taken back',async()=>{
  const [gina,hari]=['gina','hari'].map(asMember);
  await assertSucceeds(signup(gina,'gina','gina'));await assertSucceeds(signup(hari,'hari','hari'));

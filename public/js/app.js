@@ -2313,6 +2313,7 @@ function showReels(start) {
         <input id="rajanReelFile" type="file"
           accept="video/mp4,video/webm"
           onchange="previewRajanLocalReel(this)">
+        ${rajanIsPlus() ? '<button type="button" onclick="openRajanShortEditor()">Join and edit clips</button>' : ''}
 
         <div id="rajanLocalReelPreviewWrap" class="reel-local-preview" hidden>
           <p id="rajanLocalReelFileName"></p>
