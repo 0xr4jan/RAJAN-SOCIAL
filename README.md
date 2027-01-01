@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V62**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V65**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -56,6 +56,7 @@ RAJAN-SOCIAL/
 │   │   ├── essentials.js
 │   │   ├── ai-caption.js
 │   │   ├── app.js
+│   │   ├── premium.js
 │   │   ├── settings.js
 │   │   ├── accounts.js
 │   │   ├── safety.js
@@ -96,6 +97,8 @@ cd android-build
 ```
 
 This makes `android-build/build/outputs/apk/debug/`, a test app that installs next to the real one. The app takes its pages straight from `public/`; the older copy in `android-build/assets/` is no longer used. Raise `versionCode` in `build.gradle.kts` for each version you hand out. `assembleRelease` makes an unsigned APK, which has to be signed with the release key outside the repository.
+
+Sponsored and Promoted posts (`public/js/promote.js`) are photos or Shorts shown higher on Home for 1, 3, 7 or 14 days. The owner of the post asks with **Promote** in its menu, and a moderator approves, refuses or stops it under Settings > Promotion requests. A company's ad always carries "Sponsored" and the company's name, a member's own post "Promoted". The app takes no payment for it. Everything stays hidden until the Firestore rules with `promotions` are published.
 
 Ads (Google AdMob) appear only in the Android app: a native ad in the home feed and a banner in search. `public/js/ads.js` keeps the space free and `AdSpaces.java` draws the ad there. The test app always shows Google's test ads. A release shows none until the three `admob.*` ids are in `android-build/gradle.properties`.
 
@@ -190,6 +193,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V57 | Members can change their username under Edit profile or Settings > Account; names on photos, Shorts, comments, stories and chats follow the account |
 | V62 | Places for Google's ads in the Android app (home feed and Search), a choice about ads where the law asks for it, and ads in the privacy policy; no ads on the website; the app brings new versions of its pages to the phone by itself |
 | V64 | Watched Shorts stay on the phone (up to 150 MB, the ones not played for longest are removed) and play without downloading them again; profiles, stories, notes, comments and the home feed also open from the phone and without a connection; Shorts open and swipe faster; panels slide in; Settings > Data usage shows and clears the saved copies |
+| V65 | Premium and Premium Plus, paid by UPI and switched on by a moderator: crown or diamond next to the name, app colours, a longer bio, no ads in the Android app; with Plus also a coloured profile and three pinned photos. Needs the newest Firestore rules; until then it stays hidden. The UPI number and the prices are set in the app, not in the code |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

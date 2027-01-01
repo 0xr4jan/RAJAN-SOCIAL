@@ -36,7 +36,7 @@ function reel({writeFails=false,ambiguous=false,deleteFails=false,storageFails=f
  Object.defineProperty(window.document.querySelector('input[type=file]'),'files',{value:[{type:'video/mp4',size:1000}]});
  const stored=new Set(initial?[path]:[]),alerts=[];let metadata=initial,failStorage=storageFails;
  const ref={id:'r1',get:async()=>({exists:metadata,data:()=>({userId:'a',storagePath:path})}),set:async()=>{if(ambiguous)metadata=true;if(writeFails)throw Error('write failed');metadata=true},delete:async()=>{if(deleteFails)throw Error('delete failure');metadata=false}};
- const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},startRajanSaving:()=>()=>{},forgetRajanShort:()=>{},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
+ const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},startRajanSaving:()=>()=>{},forgetRajanShort:()=>{},dropRajanPromo:()=>{},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
  return {api,stored,alerts,metadata:()=>metadata,restore:()=>failStorage=false,localStorage:window.localStorage};
 }
 test('failed metadata publication cleans orphan video',async()=>{
@@ -100,6 +100,26 @@ test('posts and reels with matching IDs receive independent view counts',async()
  const fn=run(snippet('const rajanViewed = new Set();','async function paintRajanViews'),{auth:{currentUser:{uid:'a'}},db,firebase:{firestore:{FieldValue:{serverTimestamp:()=>1,increment:()=>1}}}},'rajanViewCount');
  assert.equal(await fn('posts','same','b'),1);assert.equal(await fn('reels','same','b'),1);
  assert.equal(await fn('posts','same','b'),1);assert.equal(markers.size,2);
+});
+
+test('Creator Earnings says Eligible at 1,000 views, never promises money, and keeps the last total when counting fails',async()=>{
+ const {document}=new JSDOM('<section id="creatorEarnings"></section>').window;
+ const auth={currentUser:{uid:'a'}}, sizes=[]; let items=250, each=4, fail=false;
+ const env={document,auth,console:quiet,firebaseConfig:{projectId:'p'},readRajanCopy:async()=>null,keepRajanCopy(){},
+  rajanOwnItems:async(kind,uid)=>{assert.deepEqual([kind,uid],['reels','a']);return Array.from({length:items},(_,i)=>({id:'s'+i}))},
+  askRajanServer:async(parent,action,{documents})=>{if(fail)throw Error('offline');sizes.push(documents.length);return documents.map((name,i)=>i===0?{missing:name}:{found:{name,fields:{count:{integerValue:String(each)}}}})}};
+ env.element=(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node};
+ env.rajanSocialButton=(label,action)=>{const button=env.element('button',label);button.onclick=action;return button};
+ const render=run(snippet('const RAJAN_EARNING_VIEWS','function rajanRepostButton('),env,'renderRajanEarnings');
+ const text=cls=>document.querySelector('.earning-'+cls).textContent;
+ await render();
+ assert.deepEqual(sizes,[100,100,50]);assert.equal(text('total'),'988 / 1,000 Shorts views');assert.equal(text('status'),'12 more views to become eligible');
+ each=5;await render();assert.equal(sizes.length,3,'a second visit within ten minutes asks nothing');
+ await render(true);assert.equal(text('total'),'1,235 / 1,000 Shorts views');assert.equal(text('status'),'Eligible');
+ const all=document.getElementById('creatorEarnings').textContent;
+ assert.match(all,/Payments have not started yet/);assert.match(all,/does not mean a payment is guaranteed/);assert.doesNotMatch(all,/₹|Rs|\$/);
+ fail=true;await render(true);assert.match(text('total'),/^1,235/);assert.match(text('status'),/Could not count/);
+ auth.currentUser={uid:'b'};await render();assert.match(text('total'),/^—/,'another account never sees this total');
 });
 
 function signupFixture({existingAuth=false, existingProfile=null, taken=false, wrongPassword=false, failWrite=false, verified=false}={}) {
@@ -193,7 +213,7 @@ test('the privacy policy names a real contact address in both languages',()=>{
 function adsFixture(bridge){
  const dom=new JSDOM('<main id="feed"></main>',{runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window;w.ResizeObserver=class{observe(){}};w.SocialAndroid=bridge;
- w.eval("function element(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}\n"+
+ w.rajanIsPremium=()=>!!w.premium;w.eval("function element(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}\n"+
   fs.readFileSync(__dirname+'/public/js/ads.js','utf8')+'\nObject.assign(window,{rajanFeedAds,rajanAdFailed,placeRajanAds,rajanAdSpace});');
  const cards=n=>Array.from({length:n},(_,i)=>{const card=w.document.createElement('article');card.id='p'+i;return card});
  return {w,cards,order:list=>list.map(node=>node.id||'ad').join(' ')};
@@ -224,6 +244,10 @@ test('the Android app can read the version and the files of an update from sw.js
  const index=read('index.html');for(const [,script] of index.matchAll(/src="(js\/[^"?]+)/g))assert(files.includes(script),script);
  assert(files.includes('js/settings.js'));assert(index.includes('js/app.js?v=social-v'+version+'"'));
  assert(index.includes('js/ads.js'));assert(read('js/settings.js').includes("RAJAN_VERSION = 'v"+version+"'"));
+});
+test('a Premium member sees no ads',()=>{
+ const f=adsFixture({adHeight:()=>300,placeAds(){}}),list=f.cards(12);f.w.premium=true;
+ assert.deepEqual([...f.w.rajanFeedAds()(list)],list);assert.equal(f.w.rajanAdSpace('banner'),null);
 });
 test('ads count photos only and leave the Shorts between them in place',()=>{
  const f=adsFixture({adHeight:()=>300,placeAds(){}}),photos=f.cards(5),short=f.w.document.createElement('article');short.id='short';
@@ -439,7 +463,7 @@ test('a failed profile read does not start another save of the first screen',()=
  const source=settings.slice(at,settings.indexOf('\n}',at)+2);
  for(const [failed,saves] of [[true,0],[false,1]]){
   const {document}=new JSDOM('').window;let saved=0;
-  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
+  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},paintRajanPremium:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
   assert.equal(saved,saves);
  }
 });

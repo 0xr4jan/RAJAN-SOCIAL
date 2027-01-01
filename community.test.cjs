@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/premium.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -79,7 +79,7 @@ const setup = async (handle, withCode) => {
   const fakeFetch = async (url, opts) => {
     if (!opts.body) throw Error('no single reads in test');
     const body = JSON.parse(opts.body);
-    if (url.startsWith('https://firestore.googleapis.com/') && /:run(Aggregation)?Query$/.test(url)) {
+    if (url.startsWith('https://firestore.googleapis.com/') && /:(run(Aggregation)?Query|batchGet)$/.test(url)) {
       // Asked twice at most, as a browser does when the emulator has closed the connection it kept open.
       const send = (...args) => fetch(...args).catch(() => fetch(...args));
       const answer = await send(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,promos:()=>rajanPromos};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -805,6 +805,13 @@ async function run() {
   b.el('#reelsList video').dispatchEvent(new b.w.Event('playing'));
   await wait(() => views(b, '#reelsList') === '1');
   check(beforePlay === '0', 'a reel counts a view only when it plays');
+  const ownerId = (await b.db.collection('reels').doc(b.el('#reelsList .reel-card').dataset.id).get()).data().userId;
+  const author = clients.find((c) => c.auth.currentUser?.uid === ownerId);
+  author.api.showProfile();
+  await wait(() => author.el('#creatorEarnings .earning-total'));
+  author.el('#creatorEarnings header button').onclick();
+  await wait(() => author.el('#creatorEarnings .earning-total')?.textContent.startsWith('1 /'));
+  check(author.el('.earning-status').textContent === '999 more views to become eligible', 'Creator Earnings adds up the views of the own Shorts');
 
   // Shorts stand between the photos on Home. A video is asked for only while it is on screen.
   b.api.showHome();
@@ -1178,6 +1185,61 @@ async function run() {
   const settingsRow = (member, label) => [...member.d.querySelectorAll('.set-row')].find((node) => node.textContent.startsWith(label));
   await wait(() => settingsRow(c, 'Reports')?.textContent.endsWith('3'));
   check(!settingsRow(a, 'Reports') && !!settingsRow(a, 'Privacy Policy'), 'only a moderator sees the open reports');
+  // Premium: the moderator sets where to pay, a member pays and sends the number, the moderator finds it.
+  const submit = (member) => member.el('dialog[open] form').onsubmit({ preventDefault() {} });
+  const premiumText = async (member) => { await settingsRow(member, 'Premium').onclick(); return member.el('dialog[open]').textContent; };
+  await wait(() => settingsRow(a, 'Premium') && settingsRow(c, 'Premium members'));
+  check(!settingsRow(a, 'Premium members'), 'only a moderator can open the Premium list');
+  check((await premiumText(a)).includes('cannot be bought yet') && !a.el('dialog[open] form'), 'nobody can buy Premium before there is a UPI number');
+  a.el('dialog[open]').close();
+  await settingsRow(c, 'Premium members').onclick();
+  await c.find('UPI number and prices').onclick();
+  const [upiField, upiName, , yearPrice, plusPrice] = c.d.querySelectorAll('dialog[open] input');
+  [upiField.value, upiName.value] = ['+91 70000 00000', 'Test Name'];
+  check(yearPrice.value === '999' && plusPrice.value === '1999', 'the agreed prices are filled in');
+  plusPrice.value = '900';
+  await submit(c);
+  check((await premiumText(a)).includes('7000000000') && a.el('dialog[open]').textContent.includes('Test Name'), 'the member sees where to pay');
+  a.el('dialog[open] form input').value = '1234';
+  await submit(a);
+  check(a.el('dialog[open]').textContent.includes('has 12 digits'), 'a wrong payment number is not sent');
+  await a.d.querySelectorAll('dialog[open] input[type=radio]')[2].onchange();
+  check(a.el('.premium-steps li strong').textContent === '₹900', 'each plan shows its own price');
+  a.el('dialog[open] form input').value = '1234 5678 9012';
+  await submit(a);
+  check(a.el('dialog[open]').textContent.includes('We got your payment number 123456789012'), 'the payment number is sent');
+  await settingsRow(c, 'Premium members').onclick();
+  check(c.el('.premium-request').textContent.includes('@alpha') && c.el('.premium-request').textContent.includes('₹900 for Premium Plus, 1 year') && c.el('.premium-request').textContent.includes('123456789012'), 'the moderator sees the payment to check');
+  await c.find('Payment is there').onclick();
+  await wait(() => !c.el('.premium-request'));
+  check([...c.d.querySelectorAll('dialog[open] .rs-row')].some((line) => line.textContent.includes('@alpha')), 'the member is on the Premium list');
+  a.el('dialog[open]').close();
+  await a.api.loadRajanPremium();
+  const ends = (await a.db.doc('premium/' + a.uid).get()).data().until.toMillis();
+  check(Math.abs(ends - Date.now() - 365 * 86400000) < 600000, 'a yearly payment gives a year');
+  check((await premiumText(a)).includes('You are a Premium Plus member') && !!a.find('Close'), 'the member has Premium');
+  await a.d.querySelectorAll('dialog[open] input[type=radio]')[1].onchange();
+  check(a.d.documentElement.dataset.accent === 'gold', 'a Premium member chooses a colour');
+  const mine = (await a.db.collection('posts').where('userId', '==', a.uid).orderBy('__name__').get()).docs.map((doc) => doc.id);
+  await a.api.saveRajanLook({ theme: 'violet' });
+  await a.api.toggleRajanPin(mine[0]);
+  await c.api.loadRajanPremium(true);
+  await c.api.publicCard(a.uid);
+  await wait(() => c.el('.member-page').dataset.look === 'violet' && c.el('.member-page .profile-grid-item')?.classList.contains('pinned'));
+  check(c.d.querySelectorAll('.member-page .pinned').length === 1 && !!c.el('.member-page h2 .plus-name'), 'everyone sees the colour, the pinned photo first and the diamond');
+  c.el('.member-page').close();
+  a.el('dialog[open] form input').value = '123456789012';
+  await submit(a);
+  await c.find('Close').onclick();
+  await settingsRow(c, 'Premium members').onclick();
+  const told = c.alerts.length;
+  await c.find('Payment is there').onclick();
+  check(c.alerts.slice(told).join().includes('already used') && !!c.el('.premium-request'), 'the same payment does not count twice');
+  await c.find('Not found').onclick();
+  a.el('dialog[open]').close();
+  check((await premiumText(a)).includes('could not find the payment'), 'the member learns that a payment was not found');
+  a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   await settingsRow(c, 'Reports').onclick();
   await wait(() => c.el('dialog[open]').textContent.split('by @alpha').length === 4 && !c.el('dialog[open]').textContent.includes('Loading'));
   const reports = c.el('dialog[open]').textContent;
@@ -1188,6 +1250,41 @@ async function run() {
   await c.find('Close report').onclick();
   check(c.el('dialog[open]').textContent.includes('No open reports.'), 'a moderator closes reports');
   closeAll();
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+
+  // Promotions: alpha asks for a company's ad, carol (a moderator) starts it, and it stands on carol's Home with its label.
+  const shared = (await a.db.collection('posts').where('userId', '==', a.uid).limit(1).get()).docs[0];
+  await wait(() => a.api.promos().on && c.api.promos().on);
+  await a.api.openRajanLink('post', shared.id);
+  await a.find('Promote', open(a)).onclick();
+  await wait(() => a.find('Send request', open(a)));
+  const requests = a.alerts.length;
+  const pick = (label) => [...open(a).querySelectorAll('.set-switch')].find((row) => row.textContent.startsWith(label)).querySelector('input');
+  await pick('An ad for a company').onchange();
+  await a.find('Send request', open(a)).onclick();
+  open(a).querySelector('input[maxlength="40"]').value = 'Acme Chai';
+  await a.find('Send request', open(a)).onclick();
+  check(a.alerts.length === requests + 2 && !(await shared.ref.firestore.doc('promotions/posts_' + shared.id).get()).exists, 'an ad needs the name of the company and a confirmation');
+  pick('What I wrote').checked = true;
+  await a.find('Send request', open(a)).onclick();
+  check(open(a).textContent.includes('Waiting for a moderator') && open(a).textContent.includes('Sponsored · Acme Chai'), 'a member asks for a promotion');
+  closeAll();
+  await a.api.showSettings();
+  check(!!settingsRow(a, 'Promotions') && !settingsRow(a, 'Promotion requests'), 'only a moderator sees the promotion requests');
+  await c.api.showSettings();
+  await wait(() => settingsRow(c, 'Promotion requests')?.textContent.endsWith('1'));
+  await settingsRow(c, 'Promotion requests').onclick();
+  await c.find('Approve').onclick();
+  check(c.el('dialog[open]').textContent.includes('Running') && c.el('dialog[open]').textContent.includes('Running until'), 'a moderator starts a promotion');
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  c.api.showHome();
+  const label = () => [...c.d.querySelectorAll('#feed article')].filter((card) => card.dataset.id === shared.id && card.querySelector('.promo-label:not([hidden])')?.textContent === 'Sponsored · Acme Chai');
+  await wait(() => label().length);
+  check(label().length === 1 && [...c.d.querySelectorAll('#feed article')].indexOf(label()[0]) <= 2, 'the ad stands once near the top of Home and says so');
+  await c.api.showSettings();
+  await settingsRow(c, 'Promotion requests').onclick();
+  await c.find('Stop').onclick();
+  check(c.el('dialog[open]').textContent.includes('No requests.') && !c.api.promos().running.size, 'a moderator stops a promotion');
   c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
 
   await b.api.showSettings();
@@ -1305,7 +1402,9 @@ async function run() {
   // A comment under a photo that someone deleted earlier cannot be found any more. privacy.html says so.
   const all = await everything();
   const after = all.filter(({ path }) => !/\/comments\//.test(path) || all.some((item) => item.path === path.split('/').slice(0, 3).join('/')));
-  const kept = left(after, gone).filter((path) => !/^\/(chats|limits|blocks|reports)\/[^/]+$/.test(path) || path === '/limits/ME');
+  const kept = left(after, gone).filter((path) => !/^\/(chats|limits|blocks|reports)\/[^/]+$/.test(path) || path === '/limits/ME')
+    // An accepted payment stays, so that its number never counts twice. privacy.html says so.
+    .filter((path) => path !== '/premiumPaid/123456789012');
   check(videos.length > 0 && videos.every((path) => removedVideos.includes(path)), 'the video files of its shorts are deleted');
   check(!kept.length, 'only bare ids of alpha are left, in the records of others ' + kept.join(' '));
   check(!after.some(({ path }) => path === '/usernames/alpha') && !after.some(({ text }) => /"alpha"|alpha@example/.test(text)), 'the username and email are gone');

@@ -705,6 +705,57 @@ test('moderators remove reported content but cannot become one, read chats or ed
  for(const part of ['music','video0','video7'])batch.delete(doc(close,'media',part));
  await assertSucceeds(batch.commit());
 });
+test('premium: only moderators give it, members see it, and it opens the longer bio until it ends',async()=>{
+ const [mod,ivy,fred]=['mod','ivy','fred'].map(asMember),at=(db,path='premium/ivy')=>doc(db,path),days=n=>new Date(Date.now()+n*86400000);
+ await assertSucceeds(signup(ivy,'ivy','ivy'));
+ const give=(uid,until=days(30),more)=>({until,by:uid,updatedAt:serverTimestamp(),...more});
+ const bio=n=>setDoc(doc(ivy,'profiles/ivy'),{name:'Ivy',bio:'a'.repeat(n),website:'',updatedAt:serverTimestamp()});
+ await assertFails(setDoc(at(ivy),give('ivy')));
+ await assertFails(setDoc(at(ivy),give('mod')));
+ await assertSucceeds(bio(150));await assertFails(bio(151));
+ for(const bad of [give('fred'),give('mod',days(-1)),give('mod',days(1600)),give('mod',days(30),{plusUntil:days(31)}),give('mod','x'),give('mod',days(3),{extra:1})])await assertFails(setDoc(at(mod),bad));
+ await assertFails(setDoc(at(mod,'premium/nobody'),give('mod')));
+ await assertSucceeds(setDoc(at(mod),give('mod')));
+ await assertSucceeds(bio(300));await assertFails(bio(301));
+ const look=(more)=>setDoc(at(ivy,'premiumLooks/ivy'),{theme:'gold',pins:['a1','b2','c3'],updatedAt:serverTimestamp(),...more});
+ await assertFails(look());
+ await assertSucceeds(setDoc(at(mod),give('mod',days(40),{plusUntil:days(35)})));
+ await assertSucceeds(bio(500));await assertFails(bio(501));
+ await assertSucceeds(look());await assertSucceeds(look({pins:[]}));
+ for(const bad of [{theme:'x'},{pins:['a','b','c','d']},{pins:['a/b']},{pins:'a'},{extra:1}])await assertFails(look(bad));
+ await assertSucceeds(getDoc(at(fred,'premiumLooks/ivy')));await assertFails(setDoc(at(fred,'premiumLooks/ivy'),{theme:'',pins:[],updatedAt:serverTimestamp()}));
+ await assertSucceeds(deleteDoc(at(ivy,'premiumLooks/ivy')));
+ await assertFails(updateDoc(at(ivy),{until:days(90)}));await assertFails(deleteDoc(at(ivy)));
+ await assertSucceeds(getDoc(at(fred)));await assertFails(getDoc(at(anon)));
+ await assertSucceeds(getDocs(query(collection(fred,'premium'),where('until','>',new Date()),limit(300))));
+ await assertFails(getDocs(collection(fred,'premium')));
+ await admin(db=>setDoc(at(db),{until:days(-1),by:'mod',updatedAt:new Date()}));
+ await assertFails(bio(300));await assertSucceeds(bio(150));
+ await assertSucceeds(updateDoc(profile(ivy,'ivy'),{leavingAt:serverTimestamp()}));
+ await assertSucceeds(deleteDoc(at(ivy)));
+});
+test('premium payments: the number is private, gives nothing by itself and counts once',async()=>{
+ const [mod,fred,erin]=['mod','fred','erin'].map(asMember),ref='123456789012';
+ const sent=(more)=>({ref,status:'new',plan:'month',price:99,createdAt:serverTimestamp(),...more}),mine=db=>doc(db,'premiumRequests/fred');
+ const upi=db=>doc(db,'premiumInfo/upi'),info={upi:'some.one@bank',name:'Some One',month:99,year:0,plus:1999,updatedAt:serverTimestamp()};
+ await assertFails(setDoc(upi(fred),info));for(const bad of ['no id','12345','70000000001'])await assertFails(setDoc(upi(mod),{...info,upi:bad}));
+ await assertSucceeds(setDoc(upi(mod),{...info,upi:'7000000000'}));
+ await assertSucceeds(setDoc(upi(mod),info));await assertSucceeds(getDoc(upi(fred)));await assertFails(getDoc(upi(anon)));
+ await assertFails(deleteDoc(upi(fred)));
+ for(const bad of [{ref:'123'},{ref:'12345678901a'},{status:'ok'},{price:1},{plan:'week'},{plan:'year',price:0},{createdAt:new Date(0)},{extra:1}])await assertFails(setDoc(mine(fred),sent(bad)));
+ await assertFails(setDoc(mine(erin),sent()));
+ await assertSucceeds(setDoc(mine(fred),sent()));
+ await assertSucceeds(getDoc(mine(fred)));await assertFails(getDoc(mine(erin)));
+ const open=db=>getDocs(query(collection(db,'premiumRequests'),where('status','==','new'),limit(100)));
+ await assertSucceeds(open(mod));await assertFails(open(fred));
+ await assertFails(updateDoc(mine(mod),{ref:'999999999999'}));await assertSucceeds(updateDoc(mine(mod),{status:'refused'}));
+ await assertFails(updateDoc(mine(fred),{status:'new'}));await assertSucceeds(setDoc(mine(fred),sent()));
+ const paid=db=>doc(db,'premiumPaid/'+ref),used=by=>({uid:'fred',by,createdAt:serverTimestamp()});
+ await assertFails(setDoc(paid(fred),used('fred')));
+ await assertSucceeds(setDoc(paid(mod),used('mod')));
+ await assertFails(setDoc(paid(mod),used('mod')));await assertFails(deleteDoc(paid(mod)));
+ await assertFails(getDoc(paid(fred)));await assertSucceeds(deleteDoc(mine(fred)));
+});
 test('leaving: wider deletes only after leavingAt, which cannot be forged, moved or taken back',async()=>{
  const [gina,hari]=['gina','hari'].map(asMember);
  await assertSucceeds(signup(gina,'gina','gina'));await assertSucceeds(signup(hari,'hari','hari'));
@@ -775,4 +826,62 @@ test('a member changes their username only together with the public name',async(
  await assertSucceeds(getDoc(doc(kim,'release/v57')));
  await assertSucceeds(updateDoc(profile(kim,'kim'),{leavingAt:serverTimestamp()}));
  await assertFails(change(kim,'kim','kim','kim_2'));
+});
+
+test('promotions: the owner asks, only a moderator starts and stops, and the post stays as it was',async()=>{
+ const nora=asMember('nora'),omar=asMember('omar'),mod=asMember('promomod');
+ await signup(nora,'nora','nora');await signup(omar,'omar','omar');
+ await admin(async db=>{
+  await setDoc(doc(db,'moderators/promomod'),{username:'promomod'});
+  for(const id of ['one','two'])await setDoc(doc(db,'posts/nora-'+id),{...photoPost('nora'),createdAt:new Date()});
+  await setDoc(doc(db,'reels/nora-short'),{...reel('nora'),createdAt:new Date()});
+ });
+ const ask=(extra={})=>({ownerId:'nora',kind:'posts',contentId:'nora-one',type:'promoted',brand:'',days:3,status:'waiting',createdAt:serverTimestamp(),...extra});
+ const at=(db,id='posts_nora-one')=>doc(db,'promotions',id);
+ const later=days=>new Date(Date.now()+days*86400000);
+ // Nobody starts one alone, asks for a post of somebody else, or hides that it is an ad.
+ for(const bad of [{status:'active'},{endsAt:later(3)},{days:365},{days:'3'},{type:'free'},{brand:'Acme'},{type:'sponsored'},{type:'sponsored',brand:'   '},{type:'sponsored',brand:'x'.repeat(41)},{createdAt:later(1)},{kind:'users'},{contentId:'missing'}])
+  await assertFails(setDoc(at(nora),ask(bad)));
+ await assertFails(setDoc(at(omar),ask({ownerId:'omar'})));
+ await assertFails(setDoc(at(omar),ask()));
+ await assertFails(setDoc(at(nora,'other'),ask()));
+ await assertFails(setDoc(at(env.authenticatedContext('nora',{email_verified:false}).firestore()),ask()));
+ await assertSucceeds(getDoc(at(nora)));
+ await assertSucceeds(setDoc(at(nora),ask()));
+ await assertSucceeds(setDoc(at(nora,'reels_nora-short'),ask({kind:'reels',contentId:'nora-short',type:'sponsored',brand:'Acme Tea',days:14})));
+ // While it waits, only the owner and moderators read it, and the caption is fixed.
+ const list=(db,...by)=>getDocs(query(collection(db,'promotions'),...by,limit(20)));
+ await assertFails(getDoc(at(omar)));await assertSucceeds(getDoc(at(mod)));
+ await assertSucceeds(list(nora,where('ownerId','==','nora')));await assertFails(list(omar,where('ownerId','==','nora')));
+ await assertSucceeds(list(mod,where('status','==','waiting')));await assertFails(list(omar,where('status','==','waiting')));
+ await assertFails(list(omar));
+ await assertFails(updateDoc(doc(nora,'posts/nora-one'),{caption:'buy this'}));
+ await assertSucceeds(updateDoc(doc(nora,'posts/nora-two'),{caption:'free to change'}));
+ const start=(days,extra={})=>({status:'active',startsAt:serverTimestamp(),endsAt:later(days),...extra});
+ await assertFails(updateDoc(at(nora),start(3)));
+ await assertFails(updateDoc(at(omar),start(3)));
+ await assertFails(updateDoc(at(mod),start(4)));
+ await assertFails(updateDoc(at(mod),start(-1)));
+ await assertFails(updateDoc(at(mod),start(3,{type:'sponsored'})));
+ await assertSucceeds(updateDoc(at(mod),start(3)));
+ // Everyone sees it now. The owner cannot make it longer.
+ await assertSucceeds(getDoc(at(omar)));
+ const running=await assertSucceeds(list(omar,where('endsAt','>',new Date()),orderBy('endsAt','desc')));
+ assert.deepEqual(running.docs.map(item=>item.id),['posts_nora-one']);
+ await assertFails(list(anon,where('endsAt','>',new Date())));
+ await assertFails(updateDoc(at(nora),{endsAt:later(30)}));
+ await assertFails(updateDoc(at(mod),{endsAt:later(30)}));
+ await assertFails(updateDoc(doc(nora,'posts/nora-one'),{caption:'buy this'}));
+ await assertFails(updateDoc(at(nora),{status:'stopped',endsAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(at(mod),{status:'stopped',endsAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(nora,'posts/nora-one'),{caption:'free again'}));
+ await assertSucceeds(updateDoc(at(mod,'reels_nora-short'),{status:'refused'}));
+ await assertFails(updateDoc(at(mod,'reels_nora-short'),start(14)));
+ await assertFails(deleteDoc(at(omar)));
+ await assertSucceeds(deleteDoc(at(nora)));
+ await assertSucceeds(setDoc(at(nora),ask()));
+ // A deleted post cannot be started.
+ await admin(db=>deleteDoc(doc(db,'posts/nora-one')));
+ await assertFails(updateDoc(at(mod),start(3)));
+ await assertSucceeds(deleteDoc(at(mod)));
 });

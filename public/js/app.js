@@ -1033,7 +1033,7 @@ function openRajanFeed() {
     const saved = rajanStart?.uid === uid ? rajanStart : null;
     const feed = rajanFeed = {uid, docs: new Map(), at: Date.now(), ready: false, ended: false, stale: false, error: null,
         reposted: before?.reposted || new Map(), deleted: before?.deleted || new Set(), repostGroups: null, loading: null, changed: null,
-        shorts: before?.shorts || {docs: [], places: new Map(), tail: new Map(), at: 0, ended: false, loading: null}};
+        promos: new Map(), shorts: before?.shorts || {docs: [], places: new Map(), tail: new Map(), at: 0, ended: false, loading: null}};
     // The photos from the last visit, or from before the connection broke, are shown until the new ones are here.
     for (const doc of saved?.photos || before?.docs.values() || []) feed.docs.set(doc.id, doc);
     if (feed.docs.size) feed.repostGroups = saved ? saved.reposts : before.repostGroups;
@@ -1137,6 +1137,7 @@ async function rajanPhotoReposts(feed) {
 
 function forgetRajanPhoto(id) {
     void dropRajanPhoto(id).catch(() => {});
+    dropRajanPromo("posts", id);
     rajanOwnPhotos = null;
     if (!rajanFeed) return;
     rajanFeed.deleted.add(id);
@@ -1292,7 +1293,7 @@ function loadRajanPosts(backTo) {
     let reposts = null;
     rajanHomeMuted = true;
     const back = backTo && shorts.places.size + shorts.tail.size > 0;
-    if (!back) { shorts.places.clear(); shorts.tail.clear(); }
+    if (!back) { shorts.places.clear(); shorts.tail.clear(); feed.promos.clear(); }
 
     const more = element("button", "Loading...", "feed-more");
     more.type = "button";
@@ -1346,9 +1347,10 @@ function loadRajanPosts(backTo) {
         return shortCards.get(doc.id);
     };
     const freeShorts = () => {
-        const used = new Set([...shorts.places.values()].map(doc => doc.id).concat([...shorts.tail.keys()]));
+        const used = new Set([...shorts.places.values(), ...[...feed.promos.values()].map(({doc}) => doc)].map(doc => doc.id).concat([...shorts.tail.keys()]));
         return shorts.docs.filter(doc => !used.has(doc.id) && !rajanGoneShorts.has(doc.id) && (!shortCards.has(doc.id) || shortCards.get(doc.id)?.hidden === false));
     };
+    const withPromos = rajanFeedPromos(feed.promos, ({kind, doc}) => kind === "posts" ? cardFor(doc) : shortFor(doc));
     // Adds Shorts between the photos. One that has a place keeps it when newer photos arrive.
     const addShorts = nodes => {
         const free = freeShorts(), result = [];
@@ -1402,9 +1404,10 @@ function loadRajanPosts(backTo) {
         }
         // A reposted photo from further down is shown at the time of its repost, once the feed gets there.
         const oldest = feed.ended ? 0 : rajanPhotoTime(docs.at(-1));
-        const placed = new Set(), items = [];
+        // A promoted photo stands only in its own place.
+        const placed = new Set([...feed.promos.values()].map(({doc}) => doc.id)), items = [];
         for (const group of reposts) {
-            if (feed.deleted.has(group.id)) continue;
+            if (feed.deleted.has(group.id) || placed.has(group.id)) continue;
             if (!group.above && (group.recent || feed.docs.has(group.id) || group.time < oldest)) continue;
             group.above = true;
             const photo = feed.reposted.get(group.id);
@@ -1427,7 +1430,7 @@ function loadRajanPosts(backTo) {
         shorts.shown = shown;
         const photos = items.slice(0, shown).map(({id, card}) => ({id, card: card()})).filter(item => item.card);
         const {result, left} = addShorts(photos);
-        const wanted = withAds(photos.map(item => item.card), result);
+        const wanted = withAds(photos.map(item => item.card), withPromos(photos, result));
         const rest = shown < total || !feed.ended || left > 0 || !shorts.ended;
         if (rest) wanted.push(more);
         const keep = new Set(wanted);
@@ -1463,7 +1466,7 @@ function loadRajanPosts(backTo) {
         const known = new Map(reposts?.map(group => [group.id, group]));
         reposts = feed.repostGroups = groups.map(group => ({...known.get(group.id), ...group}));
         return feed.first;
-    }).then(draw);
+    }).then(draw).then(loadRajanPromos).then(draw);
     if (back) {
         // Cards above it get their real height once they are drawn, so it is brought into view again then.
         const show = () => shortCards.get(backTo)?.isConnected && shortCards.get(backTo).scrollIntoView({block: "center"});
@@ -1819,6 +1822,7 @@ async function removeRajanReel(user, reelId) {
     if (path && !validRajanStoragePath(path, user.uid)) throw new Error("Invalid storage path.");
     // Remove the feed entry first; a failed metadata delete must leave its video intact.
     await ref.delete();
+    dropRajanPromo("reels", reelId);
     rajanGoneShorts.add(reelId);
     forgetRajanShort(reelId);
     if (!path) return true;
@@ -2424,7 +2428,7 @@ async function showProfile(then) {
     document.body.innerHTML = `
       <header class="top-bar">
         <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
+        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}" class="${rajanIsPremium() ? 'premium-name' : ''} ${rajanIsPlus() ? 'plus-name' : ''}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
         <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
@@ -2458,6 +2462,8 @@ async function showProfile(then) {
           <button aria-label="Find people" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('addPerson')}</button>
         </div>
 
+        <section id="creatorEarnings" class="creator-earnings" aria-label="Creator Earnings"></section>
+
         <div id="rajanProfileEditor" class="rajan-profile-editor" hidden>
           <label for="rajanEditDisplayName">Name</label>
           <input id="rajanEditDisplayName" maxlength="30"
@@ -2465,7 +2471,7 @@ async function showProfile(then) {
           <label for="rajanEditUsername">Username</label>
           <button type="button" id="rajanEditUsername" onclick="changeUsernamePanel()"><span data-name-of="${currentUser.uid}" data-name-before="@">${username ? '@' + rajanEscapeProfileText(username) : 'Not set'}</span><span>Change</span></button>
           <label for="rajanEditBio">Bio</label>
-          <textarea id="rajanEditBio" maxlength="150"
+          <textarea id="rajanEditBio" maxlength="${rajanBioMost()}"
             placeholder="Apne baare mein likhein">${rajanEscapeProfileText(data.bio)}</textarea>
           <label for="rajanEditWebsite">Link</label>
           <input id="rajanEditWebsite" type="url" maxlength="200" placeholder="https://example.com"
@@ -2496,6 +2502,8 @@ async function showProfile(then) {
     `;
 
     const screen = document.querySelector(".member-profile");
+    paintRajanLook(screen, rajanIsPlus() && rajanLooks.get(currentUser.uid));
+    loadRajanLook(currentUser.uid).then(look => paintRajanLook(screen, look));
     if (known) fresh.then(saved => {
         const fields = {displayName: "rajanEditDisplayName", bio: "rajanEditBio", website: "rajanEditWebsite"};
         const changed = Object.keys(fields).filter(key => (saved[key] || "") !== (known[key] || ""));
@@ -2511,6 +2519,7 @@ async function showProfile(then) {
     loadRajanFollowCounts().then(following => renderRajanProfileSteps(data, following));
     renderRajanHighlight(currentUser.uid);
     renderRajanProfileNote();
+    renderRajanEarnings();
     const photos = renderRajanProfileGrid("posts");
     await Promise.all([photos, typeof then === "function" && then()]);
 }
@@ -2543,8 +2552,8 @@ async function saveRajanProfile() {
     const link = linkInput.value.trim();
     const website = link && rajanWebsite(/^[a-z]+:/i.test(link) ? link : "https://" + link);
 
-    if (!displayName || displayName.length > 30 || bio.length > 150) {
-        alert("Display Name 1-30 aur Bio maximum 150 characters rakhein.");
+    if (!displayName || displayName.length > 30 || bio.length > rajanBioMost()) {
+        alert("Display Name 1-30 aur Bio maximum " + rajanBioMost() + " characters rakhein.");
         return;
     }
 
@@ -2706,8 +2715,10 @@ async function openProfileMedia(kind, doc) {
             status.textContent = "Video unavailable. Reopen to retry.";
         }
     }
+    view.append(rajanPromoLabel(kind, doc.id));
     if (data.caption) view.append(element("p", data.caption));
     addRajanActivity(view, kind, doc.id, data);
+    if (rajanPromos.on && data.userId === user.uid) view.append(rajanSocialButton("Promote", () => { view.close(); return promoteRajanPanel(kind, doc.id); }));
     view.append(rajanReportButton(doc.ref.path, data.userId, rajanShownName(data.userId, data.username || data.displayName)));
 }
 
@@ -2764,7 +2775,8 @@ async function renderRajanProfileGrid(kind) {
                     if (fresh === rajanOwnPhotos) rajanOwnPhotos = null;
                     if (grid.isConnected && version === profileGridVersion) renderRajanProfileGrid(kind);
                 }).catch(error => console.warn("Own photos:", error));
-                const wanted = items.slice(shown, shown + pageSize);
+                const look = photos && !kept && (rajanLooks.get(uid) || await loadRajanLook(uid));
+                const wanted = (look && rajanIsPlus(uid) ? rajanPinsFirst(items, look) : items).slice(shown, shown + pageSize);
                 if (photos && !kept) {
                     if (count.textContent === "—" && grid.isConnected) count.textContent = String(items.length);
                     if (version === profileGridVersion) {
@@ -4134,7 +4146,7 @@ function rajanCardHead(kind, doc, subtitle, remove) {
     const person = rajanSocialButton('', () => publicCard(data.userId));
     person.className = 'person';
     const text = element('span', null, 'person-text');
-    text.append(rajanName(data.userId, saved), element('small', subtitle));
+    text.append(rajanName(data.userId, saved), element('small', subtitle), rajanPromoLabel(kind, doc.id));
     person.append(rajanAvatar(name, data.userId), text);
     head.append(person);
     addRajanFollow(head, data.userId, true);
@@ -4147,6 +4159,8 @@ function rajanCardHead(kind, doc, subtitle, remove) {
             option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
             addRajanSafetyOptions(option, kind + '/' + doc.id, data.userId, name);
         } else {
+            if (rajanPromos.on) option('Promote', () => promoteRajanPanel(kind, doc.id));
+            if (kind === 'posts' && rajanIsPlus()) option(rajanPinned(data.userId, doc.id) ? 'Unpin from profile' : 'Pin to profile', () => toggleRajanPin(doc.id));
             option(kind === 'posts' ? 'Delete post' : 'Delete short', () => remove(doc.id, more));
             options.lastChild.classList.add('danger');
         }
@@ -4186,6 +4200,7 @@ function rajanMediaTile(kind, doc) {
     }
     const tile = rajanSocialButton("", () => openProfileMedia(kind, doc));
     tile.className = "profile-grid-item";
+    tile.classList.toggle("pinned", photo && rajanPinned(data.userId, doc.id));
     if (photo) {
         const image = element("img");
         image.loading = "lazy";
@@ -4344,6 +4359,76 @@ async function paintRajanViews(node, kind, contentId, ownerId) {
         node.setAttribute('aria-label', count + (count === 1 ? ' view' : ' views'));
         node.hidden = false;
     } catch { /* The count stays hidden. */ }
+}
+
+// ================= CREATOR EARNINGS =================
+// On the member's own profile only. It adds up the views of their Shorts, which count every member once
+// per Short. Ads are never part of it: Google closes ad accounts that pay people for ad views.
+// The page only shows the total. Nothing is paid or requested here.
+
+const RAJAN_EARNING_VIEWS = 1000;
+let rajanEarnings = null;
+
+async function rajanShortsViews(uid) {
+    const ids = (await rajanOwnItems('reels', uid)).map(({id}) => id);
+    const root = 'projects/' + firebaseConfig.projectId + '/databases/(default)/documents/reels/';
+    let total = 0;
+    for (let at = 0; at < ids.length; at += 100) {
+        const answer = await askRajanServer('', 'batchGet', {documents: ids.slice(at, at + 100).map(id => root + id + '/stats/views')});
+        for (const {found} of answer) total += Number(found?.fields?.count?.integerValue) || 0;
+    }
+    return total;
+}
+
+function paintRajanEarnings(box, views, message) {
+    const known = Number.isFinite(views);
+    const eligible = known && views >= RAJAN_EARNING_VIEWS;
+    const refresh = rajanSocialButton('Refresh', () => renderRajanEarnings(true));
+    const head = element('header');
+    head.append(element('h2', 'Creator Earnings'), refresh);
+    const total = element('p', null, 'earning-total');
+    total.append(element('strong', known ? views.toLocaleString('en-IN') : '—'), ' / ' + RAJAN_EARNING_VIEWS.toLocaleString('en-IN') + ' Shorts views');
+    const bar = element('progress');
+    bar.max = RAJAN_EARNING_VIEWS;
+    bar.value = known ? Math.min(views, RAJAN_EARNING_VIEWS) : 0;
+    bar.setAttribute('aria-label', 'Shorts views');
+    const left = RAJAN_EARNING_VIEWS - views;
+    const status = element('p', message || (eligible ? 'Eligible' : left.toLocaleString('en-IN') + (left === 1 ? ' more view' : ' more views') + ' to become eligible'),
+        'earning-status' + (eligible && !message ? ' eligible' : ''));
+    status.setAttribute('role', 'status');
+    const how = element('details');
+    how.append(element('summary', 'How it works'),
+        element('p', 'Each member counts once per Short. Your own views do not count, and deleting a Short removes its views.'),
+        element('p', 'Ads never count. Do not ask anyone to watch or tap ads. Fake views or Shorts that are not yours can end your eligibility.'));
+    box.replaceChildren(head, total, bar, status,
+        element('p', 'Payments have not started yet. Eligible does not mean a payment is guaranteed: the owner of Social reviews every creator first.', 'muted'), how);
+}
+
+// Each Short costs a read, so the total is asked for again only after ten minutes or by the button.
+async function renderRajanEarnings(again) {
+    const box = document.getElementById('creatorEarnings');
+    const uid = auth.currentUser?.uid;
+    if (!box || !uid) return;
+    const here = () => box.isConnected && auth.currentUser?.uid === uid;
+    let known = rajanEarnings?.uid === uid ? rajanEarnings : null;
+    if (!known) {
+        paintRajanEarnings(box, NaN, 'Counting views…');
+        known = await readRajanCopy(uid, 'earnings');
+        if (!here()) return;
+    }
+    if (known) paintRajanEarnings(box, known.views, again ? 'Counting views…' : '');
+    if (known && !again && Date.now() - known.at < 600000) return;
+    box.querySelector('header button').disabled = true;
+    try {
+        const views = await rajanShortsViews(uid);
+        if (auth.currentUser?.uid !== uid) return;
+        rajanEarnings = {uid, views, at: Date.now()};
+        keepRajanCopy('earnings', () => ({views, at: rajanEarnings.at}));
+        if (here()) paintRajanEarnings(box, views);
+    } catch (error) {
+        console.warn('Earnings:', error);
+        if (here()) paintRajanEarnings(box, known ? known.views : NaN, 'Could not count the views. Tap Refresh.');
+    }
 }
 
 function rajanRepostButton(kind, contentId, section) {
