@@ -138,8 +138,15 @@ async function publicCard(uid) {
     const following = stat('following', () => peopleList(uid, 'followerId'));
     summary.append(fullName, stats);
     main.append(summary);
+    // What this phone saw at the last visit is shown until the server answers.
+    const facts = {}, copy = 'member-' + uid;
+    const before = readRajanCopy(auth.currentUser.uid, copy).then(saved => saved || {});
+    const learn = part => {
+        Object.assign(facts, part);
+        void before.then(saved => keepRajanCopy(copy, () => ({...saved, ...facts})));
+    };
     const count = (node, field) => rajanCount('', 'follows', [[field, uid]])
-        .then(total => { node.textContent = rajanCountLabel(total); }).catch(() => {});
+        .then(total => { learn({[field]: total}); node.textContent = rajanCountLabel(total); }).catch(() => {});
     count(followers, 'followingId');
     count(following, 'followerId');
 
@@ -149,9 +156,8 @@ async function publicCard(uid) {
     shared.hidden = true;
     view.append(bio, shared);
     let named = false;
-    db.collection('profiles').doc(uid).get().then(doc => {
-        const data = doc.data();
-        if (!data) return;
+    const paintText = data => {
+        bio.replaceChildren();
         if (data.name) { named = true; fullName.textContent = data.name; }
         if (data.bio) bio.append(element('p', data.bio));
         const website = rajanWebsite(data.website);
@@ -163,6 +169,16 @@ async function publicCard(uid) {
         link.innerHTML = rajanIcon('link');
         link.append(website.replace(/^https:\/\//, ''));
         bio.append(link);
+    };
+    before.then(saved => {
+        if (saved.text && !facts.text) paintText(saved.text);
+        for (const [node, field] of [[followers, 'followingId'], [following, 'followerId']])
+            if (saved[field] >= 0 && !(field in facts)) node.textContent = rajanCountLabel(saved[field]);
+    });
+    db.collection('profiles').doc(uid).get({source: 'server'}).then(doc => {
+        const {name: shown = '', bio: about = '', website = ''} = doc.data() || {};
+        learn({text: {name: shown, bio: about, website}});
+        paintText(facts.text);
     }).catch(() => { /* Before the newest rules are published there is no public name, bio or link. */ });
 
     if (!own) {
@@ -235,7 +251,20 @@ async function publicCard(uid) {
     grid.setAttribute('aria-live', 'polite');
     view.append(tabs, grid);
     const lists = {};
-    const listOf = kind => lists[kind] ||= rajanOwnItems(kind, uid).catch(error => { delete lists[kind]; throw error; });
+    const ask = kind => lists[kind] = rajanOwnItems(kind, uid).catch(error => { delete lists[kind]; throw error; });
+    // The list of the last visit is used at once. When something was added or deleted since, the tab is drawn again.
+    const listOf = async (kind, again) => {
+        if (lists[kind]) return lists[kind];
+        const saved = await readRajanCopy(auth.currentUser.uid, 'items-' + kind + '-' + uid);
+        if (lists[kind] || !saved) return lists[kind] || ask(kind);
+        lists[kind] = Promise.resolve(saved);
+        const ids = list => list.map(({id}) => id).join();
+        rajanOwnItems(kind, uid).then(list => {
+            lists[kind] = Promise.resolve(list);
+            if (ids(list) !== ids(saved)) again();
+        }).catch(error => { delete lists[kind]; console.warn('Profile list:', error); });
+        return saved;
+    };
     let turn = 0;
     function open(kind, emptyIcon, emptyText) {
         const mine = ++turn;
@@ -260,7 +289,7 @@ async function publicCard(uid) {
                     tiles = page.slice(0, 50).filter(doc => rajanTagsMember(doc.data().taggedPeople, name.toLowerCase()))
                         .map(doc => rajanMediaTile('reels', doc));
                 } else {
-                    const items = await listOf(kind);
+                    const items = await listOf(kind, () => { if (mine === turn && here()) void open(kind, emptyIcon, emptyText); });
                     if (kind === 'posts') posts.textContent = String(items.length);
                     if (mine !== turn) return;
                     const page = items.slice(shown, shown + 12);
@@ -270,11 +299,13 @@ async function publicCard(uid) {
                         spaces = page.map(() => element('div', null, 'profile-grid-item'));
                         more.before(...spaces);
                         await Promise.all(page.map(async ({id, doc}, i) => {
-                            const found = doc || await rajanPhotoDoc(id);
-                            const tile = found.exists && rajanMediaTile('posts', found);
-                            if (tile) { spaces[i].replaceWith(tile); spaces[i] = tile; }
-                            else spaces[i].remove();
-                            if (!i && !shown && !named && found.exists && found.data().displayName) fullName.textContent = found.data().displayName;
+                            const draw = found => {
+                                const tile = found?.exists && rajanMediaTile('posts', found);
+                                if (tile) { spaces[i].replaceWith(tile); spaces[i] = tile; }
+                                else spaces[i].remove();
+                                if (!i && !shown && !named && found?.exists && found.data().displayName) fullName.textContent = found.data().displayName;
+                            };
+                            if (doc) draw(doc); else await rajanGridPhoto(id, draw);
                         }));
                         tiles = [];
                     } else {

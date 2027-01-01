@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v63';
+const RAJAN_VERSION = 'v64';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -413,7 +413,7 @@ function accessibilityPanel() {
 function dataPanel() {
     panel('Data usage and media quality').append(rajanSwitch('Data saver',
         'Shorts do not load or play until you tap them.',
-        !!rajanSettings().dataSaver, dataSaver => saveRajanSettings({dataSaver})));
+        !!rajanSettings().dataSaver, dataSaver => saveRajanSettings({dataSaver})), rajanKeptBox());
 }
 
 function helpPanel() {

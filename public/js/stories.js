@@ -25,6 +25,8 @@ async function loadRajanStories(uid) {
     const allowed = error => { if (error.code !== 'permission-denied') throw error; return null; };
     const now = Date.now();
     const active = story => story.data.createdAt.toMillis() + storyDay > now;
+    const me = rajanSocialUser().uid, kept = await keptRajanStories(me, uid, active);
+    if (kept) return kept;
     const tracks = await Promise.all(['stories', 'closeStories'].map(async name => {
         const latest = db.collection(name).doc(uid);
         // A story saved under older rules exists only here. Close Friends stories are rare, so both questions go
@@ -39,7 +41,31 @@ async function loadRajanStories(uid) {
     }));
     const stories = tracks.flat().filter(active).sort((a, b) => a.data.createdAt.toMillis() - b.data.createdAt.toMillis());
     if (!stories.length) throw new Error('Story expired.');
+    if (stories.every(story => story.item)) keepRajanCopy('story-' + uid, () => stories.map(({ref, data}) => ({path: ref.path, data})));
     return stories;
+}
+// The stories this phone already has, if they are still the current ones. Only their ids are asked for, because
+// the photos are large. Without a connection they are shown as they are.
+async function keptRajanStories(me, uid, active) {
+    const saved = (await readRajanCopy(me, 'story-' + uid) || [])
+        .map(({path, data}) => rajanStory({id: path.split('/').pop(), ref: db.doc(path), data: () => data}, uid, true)).filter(active);
+    if (!saved.length || auth.currentUser?.uid !== me) return null;
+    try {
+        const since = new Date(Date.now() - storyDay + rajanClockSpare).toISOString();
+        const lists = await Promise.all(['stories', 'closeStories'].map(name => askRajanServer(name + '/' + uid, 'runQuery', {structuredQuery: {
+            select: {fields: [{fieldPath: 'createdAt'}]},
+            from: [{collectionId: 'items'}],
+            where: {fieldFilter: {field: {fieldPath: 'createdAt'}, op: 'GREATER_THAN', value: {timestampValue: since}}},
+            orderBy: [{field: {fieldPath: 'createdAt'}, direction: 'ASCENDING'}],
+            limit: 50
+        }}).catch(error => {
+            // Close Friends stories of someone who does not share them.
+            if (/ 403$/.test(error.message)) return [];
+            throw error;
+        })));
+        const now = lists.flat().filter(row => row.document).map(({document}) => document.name.split('/documents/')[1]);
+        return now.length === saved.length && saved.every(story => now.includes(story.ref.path)) ? saved : null;
+    } catch (error) { console.warn('Kept story:', error); return saved; }
 }
 
 let rajanStoryTap = 0;
@@ -363,15 +389,15 @@ function playRajanStories(stories, ids, highlight) {
         status.setAttribute('role', 'status');
         frame.prepend(status);
         try {
-            const reel = await db.collection('reels').doc(data.reelId).get();
+            const reel = await rajanContentDoc('reels', data.reelId);
             const d = reel.data();
             if (!d || d.userId !== id) throw new Error('Short unavailable');
-            const src = validRajanStoragePath(d.storagePath, d.userId)
-                ? await rajanReelViewUrl(auth.currentUser, reel.id, d.storagePath) : d.videoUrl;
-            if (!/^https:\/\//.test(src)) throw new Error('Short unavailable');
+            const src = validRajanStoragePath(d.storagePath, d.userId) || /^https:\/\//.test(d.videoUrl) ? await rajanShortSource(reel.id, d) : '';
+            if (!src) throw new Error('Short unavailable');
             if (mine !== turn || !view.open) return;
             const clip = element('video');
             video = clip;
+            keepRajanVideo(clip, reel.id);
             clip.playsInline = true;
             clip.muted = rajanReelsMuted;
             clip.src = src;

@@ -102,6 +102,7 @@ function loadRajanPage(address = '') {
 async function switchRajanAccount(account, button) {
     if (!await finishRajanAccount(button)) return;
     const back = auth.currentUser || rajanAdding;
+    if (auth.currentUser && !rajanAdding) await clearRajanPrivate(auth.currentUser.uid);
     useRajanAccount(account);
     loadRajanPage(back ? '#you' : '');
 }
