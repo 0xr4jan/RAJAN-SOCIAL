@@ -187,7 +187,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v68');
+            const worker = new Worker('js/docs-worker.js?v=social-v69');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -493,8 +493,31 @@ function openRajanAddress(hash) {
     return true;
 }
 
+// Nobody gets into the app before accepting the terms, because Google Play asks for that before
+// anyone can post. Kept on this phone for each account. A higher number asks everyone again.
+const RAJAN_TERMS = '1';
+const rajanTermsKey = () => 'rajan_terms:' + auth.currentUser.uid;
+function showRajanTerms(next) {
+    document.body.className = '';
+    const page = element('div', null, 'login'), box = element('div', null, 'login-form');
+    const link = (text, href) => Object.assign(element('a', text), {href});
+    const links = element('p', null, 'login-legal');
+    links.append(link('Terms', 'terms.html'), link('Privacy Policy', 'privacy.html'), link('Child safety', 'child-safety.html'));
+    const agree = rajanSocialButton('I agree', () => { localStorage.setItem(rajanTermsKey(), RAJAN_TERMS); next(); });
+    agree.className = 'primary';
+    const leave = rajanSocialButton('Log out', logoutRajan);
+    leave.className = 'quiet';
+    box.append(element('h2', 'The rules of Social'),
+        element('p', 'मैं 18 साल या उससे बड़ा/बड़ी हूँ और Social के नियम मानता/मानती हूँ। अश्लीलता, नफ़रत, धमकी, धोखा और बच्चों को नुकसान पहुँचाने वाली कोई भी चीज़ यहाँ मना है। नियम तोड़ने पर पोस्ट और अकाउंट हट सकते हैं।'),
+        element('p', 'I am 18 or older and accept the Terms of Use. Sexual content, hate, threats, fraud and anything that harms a child are not allowed. Posts and accounts that break the rules can be removed.', 'muted'),
+        agree, leave);
+    page.append(box, links);
+    document.body.replaceChildren(page);
+}
+
 // The first screen after login: the one in the address, or Home.
 function openRajanStart(profile) {
+    if (localStorage.getItem(rajanTermsKey()) !== RAJAN_TERMS) return showRajanTerms(() => openRajanStart(profile));
     // Login has just read the profile, so the first screen does not read it again.
     if (profile) rajanMe = {uid: auth.currentUser.uid, data: profile, ready: Promise.resolve()};
     if (rajanSafety.uid !== auth.currentUser.uid) loadRajanSafety();
