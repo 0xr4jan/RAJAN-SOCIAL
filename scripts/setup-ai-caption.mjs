@@ -1,4 +1,4 @@
-// Turns on AI captions. Run from the repository folder: node scripts/setup-ai-caption.mjs
+// Turns on AI captions and the AI Assistant, or deploys a newer version of them. Run from the repository folder: node scripts/setup-ai-caption.mjs
 // Needs Node.js 22 or newer, and scripts/setup-email-otp.mjs must have run before.
 // Secrets are typed without being shown, are sent only to Cloudflare and Supabase, and are never saved here.
 import { readFileSync } from 'node:fs';
@@ -72,8 +72,11 @@ async function main() {
   console.log('✔ Supabase juda');
   if (!saved.has('FIREBASE_SERVICE_ACCOUNT')) throw new Error('Pehle node scripts/setup-email-otp.mjs chalayein');
 
+  // Running this again needs only the Supabase token. --cloudflare asks for a new Cloudflare account or token.
+  const known = saved.has('CLOUDFLARE_ACCOUNT_ID') && saved.has('CLOUDFLARE_AI_TOKEN') && !process.argv.includes('--cloudflare');
+  if (known) console.log('✔ Cloudflare pehle se juda hai');
   let account, token;
-  for (;;) {
+  while (!known) {
     account = await ask('2/3 Cloudflare Account ID');
     token = await ask('3/3 Cloudflare API token', true);
     if (!/^[0-9a-f]{32}$/.test(account)) {
@@ -85,7 +88,7 @@ async function main() {
     console.log('✖ Cloudflare: ' + problem + '\nDono cheezein dobara copy karke dalein, ya Ctrl+C se band karein.');
   }
 
-  await supabase('/secrets', {
+  if (!known) await supabase('/secrets', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify([{ name: 'CLOUDFLARE_ACCOUNT_ID', value: account }, { name: 'CLOUDFLARE_AI_TOKEN', value: token }]),
   });
@@ -104,7 +107,7 @@ async function main() {
     if (attempt === 5) throw new Error('Function deploy hua par sahi jawab nahi de raha');
     await new Promise((resolve) => setTimeout(resolve, 3000));
   }
-  console.log('\n✔ AI caption chalu ho gaya. Ab app mein photo chunkar dekhein. Supabase token ab delete kar dein.');
+  console.log('\n✔ AI chalu ho gaya. Ab app mein + dabakar AI Assistant dekhein. Supabase token ab delete kar dein.');
 }
 
 try {

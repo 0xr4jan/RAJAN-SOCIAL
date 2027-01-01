@@ -1,19 +1,21 @@
-// Caption ideas from AI for a photo or a Short, only when the member asks.
+// Caption ideas from AI for a photo or a Short, and the AI Assistant that helps to write a post.
+// Both work only when the member asks.
 // The Edge Function in supabase/functions/ai-caption keeps the AI account and the daily limits.
 // Loaded before app.js, because the post forms are drawn with rajanAiCaption().
 
 const RAJAN_AI_ERRORS = {
     login: 'Dobara Login karein.',
     verify: 'Pehle apna email verify karein.',
-    limit: 'Aaj ke 10 sujhaav poore ho gaye. Kal phir try karein.',
-    full: 'Aaj sabke AI sujhaav poore ho gaye. Kal phir try karein.',
+    limit: 'Aaj ke 15 AI jawab poore ho gaye. Kal phir try karein.',
+    full: 'Aaj sabke AI jawab poore ho gaye. Kal phir try karein.',
     busy: 'Thodi der baad try karein.',
     none: 'AI is par caption nahi de paya. Apna caption likhein.'
 };
 let rajanAiReady = null;
 
 function rajanAiCaption(kind) {
-    return `<div class="ai-caption" data-kind="${kind}" hidden>
+    return `<button type="button" class="ai-open" hidden onclick="openRajanAssistant('${kind}')">${rajanIcon('star')}AI Assistant se idea ya text banwayein</button>
+      <div class="ai-caption" data-kind="${kind}" hidden>
         <div class="ai-ask"><span>AI caption</span>
           <button type="button" lang="hi" onclick="askRajanAi(this,'hi')">हिंदी</button>
           <button type="button" lang="en" onclick="askRajanAi(this,'en')">English</button></div>
@@ -28,6 +30,11 @@ function rajanAiIsReady() {
         .then(response => response.json()).then(({ready}) => ready === true)
         .catch(() => false).then(ready => { if (!ready) rajanAiReady = null; return ready; });
     return rajanAiReady;
+}
+
+// Called when a post form opens.
+async function offerRajanAssistant() {
+    if (await rajanAiIsReady()) document.querySelectorAll('.ai-open').forEach(button => { button.hidden = false; });
 }
 
 const rajanAiFile = kind => document.getElementById(kind === 'short' ? 'rajanReelFile' : 'media')?.files?.[0];
@@ -168,4 +175,118 @@ function showRajanAiIdeas(ideas, input, captions, own, language) {
     captions.forEach(text => { add(text).lang = language; });
     // What the member wrote is never lost.
     if (own) add(own, 'Mera likha: ' + own);
+}
+
+// ================= AI ASSISTANT =================
+
+const RAJAN_AI_TASKS = {
+    ideas: ['Post ke idea', 'Kis baare mein post karna hai? Jaise: chai, cricket, meri dukaan'],
+    write: ['Text likho', 'Post kis baare mein hai? Jaise: aaj dost ke saath pahadon par gaye'],
+    better: ['Mera text sudharo', 'Apna likha hua yahan dalein'],
+    tags: ['Hashtag', 'Post kis baare mein hai?']
+};
+
+const rajanAiInput = kind => document.getElementById(kind === 'short' ? 'rajanReelCaption' : 'caption');
+
+function openRajanAssistant(kind) {
+    const view = panel('AI Assistant'), caption = rajanAiInput(kind);
+    const tasks = element('div', null, 'ai-tasks'), input = element('textarea'), ask = element('div', null, 'ai-ask');
+    const status = element('p', null, 'reel-note'), answers = element('div', null, 'ai-answers');
+    let task, asking = false;
+    input.maxLength = 500;
+    input.id = 'aiTopic';
+    // Keeps a half-typed topic from counting as a change that would be lost.
+    input.defaultValue = input.value = (caption?.value || '').trim().slice(0, 500);
+    status.setAttribute('role', 'status');
+    const choose = name => {
+        task = name;
+        input.placeholder = RAJAN_AI_TASKS[name][1];
+        input.setAttribute('aria-label', RAJAN_AI_TASKS[name][1]);
+        for (const button of tasks.children) button.setAttribute('aria-pressed', button.dataset.task === name);
+    };
+    for (const [name, [label]] of Object.entries(RAJAN_AI_TASKS)) {
+        const button = element('button', label);
+        button.type = 'button';
+        button.dataset.task = name;
+        button.onclick = () => choose(name);
+        tasks.append(button);
+    }
+    ask.append(element('span', 'AI se pucho'));
+    for (const [language, label] of [['hi', 'हिंदी'], ['en', 'English']]) {
+        const button = element('button', label);
+        button.type = 'button';
+        button.lang = language;
+        button.onclick = () => send(language);
+        ask.append(button);
+    }
+    async function send(language) {
+        const user = auth.currentUser, text = input.value.trim(), asked = task;
+        if (!user || asking) return;
+        if (!text) { status.textContent = 'Pehle upar kuch likhein.'; input.focus(); return; }
+        if (!rajanAssistantAllowed(user)) return;
+        asking = true;
+        ask.querySelectorAll('button').forEach(button => { button.disabled = true; });
+        status.textContent = 'AI soch raha hai...';
+        try {
+            const response = await fetch(RAJAN_STORAGE_ORIGIN + '/functions/v1/ai-caption', {
+                method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
+                headers: {Authorization: 'Bearer ' + await user.getIdToken(), 'Content-Type': 'application/json'},
+                body: JSON.stringify({task: asked, text, language})
+            });
+            const result = await response.json();
+            if (!Array.isArray(result.answers)) {
+                status.textContent = result.error === 'none' ? 'AI is par madad nahi kar paya. Post ka topic likhkar dekhein.'
+                    : RAJAN_AI_ERRORS[result.error] || 'AI abhi nahi chal raha. Thodi der baad try karein.';
+                return;
+            }
+            answers.replaceChildren(...result.answers.map(answer => card(answer, asked, language)));
+            status.textContent = 'AI ke jawab galat ho sakte hain, post se pehle padh lein. Aaj ' + result.left + ' baar aur.';
+        } catch (error) {
+            console.warn('AI Assistant:', error);
+            status.textContent = 'AI se jawab nahi aaya. Internet dekhkar dobara try karein.';
+        } finally {
+            asking = false;
+            ask.querySelectorAll('button').forEach(button => { button.disabled = false; });
+        }
+    }
+    function card(answer, from, language) {
+        const box = element('div', null, 'ai-answer'), row = element('div'), text = element('p', answer);
+        text.lang = from === 'tags' ? 'en' : language;
+        if (from === 'ideas') row.append(rajanSocialButton('Is par text likho', () => {
+            input.value = answer.slice(0, 500);
+            choose('write');
+            return send(language);
+        }));
+        else row.append(rajanSocialButton(from === 'tags' ? 'Caption mein jodein' : 'Caption mein lagayein', () => useRajanAnswer(kind, answer, from) && view.close()));
+        row.append(rajanSocialButton('Copy', async button => {
+            await navigator.clipboard.writeText(answer);
+            button.textContent = 'Copy ho gaya';
+        }));
+        box.append(text, row);
+        return box;
+    }
+    view.append(tasks, input, ask, status, answers);
+    choose(input.value ? 'better' : 'ideas');
+}
+
+// Hashtags go after what is there. Other text takes its place, after a question.
+function useRajanAnswer(kind, answer, from) {
+    const caption = rajanAiInput(kind);
+    if (!caption) return false;
+    const old = caption.value.trim(), next = from === 'tags' && old ? old + '\n' + answer : answer;
+    if (next.length > caption.maxLength) { alert('Caption bahut lamba ho jayega. Pehle use chhota karein.'); return false; }
+    if (from !== 'tags' && old && !confirm('Caption mein jo likha hai uski jagah yeh text lagayein?')) return false;
+    caption.value = next;
+    // The draft is saved as if the member had typed it.
+    caption.dispatchEvent(new Event('input', {bubbles: true}));
+    return true;
+}
+
+function rajanAssistantAllowed(user) {
+    const key = 'rajan_ai_text_ok:' + user.uid;
+    if (localStorage.getItem(key)) return true;
+    if (!confirm('AI Assistant mein aap jo likhte hain woh Cloudflare company ke AI ko bheja jayega, aapke naam ya email ke bina. ' +
+        'Password, phone number ya niji baatein na likhein.\n\nKya aap bhejna chahte hain?')) return false;
+    localStorage.setItem(key, '1');
+    return true;
 }
