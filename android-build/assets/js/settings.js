@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v55';
+const RAJAN_VERSION = 'v56';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -188,7 +188,8 @@ function accountPanel() {
     view.append(rajanSocialButton('Edit profile', async () => {
         view.close();
         await showProfile(() => openRajanProfileEditor('rajanEditDisplayName'));
-    }), rajanSocialButton('Logged-in devices', () => { view.close(); return devicesPanel(); }),
+    }), rajanSocialButton(data.username ? 'Change username' : 'Choose a username', () => { view.close(); return changeUsernamePanel(); }),
+        rajanSocialButton('Logged-in devices', () => { view.close(); return devicesPanel(); }),
         rajanSocialButton('Change password', sendRajanPasswordLink));
     const leave = rajanSocialButton('Delete account', () => { view.close(); return deleteAccountPanel(); });
     leave.classList.add('danger');
@@ -387,7 +388,7 @@ function mutedPanel() {
             const row = element('div', null, 'rs-row');
             const person = rajanSocialButton('', () => publicCard(uid));
             person.className = 'person';
-            person.append(rajanAvatar(name, uid), element('strong', '@' + name));
+            person.append(rajanAvatar(name, uid), rajanName(uid, name, '@'));
             row.append(person, rajanSocialButton('Unmute', async () => { await toggleRajanMute(uid, name); draw(); }));
             return row;
         }));
@@ -418,6 +419,7 @@ function dataPanel() {
 function helpPanel() {
     const view = panel('Help');
     for (const [question, answer] of [
+        ['How do I change my username?', 'Open Account and tap Change username. Your photos, chats and followers stay. Your old username becomes free for others.'],
         ['I forgot my password', 'Open Account and tap Change password. If you are logged out, type your email on the login page and tap Forgot password.'],
         ['My short does not upload', 'Use an MP4 or WebM video of up to 50 MiB, and a verified email address.'],
         ['How do I delete a photo or short?', 'Tap the three dots on your own photo or short, then Delete.'],
@@ -463,7 +465,7 @@ async function showSettings() {
     // [icon, label, action, value, extra search words, second line]
     const sections = [
         ['Your account', [
-            ['account', 'Account', accountPanel, null, 'email username joined delete account remove close', 'Password, security, personal details'],
+            ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
             ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
         ]],
         ['How you use Social', [

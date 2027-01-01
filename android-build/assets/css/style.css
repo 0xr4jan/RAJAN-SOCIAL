@@ -317,6 +317,14 @@ html:has(.reels-page) { background: #000000; }
 [aria-pressed=true] > .archive-mark { background: var(--aqua); color: var(--on-aqua); }
 [aria-pressed=true] > .archive-mark .icon { visibility: visible; }
 
+/* Change username */
+.rajan-profile-editor #rajanEditUsername { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; }
+#rajanEditUsername span:last-child { color: var(--aqua); }
+.username-form { display: grid; gap: 10px; }
+.username-form .note-hint { min-height: 21px; margin: 0; }
+.username-form .primary { min-height: 46px; border-radius: 16px; font-weight: 600; }
+.username-form .primary:disabled { opacity: .5; }
+
 /* Story editor */
 .story-editor { width: 100%; max-width: 600px; height: 100dvh; max-height: none; margin: auto; padding: max(6px, env(safe-area-inset-top)) 0 calc(10px + env(safe-area-inset-bottom)); border: 0; background: #000000; color: white; overflow: hidden; }
 .story-editor[open] { display: flex; flex-direction: column; }

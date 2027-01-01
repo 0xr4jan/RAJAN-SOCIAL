@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/accounts.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/accounts.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -1116,6 +1116,49 @@ async function run() {
   closeAll();
   await b.api.showChat(chatId, 'alpha');
   check(!!b.el('#chatText'), 'after that the chat opens again');
+
+  // A changed username shows everywhere, also on what was made before.
+  const rename = async (member, name) => {
+    await member.api.changeUsernamePanel();
+    const input = member.el('.username-form input');
+    input.value = name;
+    input.oninput();
+    await wait(() => /available|taken|characters/.test(member.el('.username-form .note-hint').textContent));
+    await member.el('.username-form').onsubmit({ preventDefault() {} });
+  };
+  const named = a.db.collection('posts').doc();
+  await resetLimit(a.uid);
+  await a.api.addRajanCounted('posts', named, { userId: a.uid, displayName: 'alpha test', username: 'alpha', caption: 'Before the change', mediaData: photo, mediaType: 'image/jpeg', createdAt: stamp() });
+  await b.api.addRajanCounted('comments', b.db.collection(named.path + '/comments').doc(), { userId: b.uid, username: 'bravo', text: 'Hi', createdAt: stamp() });
+  await a.api.saveStory(photo, null);
+  await a.api.showProfile();
+  await rename(a, 'bravo');
+  check(a.el('.username-form .note-hint').textContent.includes('taken') && a.w.localStorage.getItem('rajan_username') === 'alpha', 'a username of someone else is refused');
+  closeAll();
+  a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await rename(a, 'Alpha_New');
+  const renamed = (await a.db.collection('users').doc(a.uid).get()).data();
+  check(renamed.username === 'alpha_new' && renamed.pastUsernames[0].name === 'alpha' && !(await a.db.doc('usernames/alpha').get()).exists
+    && !a.el('.username-form') && a.w.localStorage.getItem('rajan_username') === 'alpha_new', 'the username changes and the old one is free ' + a.alerts.at(-1));
+  check(a.el('#profileUsername').textContent === 'alpha_new' && a.el('#rajanEditUsername').textContent.startsWith('@alpha_new'), 'the open profile shows it at once');
+  // Bravo still has the old name in memory, and may open the chat and a story with it.
+  const errorsBefore = b.errors.length;
+  await b.api.openChatWithUser(a.uid, 'alpha');
+  check(b.errors.length === errorsBefore && b.el('#chatTitle').textContent.endsWith('alpha_new'), 'a chat opens with the old name and shows the new one ' + b.el('#chatTitle')?.textContent);
+  check((await b.db.doc('chats/' + chatId).get()).data().usernames[a.uid] === 'alpha_new', 'the chat keeps the new name');
+  b.api.showHome();
+  await wait(() => [...b.d.querySelectorAll('#feed article')].some((card) => card.textContent.includes('Before the change')));
+  const old = [...b.d.querySelectorAll('#feed article')].find((card) => card.textContent.includes('Before the change'));
+  check(old.querySelector('.person strong').textContent === 'alpha_new' && old.querySelector('.post-caption').textContent.startsWith('alpha_new '), 'an older photo shows the new name');
+  await a.api.saveStory(photo, null);
+  const [, latest] = (await a.api.loadRajanStories(a.uid)).slice(-2);
+  await a.api.removeRajanStory(latest);
+  check((await a.db.doc('stories/' + a.uid).get()).data().username === 'alpha_new', 'a story from before the change can become the newest again');
+  await a.api.changeRajanUsername('alpha');
+  check((await b.api.handleFor(a.uid, true)) === 'alpha', 'a free old name can be taken back');
+  await named.delete();
+  a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
 
   // Account deletion, watched with the emulator's owner access, which no rule limits.
   const everything = async () => {
