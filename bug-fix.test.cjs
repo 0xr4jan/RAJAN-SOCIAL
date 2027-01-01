@@ -142,7 +142,7 @@ function signupFixture({existingAuth=false, existingProfile=null, taken=false, w
  }};
  const code=snippet('function rajanAuthError(','// ================= EMAIL CODE');
  // Replace the screen renderer in this focused test; UI behavior is covered separately.
- const api=run(code,{auth,db,rajanNameTooClose:async()=>false,RAJAN_TOO_CLOSE:"",document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,firebase,console:quiet,alert:m=>alerts.push(m),keepRajanAccount(){},startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),openRajanStart:()=>home.push(1),checkRajanDevice:async()=>false,element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
+ const api=run(code,{auth,db,rajanNameTooClose:async()=>false,RAJAN_TOO_CLOSE:"",document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,rajanInvitedBy:()=>'',firebase,console:quiet,alert:m=>alerts.push(m),keepRajanAccount(){},startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),openRajanStart:()=>home.push(1),checkRajanDevice:async()=>false,element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
  return {api,window,alerts,otp,home,writes,records,auth,deletes:()=>deletes};
 }
 test('existing authentication with missing profile safely completes signup using original credentials',async()=>{

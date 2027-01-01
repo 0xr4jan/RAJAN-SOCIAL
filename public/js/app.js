@@ -46,7 +46,7 @@ async function ensureRajanSignupProfile(user, displayName, username) {
   const usernameRef = db.collection("usernames").doc(username);
   // Rules from before v77 refuse this question, and then no name is protected.
   if (await rajanNameTooClose(username, uid).catch(() => false)) throw Error(RAJAN_TOO_CLOSE);
-  return db.runTransaction(async tx => {
+  const save = invitedBy => db.runTransaction(async tx => {
     const existing = await tx.get(userRef);
     // Never change an existing member's identity or profile during a repeat signup.
     if (existing.exists) return { existing: true, legacy: !existing.data()?.username };
@@ -55,8 +55,17 @@ async function ensureRajanSignupProfile(user, displayName, username) {
     if (!claimed.exists) tx.set(usernameRef, { uid, username });
     tx.set(userRef, { uid, email: user.email, displayName, username,
       createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    if (invitedBy) tx.set(db.collection("invites").doc(uid), { by: invitedBy, status: "new", days: 0, last: 0,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp() });
     return { existing: false, legacy: false };
   });
+  const invitedBy = rajanInvitedBy();
+  try { return await save(invitedBy); }
+  catch (error) {
+    // An invite that the rules refuse, for example from a deleted account, must not stop the signup.
+    if (!invitedBy || error.code !== "permission-denied") throw error;
+    return save("");
+  }
 }
 
 async function signup() {
