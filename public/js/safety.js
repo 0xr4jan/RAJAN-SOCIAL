@@ -215,6 +215,8 @@ async function rajanChatMenu(chatId, uid, name) {
     const options = element('div', null, 'menu-list');
     const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
     option('View profile', () => publicCard(uid));
+    if (canRajanTranslate() && !rajanTranslateChoices().off) option(rajanChatTranslates(chatId) ? 'Stop translating this chat' : 'Translate this chat',
+        () => translateRajanChat(chatId, !rajanChatTranslates(chatId)));
     if (rajanSafety.on) {
         option('Report', async () => {
             const latest = await db.collection('chats').doc(chatId).collection('messages').orderBy('createdAt', 'desc').limit(50).get();

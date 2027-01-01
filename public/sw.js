@@ -1,4 +1,4 @@
-const CACHE_NAME = "rajan-social-social-v71";
+const CACHE_NAME = "rajan-social-social-v72";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -6,31 +6,35 @@ const APP_FILES = [
   "./terms.html",
   "./child-safety.html",
   "./delete-account.html",
-  "./css/style.css?v=71",
-  "./css/pages.css?v=71",
-  "./js/essentials.js?v=social-v71",
-  "./js/docs-worker.js?v=social-v71",
-  "./js/kept.js?v=social-v71",
-  "./js/accounts.js?v=social-v71",
-  "./js/ads.js?v=social-v71",
-  "./js/ai-caption.js?v=social-v71",
-  "./js/app.js?v=social-v71",
-  "./js/username.js?v=social-v71",
-  "./js/qr.js?v=social-v71",
-  "./js/premium.js?v=social-v71",
-  "./js/premium-more.js?v=social-v71",
-  "./js/short-editor.js?v=social-v71",
-  "./js/member.js?v=social-v71",
-  "./js/settings.js?v=social-v71",
-  "./js/safety.js?v=social-v71",
-  "./js/promote.js?v=social-v71",
-  "./js/account-delete.js?v=social-v71",
-  "./js/stories.js?v=social-v71",
-  "./js/story-audio.js?v=social-v71",
-  "./js/story-editor.js?v=social-v71",
-  "./js/install.js?v=social-v71",
-  "./js/share-video.js?v=social-v71",
-  "./js/update.js?v=social-v71",
+  "./css/style.css?v=72",
+  "./css/pages.css?v=72",
+  "./js/essentials.js?v=social-v72",
+  "./js/docs-worker.js?v=social-v72",
+  "./js/kept.js?v=social-v72",
+  "./js/accounts.js?v=social-v72",
+  "./js/ads.js?v=social-v72",
+  "./js/ai-caption.js?v=social-v72",
+  "./js/app.js?v=social-v72",
+  "./js/translate-models.js?v=social-v72",
+  "./js/translate.js?v=social-v72",
+  "./js/translate-worker.js?v=social-v72",
+  "./js/translate-engine.js?v=social-v72",
+  "./js/username.js?v=social-v72",
+  "./js/qr.js?v=social-v72",
+  "./js/premium.js?v=social-v72",
+  "./js/premium-more.js?v=social-v72",
+  "./js/short-editor.js?v=social-v72",
+  "./js/member.js?v=social-v72",
+  "./js/settings.js?v=social-v72",
+  "./js/safety.js?v=social-v72",
+  "./js/promote.js?v=social-v72",
+  "./js/account-delete.js?v=social-v72",
+  "./js/stories.js?v=social-v72",
+  "./js/story-audio.js?v=social-v72",
+  "./js/story-editor.js?v=social-v72",
+  "./js/install.js?v=social-v72",
+  "./js/share-video.js?v=social-v72",
+  "./js/update.js?v=social-v72",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -124,7 +128,8 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  // translate-worker.js keeps the translation engine itself, for longer than one version.
+  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.endsWith("/translate-engine.bin")) return;
 
   if (request.mode === "navigate") {
     // The saved page opens the app when the network takes longer than a moment. Other pages wait.

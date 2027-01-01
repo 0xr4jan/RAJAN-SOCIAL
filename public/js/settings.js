@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v71';
+const RAJAN_VERSION = 'v72';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -431,6 +431,7 @@ function helpPanel() {
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
         ['How do I promote a post?', 'Tap the three dots on your own photo or Short and choose Promote. A moderator looks at the request first. Promoted posts carry the label Promoted, and ads for a company the label Sponsored.'],
+        ['How do I translate something?', 'Tap Translate under a caption, comment or message in another language. To translate a whole chat by itself, open the menu at the top of the chat. Your language is under Settings > Translation. Your phone translates by itself and sends the text to nobody. Hindi in English letters cannot be translated.'],
         ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
         ['Can I use more than one account?', 'Yes. Tap your username at the top of your profile, then Add account. Tap another account there to switch to it. Log out ends only the account you are in.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
@@ -495,6 +496,7 @@ async function showSettings() {
         ]],
         ['What you see', [
             ['bellOff', 'Muted', mutedPanel, () => count(Object.keys(rajanSettings().muted || {}).length)],
+            ...(canRajanTranslate() ? [['words', 'Translation', translationPanel, () => rajanTranslateChoices().off ? 'Off' : rajanLanguageName(rajanMyLanguage()), 'language translate hindi english']] : []),
             ['like', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
         ['Your app and media', [

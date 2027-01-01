@@ -787,7 +787,7 @@ function addRajanActivity(card, kind, contentId, data) {
             const entry = comment.data();
             const line = element('div', null, 'comment');
             const content = document.createElement('p');
-            content.append(rajanName(entry.userId, entry.username, '@'), ': ' + entry.text);
+            content.append(rajanName(entry.userId, entry.username, '@'), ': ' + entry.text, rajanTranslation(entry.text, entry.userId) || '');
             line.appendChild(content);
             if (entry.userId === user.uid || data.userId === user.uid) {
                 line.appendChild(rajanSocialButton('Delete', async () => {
@@ -999,7 +999,7 @@ function rajanPostCard(doc) {
     const time = rajanTimeValue(data.createdAt);
     post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
     addRajanActivity(post, "posts", doc.id, data);
-    if (data.caption) post.append(description);
+    if (data.caption) post.append(description, rajanTranslation(data.caption, data.userId) || "");
     return markRajanContent(post, data.userId, data.caption);
 }
 
@@ -1272,7 +1272,7 @@ function rajanHomeShort(doc) {
         const description = element("p", null, "post-caption");
         description.append(rajanName(data.userId, data.username || data.displayName), " " + text);
         description.onclick = () => description.classList.toggle("open");
-        card.append(description);
+        card.append(description, rajanTranslation(data.caption, data.userId) || "");
     }
     watchVideo(video);
     return markRajanContent(card, data.userId, [data.caption, data.hashtags].join(" "));
@@ -2006,7 +2006,7 @@ function rajanReelCard(doc) {
     text.setAttribute("aria-expanded", "false");
     text.onclick = () => text.setAttribute("aria-expanded", String(card.classList.toggle("text-open")));
     card.querySelector(".action-bar").append(head.querySelector(".more"));
-    info.append(head, text);
+    info.append(head, text, rajanTranslation(d.caption, d.userId) || "");
     card.append(info, card.querySelector(".views"), seek);
     watchVideo(video);
     return markRajanContent(card, d.userId, [d.caption, d.hashtags].join(" "));
@@ -2717,7 +2717,7 @@ async function openProfileMedia(kind, doc) {
         }
     }
     view.append(rajanPromoLabel(kind, doc.id));
-    if (data.caption) view.append(element("p", data.caption));
+    if (data.caption) view.append(element("p", data.caption), rajanTranslation(data.caption, data.userId) || "");
     addRajanActivity(view, kind, doc.id, data);
     if (rajanPromos.on && data.userId === user.uid) view.append(rajanSocialButton("Promote", () => { view.close(); return promoteRajanPanel(kind, doc.id); }));
     view.append(rajanReportButton(doc.ref.path, data.userId, rajanShownName(data.userId, data.username || data.displayName)));
@@ -3476,6 +3476,7 @@ function loadChatMessages(chatId, request) {
             line.className = data.senderId === current.uid ? "own" : "";
             line.classList.toggle("sending", !data.createdAt);
             appendRajanText(line, data.text || "");
+            line.append(rajanTranslation(data.text, data.senderId, rajanChatTranslates(chatId)) || "");
             rows.set(doc.id, line);
             area.append(line);
         }
