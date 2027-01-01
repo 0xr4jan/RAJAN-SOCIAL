@@ -19,6 +19,7 @@ const APP_FILES = [
   "./js/qr.js?v=social-v81",
   "./js/premium.js?v=social-v81",
   "./js/invite.js?v=social-v81",
+  "./js/verify.js?v=social-v81",
   "./js/premium-more.js?v=social-v81",
   "./js/short-editor.js?v=social-v81",
   "./js/smart-profile.js?v=social-v81",

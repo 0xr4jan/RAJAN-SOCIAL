@@ -21,6 +21,7 @@ function loadRajanSafety(again) {
     const uid = auth.currentUser?.uid;
     if (!uid) return Promise.resolve();
     void loadRajanPremium();
+    void loadRajanMarks();
     void countRajanInviteDay();
     const known = rajanSafety.uid === uid ? rajanSafety : null;
     // Until the new answer is here, the last known list and options stay.
@@ -137,6 +138,7 @@ function showRajanBlockedBar(chatId, uid, name) {
 function addRajanSafetyOptions(option, path, uid, name) {
     if (!rajanSafety.on || uid === auth.currentUser?.uid) return;
     option('Report', () => openRajanReport(path, uid, name));
+    if (rajanMarks.on && path.startsWith('users/')) option('Report fake account', () => openRajanReport(path, uid, name, null, null, 'fake'));
     option('Block', () => blockRajanMember(uid, name));
 }
 function rajanReportButton(path, uid, name) {
@@ -158,33 +160,60 @@ function rajanReportKind(path) {
     return RAJAN_REPORT_KINDS[parts[2] === 'comments' || parts[2] === 'messages' ? parts[2] : parts[0]] || 'item';
 }
 
-async function sendRajanReport(path, ownerId, reason, note, text) {
+async function sendRajanReport(path, ownerId, reason, note, text, realId) {
     const me = rajanSocialUser().uid;
     const ref = db.collection('reports').doc(me + '~' + path.replaceAll('/', '~'));
     // Reporting the same thing twice adds nothing.
     if ((await ref.get()).exists) return;
     await addRajanCounted('reports', ref, {
-        reporterId: me, ownerId, path, reason, note, ...(text != null && {text}),
+        reporterId: me, ownerId, path, reason, note, ...(text != null && {text}), ...(realId && {realId}),
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
     });
 }
 
 // messages: the member picks which chat messages to send along, because nobody else can read a chat.
+// realId: the account that a fake one pretends to be, when that one is on Social.
 // words: the text of something that disappears by itself, sent along with the report.
-function openRajanReport(path, ownerId, name, messages, words) {
+function openRajanReport(path, ownerId, name, messages, words, reason = '') {
     const view = panel('Report ' + (messages ? 'chat' : rajanReportKind(path)));
-    let reason = '';
     const note = element('textarea');
     note.rows = 3;
     note.maxLength = 500;
     note.placeholder = 'Anything else we should know? (optional)';
     note.setAttribute('aria-label', 'Details');
+    const who = element('div', null, 'who-fake');
+    who.hidden = reason !== 'fake' || !rajanMarks.on;
+    let pretends = '';
+    const real = element('input');
+    real.placeholder = 'Username of the real account';
+    real.maxLength = 21;
+    real.autocapitalize = 'none';
+    real.autocomplete = 'off';
+    real.setAttribute('aria-label', 'Username of the real account');
+    real.hidden = true;
+    who.append(element('h3', 'Who do they pretend to be?'), rajanChoices('Who do they pretend to be?',
+        [['me', 'Me'], ['member', 'Someone else on Social'], ['other', 'A person or business that is not on Social']], '',
+        async value => { pretends = value; real.hidden = value !== 'member'; }), real);
+    const findReal = async () => {
+        if (who.hidden) return '';
+        if (!pretends) throw new Error('Choose who they pretend to be.');
+        if (pretends === 'me') return rajanSocialUser().uid;
+        if (pretends === 'other') {
+            if (!note.value.trim()) throw new Error('Write in the box who they pretend to be.');
+            return '';
+        }
+        const username = real.value.trim().toLowerCase().replace(/^@/, '');
+        const found = RAJAN_USERNAME.test(username) && (await db.collection('usernames').doc(username).get({source: 'server'})).data();
+        if (!found) throw new Error('There is no account with this username.');
+        if (found.uid === ownerId) throw new Error('This is the account you are reporting. Write the username of the real one.');
+        return found.uid;
+    };
     const picked = new Set();
     const send = rajanSocialButton('Send report', async () => {
         if (!reason) throw new Error('Choose a reason first.');
-        const text = note.value.trim();
-        if (picked.size) for (const doc of picked) await sendRajanReport(doc.ref.path, ownerId, reason, text, doc.data().text);
-        else await sendRajanReport(path, ownerId, reason, text, words);
+        const text = note.value.trim(), realId = await findReal();
+        if (picked.size) for (const doc of picked) await sendRajanReport(doc.ref.path, ownerId, reason, text, doc.data().text, realId);
+        else await sendRajanReport(path, ownerId, reason, text, words, realId);
         const thanks = element('div');
         thanks.setAttribute('role', 'status');
         thanks.append(element('p', 'Report sent. ' + name + ' is not told who reported them.'));
@@ -193,7 +222,7 @@ function openRajanReport(path, ownerId, name, messages, words) {
     });
     send.className = 'primary';
     view.append(element('p', 'Only the people who run Social see your report.', 'muted note-hint'),
-        rajanChoices('Reason', RAJAN_REASONS, '', async value => { reason = value; }));
+        rajanChoices('Reason', RAJAN_REASONS, reason, async value => { reason = value; who.hidden = value !== 'fake' || !rajanMarks.on; }), who);
     if (messages) {
         const list = element('div');
         view.append(element('h3', 'Messages to send with it'),
@@ -322,6 +351,13 @@ function drawRajanReport(card, path, docs, done) {
     }
     for (const doc of docs) if (doc.data().note) card.append(element('p', 'Reporter\'s note: ' + doc.data().note));
 
+    for (const realId of new Set(docs.map(doc => doc.data().realId).filter(Boolean))) {
+        const line = element('p', 'Said to copy: '), open = rajanSocialButton('', () => publicCard(realId));
+        open.append(rajanName(realId, '', '@'));
+        line.append(open);
+        card.append(line);
+    }
+
     const close = async () => {
         await Promise.all(docs.map(doc => doc.ref.delete()));
         done();
@@ -333,6 +369,12 @@ function drawRajanReport(card, path, docs, done) {
         if (kind === 'photo' || kind === 'short') return openProfileMedia(kind === 'photo' ? 'posts' : 'reels', doc);
         playRajanStories([rajanStory(doc, ownerId, true)], [ownerId], {title: 'Reported story'});
     }));
+    else actions.append(rajanSocialButton('View account', () => publicCard(ownerId)));
+    if (rajanMarks.on && docs.some(doc => doc.data().reason === 'fake')) {
+        const fake = rajanSocialButton('Mark as fake', async () => { if (await markRajanFake(ownerId, name)) await close(); });
+        fake.classList.add('danger');
+        actions.append(fake);
+    }
     if (kind.startsWith('group') || kind === 'live message') actions.append(rajanSocialButton('Open group', () => {
         card.closest('dialog').close();
         return showGroup(path.split('/')[1]);

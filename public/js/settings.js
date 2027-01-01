@@ -344,6 +344,8 @@ function privacyPanel() {
             ['Messages', 'Only you and the other person'],
             ['A block', 'You, and the app of the account you blocked'],
             ['A report you send', 'Only the people who run Social'],
+            ['A request for the verified badge', 'Only the people who run Social'],
+            ['A verified badge and its name', 'All verified members'],
             ['Story music search', 'Your search words go to Wikimedia Commons'],
             ['Name, bio, links and interests', 'All verified members, after you tap Save in Edit profile'],
             ['Email', 'Only you'],
@@ -426,6 +428,8 @@ function helpPanel() {
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
+        ['Someone pretends to be me. What can I do?', 'Open their profile, tap the three dots and choose Report fake account. A moderator compares the two accounts and can put a warning on the fake one.'],
+        ['How do I get the verified badge?', 'Open Settings > Verification. You need a public page of yours that shows your Social username. It is free, and we never ask for an ID card.'],
         ['How do I promote a post?', 'Tap the three dots on your own photo or Short and choose Promote. A moderator looks at the request first. Promoted posts carry the label Promoted, and ads for a company the label Sponsored.'],
         ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
         ['Can I use more than one account?', 'Yes. Tap your username at the top of your profile, then Add account. Tap another account there to switch to it. Log out ends only the account you are in.'],
@@ -468,6 +472,7 @@ async function showSettings() {
         ['Your account', [
             ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
             ...(rajanPremium.on ? [['premium', 'Premium', premiumPanel, () => rajanIsPremium() ? 'On' : '', 'membership subscription paid crown badge colour ads']] : []),
+            ...(rajanMarks.on ? [['verified', 'Verification', verificationPanel, () => rajanVerified(auth.currentUser?.uid) ? 'Verified' : '', 'verified creator business badge tick']] : []),
             ...(rajanPremium.on && rajanInvites.on ? [['addPerson', 'Invite & Earn', inviteEarnPanel, null, 'friends refer referral reward free premium', 'Free Premium days for friends who join']] : []),
             ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
         ]],
@@ -503,6 +508,7 @@ async function showSettings() {
         ]],
         ['More info and support', [
             ...(rajanSafety.moderator ? [['flag', 'Reports', reportsPanel, () => rajanCountLabel(rajanSafety.reports), 'moderator', 'Only moderators see this']] : []),
+            ...(rajanSafety.moderator && rajanMarks.on ? [['verified', 'Verification requests', verifyRequestsPanel, () => rajanVerifyWaiting ? String(rajanVerifyWaiting) : '', 'moderator verified badge fake', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPromos.on ? [['promote', 'Promotion requests', promoRequestsPanel, () => rajanCountLabel(rajanPromos.waiting || 0), 'moderator sponsored promoted ads', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPremium.on ? [['premium', 'Premium members', premiumMembersPanel, () => rajanPayments ? String(rajanPayments) : '', 'moderator give', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPremium.on && rajanInvites.on ? [['addPerson', 'Invite rewards', inviteRewardsPanel, () => rajanCountLabel(rajanInvites.waiting), 'moderator friends give premium', 'Only moderators see this']] : []),
@@ -560,6 +566,7 @@ async function showSettings() {
         loadRajanTickets().catch(error => console.warn('Support:', error));
         if (rajanInvites.on) loadRajanInvites().catch(error => console.warn('Invite rewards:', error));
     }
+    if (rajanSafety.moderator && rajanMarks.on) loadRajanVerifyRequests().catch(error => console.warn('Verification requests:', error));
     countRajanReports().catch(error => console.warn('Reports:', error));
     countRajanPromos().catch(error => console.warn('Promotions:', error));
     await loadRajanMe(true);

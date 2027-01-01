@@ -44,6 +44,8 @@ async function ensureRajanSignupProfile(user, displayName, username) {
   const uid = user.uid;
   const userRef = db.collection("users").doc(uid);
   const usernameRef = db.collection("usernames").doc(username);
+  // Rules from before v79 refuse this question, and then no name is protected.
+  if (await rajanNameTooClose(username, uid).catch(() => false)) throw Error(RAJAN_TOO_CLOSE);
   const save = invitedBy => db.runTransaction(async tx => {
     const existing = await tx.get(userRef);
     // Never change an existing member's identity or profile during a repeat signup.
@@ -2461,7 +2463,7 @@ async function showProfile(then) {
     document.body.innerHTML = `
       <header class="top-bar">
         <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}" class="${rajanIsPremium() ? 'premium-name' : ''} ${rajanIsPlus() ? 'plus-name' : ''}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
+        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}" class="${rajanIsPremium() ? 'premium-name' : ''} ${rajanIsPlus() ? 'plus-name' : ''} ${rajanMarkClass(currentUser.uid)}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
         <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
@@ -2484,6 +2486,7 @@ async function showProfile(then) {
           </div>
         </div>
 
+        <div id="profileTrust"></div>
         <div class="profile-bio">
           <p id="bioText">${rajanEscapeProfileText(data.bio)}</p>
           ${website ? `<a href="${rajanEscapeProfileText(website)}" target="_blank" rel="noopener noreferrer">${rajanIcon('link')}${rajanEscapeProfileText(website.replace(/^https:\/\//, ''))}</a>` : ''}
@@ -2541,6 +2544,7 @@ async function showProfile(then) {
       ${rajanNav('You')}
     `;
 
+    paintRajanTrust(document.getElementById("profileTrust"), currentUser.uid);
     const screen = document.querySelector(".member-profile");
     screen.querySelector(".profile-bio").append(...rajanSmartBio(data));
     paintRajanSmartEditor();
@@ -3105,7 +3109,7 @@ async function searchUsers() {
             const item = element("div", null, "person-row");
             const profile = rajanSocialButton('', () => publicCard(data.uid));
             profile.className = 'person';
-            profile.append(rajanAvatar(handle, data.uid), element('strong', '@' + handle));
+            profile.append(rajanAvatar(handle, data.uid), rajanName(data.uid, handle, '@'));
             item.append(profile);
             if (data.uid !== auth.currentUser.uid) {
                 item.append(rajanSocialButton('Message', () => openChatWithUser(data.uid, handle)));
@@ -3392,6 +3396,7 @@ async function showChat(chatId, otherUsername, known) {
             <h1 id="chatTitle"></h1>
             <button type="button" id="chatMenu" aria-label="Chat options">${rajanIcon('more')}</button>
           </header>
+          <div id="chatTrust"></div>
           <main id="chatMessages">Messages load ho rahe hain...</main>
           <div class="chat-input-area">
             <input id="chatText" maxlength="2000" aria-label="Message" placeholder="Message...">
@@ -3404,6 +3409,12 @@ async function showChat(chatId, otherUsername, known) {
         const otherId = chatSnap.data().members.find(id => id !== current.uid);
         document.getElementById("chatTitle").append(
             rajanAvatar(otherUsername || "User", otherId), rajanName(otherId, otherUsername, "", "span"));
+
+        const trust = document.getElementById("chatTrust");
+        paintRajanTrust(trust, otherId, rajanShownName(otherId, otherUsername));
+        // A stranger's full name is looked at too, before the member answers.
+        if (request && rajanMarks.on) db.collection("profiles").doc(otherId).get()
+            .then(doc => paintRajanTrust(trust, otherId, rajanShownName(otherId, otherUsername), doc.data()?.name)).catch(() => {});
 
         document.getElementById("chatMenu").onclick = rajanSocialButton("", () => rajanChatMenu(chatId, otherId, otherUsername || "User")).onclick;
 

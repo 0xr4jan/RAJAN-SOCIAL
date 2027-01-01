@@ -151,6 +151,8 @@ async function publicCard(uid) {
     const following = stat('following', () => peopleList(uid, 'followerId'));
     summary.append(fullName, stats);
     main.append(summary);
+    const trust = element('div');
+    const paintTrust = () => paintRajanTrust(trust, uid, name, facts.text?.name);
     // What this phone saw at the last visit is shown until the server answers.
     const facts = {}, copy = 'member-' + uid;
     const before = readRajanCopy(auth.currentUser.uid, copy).then(saved => saved || {});
@@ -158,6 +160,10 @@ async function publicCard(uid) {
         Object.assign(facts, part);
         void before.then(saved => keepRajanCopy(copy, () => ({...saved, ...facts})));
     };
+    paintTrust();
+    // The list of marks can be an hour old, and a warning should not wait for that.
+    if (rajanMarks.on) db.collection('accountMarks').doc(uid).get({source: 'server'})
+        .then(doc => { keepRajanMark(uid, doc.data()); paintRajanPremium(); paintTrust(); }).catch(() => {});
     const count = (node, field) => rajanCount('', 'follows', [[field, uid]])
         .then(total => { learn({[field]: total}); node.textContent = rajanCountLabel(total); }).catch(() => {});
     count(followers, 'followingId');
@@ -167,11 +173,11 @@ async function publicCard(uid) {
     const shared = rajanSocialButton('', () => peopleList(uid, 'followingId'));
     shared.className = 'followed-by';
     shared.hidden = true;
-    view.append(bio, shared);
+    view.append(trust, bio, shared);
     let named = false;
     const paintText = data => {
         bio.replaceChildren();
-        if (data.name) { named = true; fullName.textContent = data.name; }
+        if (data.name) { named = true; fullName.textContent = rajanPlainName(data.name) || name; }
         if (data.bio) bio.append(element('p', data.bio));
         const website = rajanWebsite(data.website);
         const smart = rajanSmartBio(data, own ? [] : rajanInterests(rajanMe?.data.interests));
@@ -193,6 +199,7 @@ async function publicCard(uid) {
         const {name: shown = '', bio: about = '', website = '', interests = [], links = []} = doc.data() || {};
         learn({text: {name: shown, bio: about, website, interests, links}});
         paintText(facts.text);
+        paintTrust();
     }).catch(() => { /* Before the newest rules are published there is no public name, bio or link. */ });
 
     if (!own) {
@@ -319,7 +326,7 @@ async function publicCard(uid) {
                                 const tile = found?.exists && rajanMediaTile('posts', found);
                                 if (tile) { spaces[i].replaceWith(tile); spaces[i] = tile; }
                                 else spaces[i].remove();
-                                if (!i && !shown && !named && found?.exists && found.data().displayName) fullName.textContent = found.data().displayName;
+                                if (!i && !shown && !named && found?.exists && found.data().displayName) fullName.textContent = rajanPlainName(found.data().displayName) || name;
                             };
                             if (doc) draw(doc); else await rajanGridPhoto(id, draw);
                         }));

@@ -71,11 +71,14 @@ async function changeRajanUsername(name) {
     await Promise.all(rajanSaving);
     const userRef = db.collection('users').doc(user.uid);
     const names = db.collection('usernames');
+    if (rajanMarks.on && await rajanNameTooClose(name, user.uid)) throw new Error(RAJAN_TOO_CLOSE);
     const change = await db.runTransaction(async tx => {
         const profile = (await tx.get(userRef)).data();
         if (!profile) throw new Error('Profile not available.');
         const taken = await tx.get(names.doc(name));
         const old = profile.username || '';
+        const markRef = db.collection('accountMarks').doc(user.uid);
+        const mark = rajanMarks.on ? (await tx.get(markRef)).data() : null;
         if (old === name) return {username: name};
         if (taken.exists && taken.data().uid !== user.uid) throw new Error('@' + name + ' is taken. Choose another one.');
         const now = Date.now();
@@ -84,6 +87,11 @@ async function changeRajanUsername(name) {
             username: name, usernameAt: now,
             pastUsernames: [...(profile.pastUsernames || []), ...(old ? [{name: old, from: profile.usernameAt || 0, until: now}] : [])].slice(-50)
         };
+        // The badge was given to the old name.
+        if (RAJAN_VERIFIED[mark?.kind]) {
+            tx.delete(markRef);
+            tx.delete(db.collection('verifiedNames').doc(rajanNameShape(mark.username)));
+        }
         if (!taken.exists) tx.set(names.doc(name), {uid: user.uid, username: name});
         if (old) tx.delete(names.doc(old));
         tx.update(userRef, change);
@@ -93,6 +101,7 @@ async function changeRajanUsername(name) {
     localStorage.setItem('rajan_username', name);
     if (rajanMe?.uid === user.uid) Object.assign(rajanMe.data, change);
     keepRajanName(user.uid, name);
+    if (rajanVerified(user.uid)) { keepRajanMark(user.uid); paintRajanPremium(); }
     await loadRajanMe(true);
     if (rajanFeed) keepRajanStart(rajanFeed, 0);
 }
@@ -139,6 +148,7 @@ async function changeUsernamePanel() {
             try {
                 free = !(await db.collection('usernames').doc(name).get({source: 'server'})).exists;
                 text = '@' + name + (free ? ' is available.' : ' is taken. Choose another one.');
+                if (free && rajanMarks.on && await rajanNameTooClose(name, auth.currentUser.uid)) { free = false; text = RAJAN_TOO_CLOSE; }
             } catch { text = 'Could not check. Look at your connection, or tap Save to try.'; }
             if (typed() !== name || saving) return;
             status.textContent = text;
@@ -162,6 +172,7 @@ async function changeUsernamePanel() {
         } finally { saving = false; }
     };
     form.append(input, status, save);
+    if (rajanVerified(auth.currentUser.uid)) form.prepend(element('p', 'You lose your verified badge with a new username. You can ask for it again afterwards.', 'trust-note'));
     wait.replaceWith(form, element('p', 'Your photos, chats and followers stay, and everyone sees the new name. You still log in with your email. '
         + 'Your old username becomes free for others, and old links to your profile stop working.', 'muted note-hint'));
     input.focus();
