@@ -145,7 +145,7 @@ async function inviteRajanPartner(reelId, partnerId) {
     await rajanCollabRef(reelId).set({reelId, ownerId: rajanSocialUser().uid, partnerId, status: 'invited',
         postedAt: short.data().createdAt, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
 }
-// Called when a Short is deleted. The rules refuse this when there was no invitation.
+// Called when a Short is deleted, also when there was no invitation.
 function dropRajanCollab(id) {
     if (myRajanCollabs().on) rajanCollabRef(id).delete().catch(() => {});
     rajanCollabs.known.delete(id);

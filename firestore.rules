@@ -435,7 +435,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption'])
         && validPostCaption(request.resource.data.get('caption', null))
         && !promotionOpen('posts_' + postId);
-      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+      // A delete that is sent twice, after its answer was lost, must not fail.
+      allow delete: if (signedIn() && (resource == null || resource.data.userId == request.auth.uid))
         || moderator();
     }
 
@@ -508,7 +509,8 @@ service cloud.firestore {
         )
         && request.resource.data.createdAt == request.time;
 
-      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+      // A delete that is sent twice, after its answer was lost, must not fail.
+      allow delete: if (signedIn() && (resource == null || resource.data.userId == request.auth.uid))
         || moderator();
 
       allow update: if false;
@@ -747,7 +749,8 @@ service cloud.firestore {
         || (resource.data.status == 'active' && request.resource.data.status == 'stopped'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endsAt'])
           && request.resource.data.endsAt == request.time));
-      allow delete: if verified() && (resource.data.ownerId == request.auth.uid || moderator());
+      // The app deletes this with every post. A refusal would also send the writes beside it again.
+      allow delete: if verified() && (resource == null || resource.data.ownerId == request.auth.uid || moderator());
     }
 
     // A Short with two authors, one document per Short and named like it. The member who posted it invites,
@@ -785,8 +788,9 @@ service cloud.firestore {
               && visibleContent('reels', reelId)
               && unblockedPair([resource.data.ownerId, resource.data.partnerId]))
             || (resource.data.status in ['invited', 'accepted'] && request.resource.data.status == 'declined'))));
-      allow delete: if verified() && (
-        (resource.data.ownerId == request.auth.uid
+      // The app deletes this with every Short, whether there was an invitation or not.
+      allow delete: if verified() && (resource == null
+        || (resource.data.ownerId == request.auth.uid
           && (resource.data.status != 'declined' || !existsAfter(/databases/$(database)/documents/reels/$(reelId))))
         || ((resource.data.ownerId == request.auth.uid || resource.data.partnerId == request.auth.uid) && leaving()));
     }

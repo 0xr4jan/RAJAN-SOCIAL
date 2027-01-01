@@ -971,3 +971,11 @@ test('collabs: the owner of a Short invites, only the invited member accepts, an
  await assertSucceeds(updateDoc(profile(rosa,'rosa'),{leavingAt:serverTimestamp()}));
  await assertSucceeds(deleteDoc(at(rosa,'pia-three')));
 });
+
+test('deleting something that is already gone is not refused, but nothing of others can be deleted',async()=>{
+ const sara=asMember('sara'),tom=asMember('tom');
+ const paths=['posts/sara-gone','reels/sara-gone','promotions/reels_sara-gone','collabs/sara-gone'];
+ for(const path of paths){await assertSucceeds(deleteDoc(doc(sara,path)));await assertFails(deleteDoc(doc(anon,path)));}
+ await admin(async db=>{for(const path of paths)await setDoc(doc(db,path),{userId:'sara',ownerId:'sara',partnerId:'rosa',status:'accepted'});});
+ for(const path of paths){await assertFails(deleteDoc(doc(tom,path)));await assertSucceeds(deleteDoc(doc(sara,path)));}
+});
