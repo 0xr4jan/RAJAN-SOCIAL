@@ -1171,3 +1171,57 @@ test('deleting something that is already gone is not refused, but nothing of oth
  await admin(async db=>{for(const path of paths)await setDoc(doc(db,path),{userId:'sara',ownerId:'sara',partnerId:'rosa',status:'accepted'});});
  for(const path of paths){await assertFails(deleteDoc(doc(tom,path)));await assertSucceeds(deleteDoc(doc(sara,path)));}
 });
+test('badges: only moderators give them, they protect the username, and they end with it',async()=>{
+ const [vera,wes,mod]=['vera','wes','markmod'].map(asMember),at=(db,path)=>doc(db,path);
+ await signup(vera,'vera','vera_7');await signup(wes,'wes','wes');
+ await admin(db=>setDoc(at(db,'moderators/markmod'),{username:'markmod'}));
+ const shape='sverat',data=(extra={})=>({kind:'creator',name:'Vera Seven',username:'vera_7',by:'markmod',updatedAt:serverTimestamp(),...extra});
+ const give=(db,extra,{uid='vera',held=shape,holder=uid}={})=>{const batch=writeBatch(db);if(held)batch.set(at(db,'verifiedNames/'+held),{uid:holder});batch.set(at(db,'accountMarks/'+uid),data(extra));return batch.commit();};
+ // Requests name a public https page and are private.
+ const ask=(extra={})=>({kind:'creator',name:'Vera Seven',link:'https://example.test/vera',note:'',status:'new',createdAt:serverTimestamp(),...extra});
+ for(const bad of [{status:'approved'},{kind:'fake'},{name:'V'},{link:'http://example.test'},{link:'javascript:alert(1)'},{note:'x'.repeat(501)},{idCard:'x'}])await assertFails(setDoc(at(vera,'verifyRequests/vera'),ask(bad)));
+ await assertSucceeds(setDoc(at(vera,'verifyRequests/vera'),ask()));
+ await assertFails(setDoc(at(wes,'verifyRequests/vera'),ask()));await assertFails(getDoc(at(wes,'verifyRequests/vera')));
+ await assertSucceeds(getDocs(query(collection(mod,'verifyRequests'),where('status','==','new'),limit(100))));
+ await assertFails(getDocs(query(collection(vera,'verifyRequests'),where('status','==','new'),limit(100))));
+ await assertSucceeds(updateDoc(at(mod,'verifyRequests/vera'),{status:'refused'}));
+ await assertFails(updateDoc(at(vera,'verifyRequests/vera'),{status:'new'}));
+ // Nobody gives themselves one, and the username must be real and protected with it.
+ await assertFails(give(vera,{by:'vera'}));
+ for(const [extra,how] of [[{by:'vera'}],[{kind:'king'}],[{name:''}],[{username:'wes'}],[{}, {held:''}],[{}, {held:'swrong'}],[{}, {holder:'wes'}],[{extra:1}]])await assertFails(give(mod,extra,how));
+ await assertSucceeds(give(mod));
+ await assertSucceeds(getDoc(at(wes,'accountMarks/vera')));await assertFails(getDoc(at(anon,'accountMarks/vera')));
+ await assertSucceeds(getDocs(query(collection(wes,'accountMarks'),limit(300))));await assertFails(getDocs(collection(wes,'accountMarks')));
+ // Names that look the same are refused, at signup and later.
+ const newbie=asMember('newbie');
+ for(const name of ['vera7','v3ra_7','verat','real_vera7','vera7_official','vera_7_0ff1c1al'])await assertFails(signup(newbie,'newbie',name));
+ await assertSucceeds(signup(newbie,'newbie','veranda'));
+ const rename=(db,uid,old,name,drop)=>{const batch=writeBatch(db);batch.set(username(db,name),{uid,username:name});batch.delete(username(db,old));batch.update(profile(db,uid),{username:name});for(const path of drop||[])batch.delete(at(db,path));return batch.commit();};
+ await assertFails(rename(wes,'wes','wes','vera7'));
+ await assertSucceeds(rename(wes,'wes','wes','wes_2'));
+ // The badge stays with the name. Its owner can only give both back.
+ await assertFails(updateDoc(at(vera,'accountMarks/vera'),{name:'Someone Else'}));
+ await assertFails(rename(vera,'vera','vera_7','famous'));
+ await assertFails(rename(vera,'vera','vera_7','famous',['accountMarks/vera']));
+ await assertFails(deleteDoc(at(wes,'verifiedNames/'+shape)));
+ await assertSucceeds(rename(vera,'vera','vera_7','famous',['accountMarks/vera','verifiedNames/'+shape]));
+ await assertSucceeds(rename(wes,'wes','wes_2','vera7'));
+ // A fake mark cannot be taken off by the account itself, and does not stop it from changing its name.
+ const fake={kind:'fake',name:'',username:''};
+ await assertFails(give(newbie,{...fake,by:'newbie'},{held:''}));
+ await assertSucceeds(give(mod,fake,{held:'',uid:'wes'}));
+ await assertFails(deleteDoc(at(wes,'accountMarks/wes')));
+ await assertSucceeds(rename(wes,'wes','vera7','wes_3'));
+ await assertSucceeds(deleteDoc(at(mod,'accountMarks/wes')));
+ // A member who leaves takes the mark along.
+ await assertSucceeds(give(mod,fake,{held:'',uid:'wes'}));
+ await assertSucceeds(updateDoc(profile(wes,'wes'),{leavingAt:serverTimestamp()}));
+ await assertSucceeds(deleteDoc(at(wes,'accountMarks/wes')));
+});
+test('a report of a fake account can name the real one',async()=>{
+ const [vic,imp]=['vic','imp'].map(asMember);
+ await signup(vic,'vic','vic');await signup(imp,'imp','imp');
+ const report=(extra)=>share(doc(vic,'reports/vic~users~imp'),{reporterId:'vic',ownerId:'imp',path:'users/imp',reason:'fake',note:'',createdAt:serverTimestamp(),...extra},null,'vic');
+ for(const bad of [{realId:'imp'},{realId:'nobody-here'},{realId:5},{realId:'vic',reason:'spam'}])await assertFails(report(bad));
+ await assertSucceeds(report({realId:'vic'}));
+});

@@ -56,6 +56,83 @@ service cloud.firestore {
       return exists(path) && get(path).data.get('plusUntil', timestamp.value(0)) > request.time;
     }
 
+    // ---- Verified and fake accounts (public/js/verify.js) ----
+
+    // A username without the usual tricks, the same as rajanNameShape() in the app.
+    function nameShape(name) {
+      return 's' + name.replace('_', '').replace('0', 'o').replace('[1i]', 'l').replace('3', 'e').replace('4', 'a')
+        .replace('5', 's').replace('7', 't').replace('offlclal|^real|real$', '');
+    }
+    function shapePath(name) {
+      return /databases/$(database)/documents/verifiedNames/$(nameShape(name));
+    }
+    // A new username must not look like the one of a verified account.
+    function freeShape(name) {
+      return !exists(shapePath(name)) || get(shapePath(name)).data.uid == request.auth.uid;
+    }
+    // A badge was given to a username, so it does not move to another one.
+    function noBadgeAfter(uid) {
+      let path = /databases/$(database)/documents/accountMarks/$(uid);
+      return !existsAfter(path) || getAfter(path).data.kind == 'fake';
+    }
+
+    // One mark per account: creator, business or fake. Everyone sees it, and only moderators give it.
+    match /accountMarks/{uid} {
+      // The protected name goes together with its badge.
+      function nameReleased() {
+        return resource == null || resource.data.username == '' || !existsAfter(shapePath(resource.data.username));
+      }
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 300;
+      allow create, update: if moderator()
+        && validUid(uid)
+        && exists(/databases/$(database)/documents/users/$(uid))
+        && request.resource.data.keys().hasOnly(['kind', 'name', 'username', 'by', 'updatedAt'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && ((request.resource.data.kind == 'fake' && request.resource.data.name == '' && request.resource.data.username == ''
+            && nameReleased())
+          || (request.resource.data.kind in ['creator', 'business']
+            && request.resource.data.name is string
+            && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 60
+            && validUsername(request.resource.data.username)
+            && get(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
+            && getAfter(shapePath(request.resource.data.username)).data.uid == uid));
+      allow delete: if (moderator() && nameReleased())
+        || (verified() && ownUser(uid) && (leaving() || (resource.data.kind != 'fake' && nameReleased())));
+    }
+
+    match /verifiedNames/{shape} {
+      allow get: if signedIn();
+      allow create, update: if moderator()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && validUid(request.resource.data.uid)
+        && (resource == null || resource.data.uid == request.resource.data.uid)
+        && nameShape(getAfter(/databases/$(database)/documents/accountMarks/$(request.resource.data.uid)).data.username) == shape;
+      allow delete: if moderator() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow list: if false;
+    }
+
+    // Requests for a badge, one per member. They name a public page, never a document.
+    match /verifyRequests/{uid} {
+      allow get: if (verified() && ownUser(uid)) || moderator();
+      allow list: if moderator() && request.query.limit <= 100;
+      allow create, update: if verified() && ownUser(uid)
+        && request.resource.data.keys().hasOnly(['kind', 'name', 'link', 'note', 'status', 'createdAt'])
+        && request.resource.data.kind in ['creator', 'business']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 60
+        && request.resource.data.link is string && request.resource.data.link.size() <= 200
+        && request.resource.data.link.matches('https://[^ ]+')
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time;
+      allow update: if moderator()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'refused';
+      allow delete: if (signedIn() && ownUser(uid)) || moderator();
+    }
+
     // Members see who is premium. Only moderators can give, extend or end a membership.
     match /premium/{uid} {
       allow get: if verified();
@@ -249,7 +326,7 @@ service cloud.firestore {
     // A new username takes its public name and gives the old one back in the same step,
     // so nobody can hold two names or one that belongs to somebody else.
     function validUsernameChange(userId, before, after) {
-      return verified() && !('leavingAt' in before)
+      return verified() && !('leavingAt' in before) && noBadgeAfter(userId)
         && validUsername(after.get('username', ''))
         && getAfter(/databases/$(database)/documents/usernames/$(after.username)).data.uid == userId
         && (before.get('username', '') == ''
@@ -285,6 +362,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid', 'username'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.username == username
+        && freeShape(username)
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
       allow update: if false;
       // A name becomes free only together with its account, or when the account takes another name.
@@ -1095,7 +1173,12 @@ service cloud.firestore {
       allow list: if moderator() && request.query.limit <= 101;
       allow create: if verified()
         && request.resource.data.keys().hasAll(['reporterId', 'ownerId', 'path', 'reason', 'note', 'createdAt'])
-        && request.resource.data.keys().hasOnly(['reporterId', 'ownerId', 'path', 'reason', 'note', 'text', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['reporterId', 'ownerId', 'path', 'reason', 'note', 'text', 'realId', 'createdAt'])
+        // The account that a fake one is said to copy.
+        && (!('realId' in request.resource.data)
+          || (request.resource.data.reason == 'fake' && validUid(request.resource.data.realId)
+            && request.resource.data.realId != request.resource.data.ownerId
+            && exists(/databases/$(database)/documents/users/$(request.resource.data.realId))))
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.ownerId != request.auth.uid
         && request.resource.data.path is string && request.resource.data.path.size() <= 300

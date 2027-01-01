@@ -126,7 +126,12 @@ async function deleteRajanData(user, tell) {
     // Rules from before invites do not know these.
     await deleteRajanFound(own('invites', 'by'), 100)
         .catch(error => { if (error.code !== 'permission-denied') throw error; });
-    for (const name of ['invites', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
+    // The same goes for the badge, from before v79. The protected name goes first, because the mark says which one it is.
+    try {
+        const mark = (await db.collection('accountMarks').doc(uid).get({source: 'server'})).data();
+        if (mark?.username) await db.collection('verifiedNames').doc(rajanNameShape(mark.username)).delete();
+    } catch (error) { if (error.code !== 'permission-denied') throw error; }
+    for (const name of ['accountMarks', 'invites', 'verifyRequests', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
 }
 
 function forgetRajanAccountHere(uid) {
