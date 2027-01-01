@@ -467,6 +467,19 @@ async function run() {
   await wait(() => b.el('#reelsList .reel-card'));
   await b.find('Share').onclick();
   check(b.alerts.at(-1).includes('#reel=' + b.el('.reel-card').dataset.id), 'share gives a link to the reel');
+  // A single tap pauses a Short only when no second tap follows. A double tap likes it and never unlikes it.
+  const reelTap = b.el('.reel-tap'), reelVideo = b.el('.reel-card video');
+  const press = (...times) => times.forEach((timeStamp) => reelTap.onclick({ detail: 1, timeStamp, clientX: 50, clientY: 90 }));
+  const videoCalls = () => b.media.filter(([, video]) => video === reelVideo).length;
+  const callsBefore = videoCalls();
+  press(1000, 1150);
+  check(b.find('Unlike') && b.el('.reel-card .like-burst')?.style.left === '50px', 'a double tap shows a heart at the finger and fills the like at once');
+  await wait(() => b.find('Unlike')?.textContent === '1');
+  press(3000, 3150);
+  await new Promise((r) => setTimeout(r, 400));
+  check(b.find('Unlike')?.textContent === '1' && videoCalls() === callsBefore, 'another double tap keeps the like, and the video goes on');
+  await b.find('Unlike').onclick();
+  check(b.find('Like')?.textContent === '0', 'the button still takes the like away');
   await b.find('Like').onclick();
   await b.find('Comments').onclick();
   b.el('.social-actions textarea').value = 'Nice demo';
