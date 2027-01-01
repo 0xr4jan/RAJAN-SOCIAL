@@ -149,6 +149,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 - A block is enforced by `firestore.rules`: it stops follows, chats, comments, likes, votes, reposts and story access. Posts are readable by every signed-in member, so the app itself hides the posts of two members from each other.
 - Reports are readable only by moderators, who are listed in the `moderators` collection. Only the project owner can add one: `node scripts/add-moderator.mjs USERNAME` (add `--remove` to undo). Moderators can delete reported content but cannot read chats; a report carries the exact messages that the reporter chose. Accounts are closed in the Firebase console. When a moderator deletes a gallery Short, its video file stays in the private bucket.
 - Members delete their own account under Settings > Account (`public/js/account-delete.js`). The app does this itself, so a new kind of member data must be added there and to its test. It sets `leavingAt` on the profile first; `firestore.rules` allows the wider deletes only after that, and it cannot be undone. The option explains itself but stays off until the V35 rules are published.
+- A username can change (`public/js/username.js`), but documents keep the one from when they were made. Show a name with `rajanName(uid, saved)`, never the saved copy alone. The option stays off until the V57 rules are published. Deploy the site before publishing these rules, because older app versions show the earlier name.
 - Update `public/privacy.html` whenever the app stores something new or uses a new service.
 - Never commit Firebase Admin service-account keys, Supabase service-role keys, email app passwords, access tokens or signed playback URLs. Keep secrets on the server.
 - Report security issues privately to the repository owner; do not post credentials or private user data in a public issue.
@@ -166,6 +167,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V52 | Photos, Shorts, chats and profiles already seen on the phone open at once, also without a connection; the login no longer waits for the server |
 | V53 | Shorts stand between the photos on Home, the first after two photos and then one after every three; one plays at a time, without sound, and is downloaded only once a member stops at it; a tap opens it in the Shorts player and Back returns to the same place; a video link is used again until it expires |
 | V55 | Several accounts on one phone: add, switch and log out one at a time, from the username on the profile |
+| V57 | Members can change their username under Edit profile or Settings > Account; names on photos, Shorts, comments, stories and chats follow the account |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

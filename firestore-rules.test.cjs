@@ -737,3 +737,30 @@ test('leaving: wider deletes only after leavingAt, which cannot be forged, moved
  await assertFails(getDoc(doc(hari,'release/v36')));
  await assertFails(setDoc(doc(hari,'release/v35'),{on:true}));
 });
+test('a member changes their username only together with the public name',async()=>{
+ const ivan=env.authenticatedContext('ivan',{email_verified:true}).firestore(),judy=env.authenticatedContext('judy',{email_verified:true}).firestore();
+ await assertSucceeds(signup(ivan,'ivan','ivan'));await assertSucceeds(signup(judy,'judy','judy'));
+ const change=(db,uid,old,name,{keep,claim=true,extra={}}={})=>{const batch=writeBatch(db);if(claim)batch.set(username(db,name),{uid,username:name});if(old&&!keep)batch.delete(username(db,old));batch.update(profile(db,uid),{username:name,...extra});return batch.commit();};
+ await assertFails(change(ivan,'ivan','ivan','ivan_2',{keep:true}));
+ await assertFails(change(ivan,'ivan','ivan','ivan_2',{claim:false}));
+ await assertFails(change(ivan,'ivan','ivan','judy'));
+ await assertFails(change(ivan,'ivan','ivan','judy',{claim:false}));
+ await assertFails(change(ivan,'ivan','ivan','Ivan 2'));
+ await assertFails(change(ivan,'ivan','ivan','ivan_2',{extra:{uid:'judy'}}));
+ await assertFails(change(judy,'ivan','ivan','ivan_2'));
+ await assertFails(deleteDoc(username(ivan,'ivan')));
+ await assertFails(updateDoc(profile(ivan,'ivan'),{username:deleteField()}));
+ await assertFails(change(env.authenticatedContext('ivan',{email_verified:false}).firestore(),'ivan','ivan','ivan_2'));
+ await assertSucceeds(change(ivan,'ivan','ivan','ivan_2',{extra:{usernameAt:1,pastUsernames:[{name:'ivan',from:0,until:1}]}}));
+ // The old name is free now, and new comments and posts need the new one.
+ await assertSucceeds(change(judy,'judy','judy','ivan'));
+ await assertFails(share(doc(ivan,'posts','named'),photoPost('ivan')));
+ await assertSucceeds(share(doc(ivan,'posts','named'),photoPost('ivan',{username:'ivan_2'})));
+ // A member without a username can choose one.
+ const kim=env.authenticatedContext('kim',{email_verified:true}).firestore();
+ await assertSucceeds(setDoc(profile(kim,'kim'),{uid:'kim',displayName:'Kim'}));
+ await assertSucceeds(change(kim,'kim','','kim'));
+ await assertSucceeds(getDoc(doc(kim,'release/v57')));
+ await assertSucceeds(updateDoc(profile(kim,'kim'),{leavingAt:serverTimestamp()}));
+ await assertFails(change(kim,'kim','kim','kim_2'));
+});

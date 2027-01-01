@@ -72,7 +72,7 @@ function openingRajanStory(id) {
     back.src = known.photo;
     const head = element('header', null, 'story-head');
     const person = element('span', null, 'person');
-    person.append(rajanAvatar(known.username, id), element('strong', known.username));
+    person.append(rajanAvatar(rajanShownName(id, known.username), id), rajanName(id, known.username));
     const close = rajanSocialButton('', () => view.close());
     close.innerHTML = rajanIcon('close');
     close.setAttribute('aria-label', 'Close story');
@@ -168,6 +168,7 @@ function playRajanStories(stories, ids, highlight) {
         const mine = ++turn;
         const {uid: id, data} = story;
         const own = id === uid;
+        const shown = rajanShownName(id, data.username);
         video?.pause();
         video = null;
         releaseVideo?.();
@@ -179,7 +180,7 @@ function playRajanStories(stories, ids, highlight) {
         holds.clear();
         view.classList.remove('held', 'with-music');
         if (document.hidden) hold('hidden', true);
-        view.setAttribute('aria-label', 'Story by ' + data.username);
+        view.setAttribute('aria-label', 'Story by ' + shown);
         clearTimeout(expiry);
         if (!highlight) {
             expiry = setTimeout(() => view.close(), data.createdAt.toMillis() + storyDay - Date.now());
@@ -203,8 +204,8 @@ function playRajanStories(stories, ids, highlight) {
         const person = rajanSocialButton('', () => { view.close(); return publicCard(id); });
         person.className = 'person';
         const text = element('span', null, 'person-text');
-        const name = element('strong', data.username);
-        name.append(element('time', rajanAgo(data.createdAt.toMillis())));
+        const name = element('strong');
+        name.append(rajanName(id, data.username, '', 'span'), element('time', rajanAgo(data.createdAt.toMillis())));
         text.append(name);
         if (highlight) text.append(element('small', highlight.title));
         if (story.close) {
@@ -213,16 +214,16 @@ function playRajanStories(stories, ids, highlight) {
             badge.append('Close Friends');
             text.append(badge);
         }
-        person.append(rajanAvatar(data.username, id), text);
+        person.append(rajanAvatar(shown, id), text);
         head.append(person);
         if (!own) head.append(iconButton('More options', 'more', () => {
-            const menu = overlay(panel(data.username));
+            const menu = overlay(panel(shown));
             const options = element('div', null, 'menu-list');
             const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
             option('View profile', () => { view.close(); return publicCard(id); });
-            option(rajanIsMuted(id) ? 'Unmute' : 'Mute', () => { view.close(); return toggleRajanMute(id, data.username); });
+            option(rajanIsMuted(id) ? 'Unmute' : 'Mute', () => { view.close(); return toggleRajanMute(id, shown); });
             addRajanSafetyOptions((label, action) => option(label, () => { view.close(); return action(); }),
-                story.item ? story.ref.path : 'users/' + id, id, data.username);
+                story.item ? story.ref.path : 'users/' + id, id, shown);
             menu.append(options);
         }));
         head.append(iconButton('Close story', 'close', () => view.close()));
@@ -259,7 +260,7 @@ function playRajanStories(stories, ids, highlight) {
             back.alt = '';
             back.src = data.photo;
             const image = element('img', null, 'story-photo');
-            image.alt = 'Story by ' + data.username;
+            image.alt = 'Story by ' + rajanShownName(story.uid, data.username);
             image.onload = () => {
                 // Tall photos fill the screen; others sit on a blurred copy of themselves.
                 frame.classList.toggle('fitted', image.naturalHeight < image.naturalWidth * 1.4);
@@ -457,7 +458,7 @@ function playRajanStories(stories, ids, highlight) {
         form.append(input, send, heart);
         // A link opens only a member's current public stories.
         if (!story.close && !highlight) form.append(iconButton('Share story', 'send', () => overlay(
-            sendRajanLink('story', id, 'Story by @' + data.username, 'Story by @' + data.username))));
+            sendRajanLink('story', id, ...Array(2).fill('Story by @' + rajanShownName(id, data.username))))));
         form.append(status);
         return form;
     }
@@ -629,7 +630,7 @@ function rajanStoryActivity(list, current, {pick, remove, add}) {
             const person = rajanSocialButton('', () => publicCard(doc.id));
             person.className = 'person';
             const text = element('span', null, 'person-text');
-            text.append(element('strong', '@' + handles[i]), element('small', rajanAgo(doc.data().createdAt.toMillis())));
+            text.append(rajanName(doc.id, handles[i], '@'), element('small', rajanAgo(doc.data().createdAt.toMillis())));
             person.append(rajanAvatar(handles[i], doc.id), text);
             row.append(person);
             if (doc.data().liked) {
@@ -709,7 +710,8 @@ async function removeRajanStory(story) {
             }
             if (before) {
                 const {shown, highlight, ...data} = before.data();
-                batch.set(latest, {...data, itemId: before.id});
+                // The rules accept only the current username, and this story may be from before it changed.
+                batch.set(latest, {...data, username: await handleFor(latest.id, true) || data.username, itemId: before.id});
             } else batch.delete(latest);
         }
     }
@@ -938,7 +940,7 @@ function sendRajanLink(kind, id, title, message) {
             if (!names[i]) return;
             const row = element('div', null, 'rs-row');
             const person = element('span', null, 'person');
-            person.append(rajanAvatar(names[i], other), element('strong', '@' + names[i]));
+            person.append(rajanAvatar(names[i], other), rajanName(other, names[i], '@'));
             const send = rajanSocialButton('Send', async () => {
                 await sendRajanMessage(other, names[i], message + ': ' + url);
                 send.textContent = 'Sent';
@@ -974,7 +976,7 @@ function closeFriendsPanel() {
             if (!names[i]) return;
             const row = element('div', null, 'rs-row');
             const person = element('span', null, 'person');
-            person.append(rajanAvatar(names[i], id), element('strong', '@' + names[i]));
+            person.append(rajanAvatar(names[i], id), rajanName(id, names[i], '@'));
             const paint = () => {
                 toggle.textContent = members.has(id) ? 'Remove' : 'Add';
                 toggle.setAttribute('aria-label', toggle.textContent + ' @' + names[i]);
