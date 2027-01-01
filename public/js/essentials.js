@@ -187,7 +187,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v69');
+            const worker = new Worker('js/docs-worker.js?v=social-v70');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -508,8 +508,8 @@ function showRajanTerms(next) {
     const leave = rajanSocialButton('Log out', logoutRajan);
     leave.className = 'quiet';
     box.append(element('h2', 'The rules of Social'),
-        element('p', 'मैं 18 साल या उससे बड़ा/बड़ी हूँ और Social के नियम मानता/मानती हूँ। अश्लीलता, नफ़रत, धमकी, धोखा और बच्चों को नुकसान पहुँचाने वाली कोई भी चीज़ यहाँ मना है। नियम तोड़ने पर पोस्ट और अकाउंट हट सकते हैं।'),
-        element('p', 'I am 18 or older and accept the Terms of Use. Sexual content, hate, threats, fraud and anything that harms a child are not allowed. Posts and accounts that break the rules can be removed.', 'muted'),
+        element('p', 'मेरी उम्र 13 साल या उससे ज़्यादा है। 18 से कम हो तो माता-पिता या अभिभावक की अनुमति है। मुझे Social के नियम मंज़ूर हैं। अश्लीलता, नफ़रत, धमकी, धोखा और बच्चों को नुकसान पहुँचाने वाली कोई भी चीज़ यहाँ मना है। नियम तोड़ने पर पोस्ट और अकाउंट हट सकते हैं।'),
+        element('p', 'I am 13 or older and, if I am under 18, a parent or guardian allows it. I accept the Terms of Use. Sexual content, hate, threats, fraud and anything that harms a child are not allowed. Posts and accounts that break the rules can be removed.', 'muted'),
         agree, leave);
     page.append(box, links);
     document.body.replaceChildren(page);
