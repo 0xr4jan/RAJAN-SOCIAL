@@ -489,15 +489,32 @@ button.follow:not(.following):not(.card-head *) { background: var(--aqua); color
 .highlights { padding: 10px 8px 18px; }
 .highlights .story-ring { width: 76px; }
 .new-story { display: grid; place-items: center; width: 76px; aspect-ratio: 1; border: 1px solid var(--ink); border-radius: 50%; }
+.profile-bio > .interest-row { padding: 6px 0 2px; }
+.interest-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.interest, .rajan-profile-editor .interest { min-height: 0; padding: 5px 12px; border: 1px solid transparent; border-radius: 14px; background: var(--fill); font: 600 13px/1.4 var(--body, inherit); }
+.rajan-profile-editor .interest { min-height: 40px; font-size: 14px; }
+.rajan-profile-editor .interest:disabled { opacity: .45; }
+.interest.shared, .rajan-profile-editor .interest[aria-pressed=true] { border-color: var(--aqua); color: var(--aqua); }
+.shared-interests { font-size: 13px; }
+.link-rows { display: grid; gap: 8px; }
+.link-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 44px; gap: 6px; }
+.rajan-profile-editor .link-row button { display: grid; place-items: center; padding: 0; }
+.link-row .icon { width: 18px; height: 18px; }
+.smart-card { display: grid; gap: 10px; margin: 4px 12px 12px; padding: 12px 14px; border-radius: 18px; background: var(--surface); }
+.smart-card header, .smart-next { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.smart-card h2 { font-size: 17px; }
+.smart-card header strong { color: var(--aqua); }
+.smart-next p { flex: 1; font-size: 13px; }
+.smart-next button { flex: none; }
+:is(.creator-earnings, .smart-card) progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
+:is(.creator-earnings, .smart-card) progress::-webkit-progress-bar { background: var(--line); }
+:is(.creator-earnings, .smart-card) progress::-webkit-progress-value { background: var(--aqua); }
+:is(.creator-earnings, .smart-card) progress::-moz-progress-bar { background: var(--aqua); }
 .creator-earnings { display: grid; gap: 8px; margin: 4px 12px 12px; padding: 12px 14px; border-radius: 18px; background: var(--surface); }
 .creator-earnings header { display: flex; align-items: center; justify-content: space-between; }
 .creator-earnings h2 { font-size: 17px; }
 .creator-earnings header button { min-height: 44px; margin: -8px -6px -8px 0; padding: 0 6px; font-weight: 600; color: var(--aqua); }
 .creator-earnings .earning-total strong { font-size: 24px; line-height: 1.2; }
-.creator-earnings progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
-.creator-earnings progress::-webkit-progress-bar { background: var(--line); }
-.creator-earnings progress::-webkit-progress-value { background: var(--aqua); }
-.creator-earnings progress::-moz-progress-bar { background: var(--aqua); }
 .creator-earnings .earning-status { font-weight: 600; }
 .creator-earnings .eligible { justify-self: start; padding: 2px 12px; border-radius: 12px; background: var(--aqua); color: var(--on-aqua); }
 .creator-earnings .muted, .creator-earnings details { font-size: 13px; }

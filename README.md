@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V71**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V75**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -11,7 +11,7 @@ RAJAN SOCIAL is a mobile-first social networking web application built with HTML
 | Area | Functionality |
 | --- | --- |
 | Accounts | Sign up, log in, password reset, email verification, unique usernames and user search |
-| Profiles | Profile photos, bio, links, followers and following, saved content and settings |
+| Profiles | Profile photos, bio, links, interests, a card that shows what the profile still needs, followers and following, saved content and settings |
 | Photo posts | Photo upload, captions, real-time feed, likes, comments, reposts, views and owner deletion |
 | Shorts (stored as reels) | Gallery MP4/WebM upload (maximum 50 MiB), videos sent from the Share list of an Android phone to the installed app, direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing, Friends feed, and Shorts between the photos on Home |
 | Messaging | Private two-member chats, message requests, live read receipts and older-message pagination |
@@ -60,6 +60,7 @@ RAJAN-SOCIAL/
 │   │   ├── premium.js
 │   │   ├── premium-more.js
 │   │   ├── short-editor.js
+│   │   ├── smart-profile.js
 │   │   ├── settings.js
 │   │   ├── accounts.js
 │   │   ├── safety.js
@@ -201,6 +202,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V68 | More for Premium: chat themes, creator analytics, support questions and more story designs; for Premium Plus also frames and backgrounds on the profile, profile visits (totals, and names only of visitors who allow it) and a Shorts editor with clips, transitions, filters, text and speed. Support, visits, frames and backgrounds need the newest Firestore rules |
 | V69 | While no UPI number is saved, the Premium screen tells moderators so and opens the place to enter it |
 | V71 | The Premium payment step opens PhonePe, Paytm, Google Pay or Navi with the UPI ID copied, and hands a QR code with the amount to any UPI app (drawn on the phone by qr.js) |
+| V75 | Smart profile: a card with the profile's progress and next step, up to 5 interests (shared ones are pointed out) and 3 more links. Others see them after the Firestore rules are published |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

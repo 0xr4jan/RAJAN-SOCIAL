@@ -612,9 +612,23 @@ service cloud.firestore {
 
     // The name, bio and link a member shows on their profile. The private copy stays in users.
     match /profiles/{uid} {
+      // At most 5 interests, each a short word. The app knows which ones exist.
+      function validInterests(list) {
+        return list is list && list.size() <= 5
+          && (list.size() == 0 || list.join(',').matches('[a-z]{2,15}(,[a-z]{2,15}){0,4}'));
+      }
+      function validLink(links, i) {
+        return links.size() <= i || (links[i] is map
+          && links[i].keys().hasOnly(['title', 'url']) && links[i].keys().hasAll(['title', 'url'])
+          && links[i].title is string && links[i].title.size() <= 30
+          && links[i].url is string && links[i].url.size() <= 200 && links[i].url.matches('https://.*'));
+      }
+      function validLinks(links) {
+        return links is list && links.size() <= 3 && validLink(links, 0) && validLink(links, 1) && validLink(links, 2);
+      }
       allow get: if verified() && notBlockedBy(uid);
       allow create, update: if verified() && ownUser(uid)
-        && request.resource.data.keys().hasOnly(['name', 'bio', 'website', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'bio', 'website', 'interests', 'links', 'updatedAt'])
         && request.resource.data.keys().hasAll(['name', 'bio', 'website', 'updatedAt'])
         && request.resource.data.name is string
         && request.resource.data.name.size() <= 30
@@ -625,6 +639,8 @@ service cloud.firestore {
         && request.resource.data.website is string
         && request.resource.data.website.size() <= 200
         && request.resource.data.website.matches('(https://.*)?')
+        && validInterests(request.resource.data.get('interests', []))
+        && validLinks(request.resource.data.get('links', []))
         && request.resource.data.updatedAt == request.time;
       allow delete: if signedIn() && ownUser(uid);
       allow list: if false;
