@@ -26,12 +26,15 @@ public class MainActivity extends Activity {
 
     private static final int FILE_REQUEST = 1;
     private static final long LOOK_EVERY = 10 * 60 * 1000;
+    private static final long LOOK_AGAIN = 60 * 1000;
 
     private WebView webView;
     private AdSpaces ads;
     private SitePages pages;
-    private long looked;
+    private final Runnable look = this::lookForUpdate;
+    private long nextLook;
     private boolean looking;
+    private boolean inFront;
     private ValueCallback<Uri[]> fileCallback;
 
     private String mimeType(String path) {
@@ -188,28 +191,45 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        lookForUpdate();
+        inFront = true;
+        lookLater();
     }
 
-    // Brings a new version of the pages to the phone. The open page chooses a good moment to load it
-    // (public/js/update.js); otherwise it opens with the next start.
+    @Override
+    protected void onPause() {
+        inFront = false;
+        webView.removeCallbacks(look);
+        super.onPause();
+    }
+
+    private void lookLater() {
+        webView.removeCallbacks(look);
+        webView.postDelayed(look, Math.max(0, nextLook - SystemClock.elapsedRealtime()));
+    }
+
+    // Brings a new version of the pages to the phone, while the app is open. The page chooses a good
+    // moment to load it (public/js/update.js); otherwise it opens with the next start.
     private void lookForUpdate() {
-        long now = SystemClock.elapsedRealtime();
-        if (looking || looked != 0 && now - looked < LOOK_EVERY) return;
-        looked = now;
+        if (looking) return;
         looking = true;
         new Thread(() -> {
             int version = 0;
+            long wait = LOOK_EVERY;
             try {
                 version = pages.download();
             } catch (IOException error) {
-                // No connection, or the site is being updated. It is tried again later.
+                // No connection, or the site is being updated.
                 Log.w("SocialPages", "Update: " + error);
+                wait = LOOK_AGAIN;
             }
             int ready = version;
+            long next = SystemClock.elapsedRealtime() + wait;
             runOnUiThread(() -> {
                 looking = false;
-                if (ready == 0 || isDestroyed()) return;
+                nextLook = next;
+                if (isDestroyed()) return;
+                if (inFront) lookLater();
+                if (ready == 0) return;
                 Log.i("SocialPages", "Version " + ready + " is ready");
                 webView.evaluateJavascript("window.rajanAndroidUpdate?.('v" + ready + "')", null);
             });
