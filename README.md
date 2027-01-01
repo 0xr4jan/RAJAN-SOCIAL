@@ -77,6 +77,7 @@ RAJAN-SOCIAL/
 ├── scripts/setup-email-otp.mjs
 ├── scripts/setup-ai-caption.mjs
 ├── scripts/add-moderator.mjs
+├── scripts/set-upi.mjs
 ├── android-build/
 ├── bug-fix.test.cjs
 ├── rajan-upload.test.cjs

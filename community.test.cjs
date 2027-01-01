@@ -1200,6 +1200,12 @@ async function run() {
   plusPrice.value = '900';
   await submit(c);
   check(c.el('dialog[open]').textContent.includes('7000000000') && !c.find('Add UPI number and prices'), 'the Premium screen shows the saved number at once');
+  const upiScript = (...answers) => require('node:child_process').spawnSync(process.execPath, ['scripts/set-upi.mjs'], { encoding: 'utf8', input: answers.join('\n') + '\n' });
+  const upiSaved = () => c.db.doc('premiumInfo/upi').get({ source: 'server' }).then((doc) => doc.data());
+  check(upiScript('70000 00001', 'Other', 'nahi').status === 1 && (await upiSaved()).upi === '7000000000', 'the script saves nothing without a yes');
+  const script = upiScript('123', '+91 70000 00000', '', 'Test Name', 'haan');
+  const resaved = await upiSaved();
+  check(script.status === 0 && resaved.upi === '7000000000' && resaved.name === 'Test Name' && resaved.plus === 900 && Object.keys(resaved).length === 6, 'the script asks again after a mistake and keeps the prices: ' + script.stdout);
   c.el('dialog[open]').close();
   await settingsRow(c, 'Premium members').onclick();
   check((await premiumText(a)).includes('7000000000') && a.el('dialog[open]').textContent.includes('Test Name'), 'the member sees where to pay');
