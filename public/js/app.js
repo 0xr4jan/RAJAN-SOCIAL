@@ -1168,6 +1168,8 @@ function rajanHomeShort(doc) {
     video.playsInline = true;
     video.preload = "none";
     video.muted = rajanHomeMuted;
+    const picture = rajanShortPicture(data, 500);
+    if (picture) video.poster = picture;
 
     // startRajanShort calls this when the Short is on screen and has no video yet.
     let loading = false;
@@ -4103,6 +4105,14 @@ function rajanCardHead(kind, doc, subtitle, remove) {
     return head;
 }
 
+// Wikimedia makes a picture of each of its videos, so a Short linked from there needs no download to show one.
+// Its servers make pictures only in fixed widths, such as 330 and 500.
+function rajanShortPicture(data, width) {
+    if (data.storagePath != null || typeof data.videoUrl !== "string") return null;
+    const [, folder, name] = /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/(?:transcoded\/)?([0-9a-f]\/[0-9a-f]{2})\/([^/?#]+\.(?:webm|ogv|mp4))(?:[/?#]|$)/i.exec(data.videoUrl) || [];
+    return name ? "https://upload.wikimedia.org/wikipedia/commons/thumb/" + folder + "/" + name + "/" + width + "px--" + name + ".jpg" : null;
+}
+
 // Returns null for content that is not safe to display.
 function rajanMediaTile(kind, doc) {
     const data = doc.data();
@@ -4133,7 +4143,18 @@ function rajanMediaTile(kind, doc) {
         const badge = element('span', null, 'reel-badge');
         badge.innerHTML = rajanIcon('reels');
         tile.classList.add('reel-tile');
-        tile.append(badge, element("small", data.caption || "Play short"));
+        const picture = rajanShortPicture(data, 330);
+        if (picture) {
+            const image = element("img");
+            image.loading = "lazy";
+            image.decoding = "async";
+            image.alt = "";
+            image.onerror = () => image.remove();
+            image.src = picture;
+            tile.append(image);
+        }
+        // A tile has room for a title only. The Short itself shows the whole caption.
+        tile.append(badge, element("small", String(data.caption || "").trim().split("\n")[0] || "Play short"));
     }
     const views = element('span', null, 'views');
     views.hidden = true;

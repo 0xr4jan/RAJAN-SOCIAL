@@ -493,3 +493,16 @@ test('a tag belongs to the member who had that username when the Short was share
  assert.deepEqual([['@oldname',150],['@oldname',250],['@oldname',50],['@newname',250],['@newname',150]].map(([taggedPeople,createdAt])=>tags({taggedPeople,createdAt},me)),[true,false,false,true,false]);
  assert.equal(tags({taggedPeople:'@first',createdAt:5},{username:'first'}),true);
 });
+test('a Short linked from Wikimedia shows its picture there, and a tile shows only the title',()=>{
+ const document=new JSDOM('').window.document;
+ const element=(tag,text,name)=>{const made=document.createElement(tag);if(text!=null)made.textContent=text;if(name)made.className=name;return made};
+ const tile=run(snippet('function rajanShortPicture(','async function loadRajanExplore('),{document,element,rajanBlocked:()=>false,rajanIcon:()=>'',onFirstView(){},rajanSocialButton:()=>element('button'),validRajanStoragePath:()=>true},'rajanMediaTile');
+ const made=data=>tile('reels',{id:'x',data:()=>({userId:'a',...data})});
+ const site='https://upload.wikimedia.org/wikipedia/commons/',caption='Title\n\nVideo: Someone / Wikimedia Commons, CC0\nhttps://x.test';
+ const commons=made({videoUrl:site+'transcoded/a/a1/It%27s_(1).webm/It%27s_(1).webm.480p.vp9.webm',caption});
+ assert.equal(commons.querySelector('img').src,site+'thumb/a/a1/It%27s_(1).webm/330px--It%27s_(1).webm.jpg');
+ assert.equal(commons.querySelector('small').textContent,'Title');
+ commons.querySelector('img').onerror();assert.equal(commons.querySelector('img'),null);
+ for(const data of [{videoUrl:'https://example.test/a/a1/x.webm'},{videoUrl:'',storagePath:'a/x.mp4'}])assert.equal(made(data).querySelector('img'),null);
+ assert.match(fs.readFileSync(__dirname+'/public/index.html','utf8'),/img-src [^;]*https:\/\/upload\.wikimedia\.org/);
+});
