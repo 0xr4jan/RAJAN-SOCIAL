@@ -20,7 +20,7 @@ AbortSignal.timeout ||= time => {
 // ================= LIMITS PER MEMBER =================
 // firestore.rules enforces the same numbers. One member cannot use up the free daily quota of everyone.
 
-const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30};
+const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30, groups: 3, groupPosts: 30, groupReplies: 300, groupLive: 500};
 
 async function addRajanCounted(kind, ref, data) {
     try { await saveRajanCounted(kind, ref, data); }
@@ -29,7 +29,8 @@ async function addRajanCounted(kind, ref, data) {
         if (kind === 'reels') forgetRajanShort();
     }
 }
-async function saveRajanCounted(kind, ref, data) {
+// more(batch) adds what has to be saved in the same step.
+async function saveRajanCounted(kind, ref, data, more) {
     const mine = db.collection('limits').doc(rajanSocialUser().uid);
     let used;
     try { used = (await mine.get({source: 'server'})).data()?.[kind]; }
@@ -42,6 +43,7 @@ async function saveRajanCounted(kind, ref, data) {
     const full = used?.count >= RAJAN_LIMITS[kind];
     const batch = db.batch();
     batch.set(ref, data);
+    more?.(batch);
     // Only the server's clock decides whether a full count may start again.
     batch.set(mine, {[kind]: used && !full
         ? {count: increment(1), last: ref.path}
@@ -187,7 +189,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v73');
+            const worker = new Worker('js/docs-worker.js?v=social-v79');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -453,7 +455,7 @@ document.addEventListener('input', ({target}) => {
 
 // ================= SCREEN ADDRESSES AND BACK =================
 
-const rajanScreens = () => ({shorts: showReels, search: showSearch, chats: showMessages, you: showProfile, settings: showSettings});
+const rajanScreens = () => ({shorts: showReels, search: showSearch, chats: showMessages, groups: showGroups, you: showProfile, settings: showSettings});
 
 // Every screen names itself, so a reload or a link opens it again. up is where Back leads.
 let rajanBackWatcher = null;

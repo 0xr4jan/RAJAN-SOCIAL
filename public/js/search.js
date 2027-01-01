@@ -397,6 +397,7 @@ function showSearch() {
           <input id="searchInput" type="search" aria-label="Search people, photos and Shorts" placeholder="People, photos, Shorts" maxlength="100"
             autocapitalize="none" autocomplete="off" enterkeyhint="search" oninput="queueRajanSearch()">
         </label>
+        <button type="button" id="searchGroups" aria-label="Groups" onclick="showGroups()" hidden>${rajanIcon('groups')}</button>
         <button type="button" aria-label="Saved" onclick="savedPanel()">${rajanIcon('bookmark')}</button>
       </header>
       <div class="set-tabs search-kinds" role="group" aria-label="Show">
@@ -411,6 +412,7 @@ function showSearch() {
     `;
     const ad = rajanAdSpace('banner');
     if (ad) document.getElementById('foundGrid').before(ad);
+    showRajanGroupsButton(document.getElementById('searchGroups'));
     const input = document.getElementById('searchInput');
     input.onkeydown = event => {
         if (event.key !== 'Enter' || event.isComposing) return;
