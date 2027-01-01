@@ -763,7 +763,7 @@ service cloud.firestore {
         return p.size() == 2
           ? (p[0] == 'users'
             ? p[1] == data.ownerId && exists(/databases/$(database)/documents/users/$(p[1]))
-            : p[0] in ['posts', 'reels'] && get(/databases/$(database)/documents/$(p[0])/$(p[1])).data.userId == data.ownerId)
+            : p[0] in ['posts', 'reels', 'lives'] && get(/databases/$(database)/documents/$(p[0])/$(p[1])).data.userId == data.ownerId)
           : p.size() == 4 && (
             (p[0] in ['posts', 'reels'] && p[2] == 'comments'
               && get(/databases/$(database)/documents/$(p[0])/$(p[1])/comments/$(p[3])).data.userId == data.ownerId)
@@ -1011,6 +1011,14 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
       allow delete: if verified() && ownUser(uid);
       allow update: if false;
+    }
+
+    // Live videos that run now. Only the Edge Function in supabase/functions/live writes them,
+    // and it checks blocks before it lets anyone watch.
+    match /lives/{liveId} {
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 20;
+      allow write: if false;
     }
 
     match /{document=**} {

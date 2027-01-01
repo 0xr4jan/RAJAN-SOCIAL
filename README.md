@@ -42,6 +42,7 @@ GitHub Pages (public/)
                           Signed upload and temporary playback URLs
                email-otp: email verification code delivery (optional setup)
                ai-caption: caption ideas from Cloudflare Workers AI (optional setup)
+               live: who may go live and watch, through LiveKit Cloud (optional setup)
 ```
 
 ## Project structure
@@ -145,6 +146,7 @@ Open http://localhost:8081. The web app contains its Firebase project configurat
 | Supabase | Private `rajan-reels` bucket, MP4/WebM, 50 MiB upload limit, and an authenticated `reel-upload` Edge Function |
 | Email OTP | Follow [EMAIL_OTP.md](EMAIL_OTP.md); Firebase verification links are the fallback |
 | AI captions | Follow [AI_CAPTION.md](AI_CAPTION.md); the buttons stay hidden until it is set up |
+| Live videos | Follow [LIVE.md](LIVE.md); the button stays hidden until it is set up |
 | Hosting | GitHub Pages using the included GitHub Actions workflow |
 
 ## Tests and deployment
@@ -157,6 +159,7 @@ Run all automated tests from the repository root with `npm test`.
 | `npm run test:bugfix` | Chat concurrency, logout privacy, reel cleanup, feed pagination, read receipts, saves and views |
 | `npm run test:rules` | Firestore access-control tests using the emulator |
 | `npm run test:otp` | Email verification tests using Auth and Firestore emulators |
+| `npm run test:live` | Live video tests: who may go live, watch and stop a live, with a simulated LiveKit |
 | `npm run test:ai` | AI caption tests: login, limits and requests, with a simulated AI service |
 | `npm run test:community` | Application regression tests using local emulators |
 
