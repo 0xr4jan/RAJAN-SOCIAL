@@ -108,6 +108,9 @@ async function deleteRajanData(user, tell) {
     for (const [name, field] of [['reposts', 'userId'], ['follows', 'followerId'], ['follows', 'followingId'],
         ['closeFriends', 'ownerId'], ['closeFriends', 'friendId'], ['blocks', 'ownerId']]) await deleteRajanFound(own(name, field), 100);
 
+    tell('Deleting what you have in groups...');
+    await deleteRajanGroupData(uid);
+
     tell('Deleting your messages...');
     const chats = await db.collection('chats').where('members', 'array-contains', uid).get({source: 'server'});
     await inRajanGroups(chats.docs, 5, chat => leaveRajanChat(chat, uid));
@@ -119,7 +122,10 @@ async function deleteRajanData(user, tell) {
     const visits = db.collection('profileVisits').doc(uid);
     for (const [name, field] of [['days', 'day'], ['named', 'at']]) await deleteRajanFound(visits.collection(name).orderBy(field), 31)
         .catch(error => { if (error.code !== 'permission-denied') throw error; });
-    for (const name of ['privacy', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
+    // Rules from before invites do not know these.
+    await deleteRajanFound(own('invites', 'by'), 100)
+        .catch(error => { if (error.code !== 'permission-denied') throw error; });
+    for (const name of ['privacy', 'invites', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
 }
 
 function forgetRajanAccountHere(uid) {

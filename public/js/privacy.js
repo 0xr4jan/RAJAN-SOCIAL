@@ -266,6 +266,35 @@ async function collectRajanCopy(tell) {
         }
         return found;
     });
+    await section('Groups you are in', async () => {
+        const joined = await allRajanDocs(own('groupMembers', 'uid')), lines = [];
+        await inRajanGroups(joined, 10, async doc => {
+            const group = await db.collection('groups').doc(doc.data().groupId).get({source: 'server'});
+            lines.push(line(doc.data().createdAt, text(group.data()?.name || 'A group that was deleted')));
+        });
+        return lines;
+    });
+    // A member may have left a group and still have posts there, so all groups are asked.
+    await section('What you wrote in groups', async () => {
+        const found = [];
+        await inRajanGroups(await everyRajanDoc(db.collection('groups'), Infinity), 5, async group => {
+            const name = '<p>In ' + rajanEscape(group.data().name) + '</p>';
+            const [posts, replies, live] = await Promise.all(['posts', 'replies', 'live'].map(kind =>
+                allRajanDocs(group.ref.collection(kind).where('userId', '==', uid))));
+            for (const doc of posts) {
+                const photo = doc.data().ratio && await group.ref.collection('photos').doc(doc.id).get({source: 'server'});
+                found.push({time: doc.data().createdAt, html: rajanCopyPhoto(photo?.data?.()?.mediaData) + text(doc.data().text) + name});
+            }
+            for (const doc of [...replies, ...live]) found.push({time: doc.data().createdAt, html: text(doc.data().text) + name});
+        });
+        return sorted(found);
+    });
+    await section('Who invited you and whom you invited', async () => {
+        const mine = await db.collection('invites').doc(uid).get({source: 'server'}), sent = await allRajanDocs(own('invites', 'by'));
+        await nameAll([...(mine.exists ? [mine.data().by] : []), ...sent.map(doc => doc.id)]);
+        return [...(mine.exists ? [line(mine.data().createdAt, text('Invited by ' + at(mine.data().by)))] : []),
+            ...sent.map(doc => line(doc.data().createdAt, text('You invited ' + at(doc.id))))];
+    });
     await single('Premium membership', 'premium');
     await single('Premium look', 'premiumLooks');
     await single('Premium payment', 'premiumRequests');
@@ -279,7 +308,7 @@ async function collectRajanCopy(tell) {
         'p{margin:4px 0;white-space:pre-wrap}dt{font-weight:600}dd{margin:0 0 8px 12px}</style></head><body><h1>My Social data</h1>' +
         '<p>' + rajanEscape(email) + ', ' + rajanEscape(new Date().toLocaleString('en-IN')) + '</p>' +
         '<p>This file has private things in it, such as your messages. Keep it where only you can open it.</p>' +
-        '<p>Not in this file: the video and sound files themselves, your poll votes, which posts and stories you viewed, profile visits, and reports you sent. For those, write to the address in the Privacy Policy.</p>' +
+        '<p>Not in this file: the video and sound files themselves, your poll votes, your hearts in groups, which posts and stories you viewed, profile visits, and reports you sent. For those, write to the address in the Privacy Policy.</p>' +
         (missing.length ? '<p>Could not be read: ' + rajanEscape(missing.join(', ')) + '.</p>' : ''), ...parts, '</body></html>'];
 }
 
@@ -288,7 +317,7 @@ function yourDataPanel() {
     const go = (label, action) => rajanSocialButton(label, () => { view.close(); return action(); });
     const status = element('p', null, 'otp-status');
     status.setAttribute('role', 'status');
-    view.append(element('h3', 'Get a copy'), element('p', 'One file with your profile, photos, stories, captions, comments, likes, lists and chats. It is made on this phone and sent to nobody.', 'muted note-hint'));
+    view.append(element('h3', 'Get a copy'), element('p', 'One file with your profile, photos, stories, captions, comments, likes, lists, groups and chats. It is made on this phone and sent to nobody.', 'muted note-hint'));
     // The app from the APK cannot save files that a page makes.
     if (window.SocialAndroid) view.append(element('p', 'This works on the website. Open ' + RAJAN_SITE + ' in your phone\'s browser, log in and come back to this page.'));
     else {

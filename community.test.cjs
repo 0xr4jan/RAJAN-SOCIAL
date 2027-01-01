@@ -20,9 +20,12 @@ const f = require('firebase/compat/app');
 require('firebase/compat/auth');
 require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
+// The emulators close a connection that was idle, sometimes just as the next request goes out on it.
+// Such a request never arrived, so it is sent once more on a new connection.
+const fetch = (...args) => globalThis.fetch(...args).catch(() => globalThis.fetch(...args));
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/privacy.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/privacy.js') + read('js/promote.js') + read('js/groups.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -46,7 +49,7 @@ const removedVideos = [],
 const photo = 'data:image/jpeg;base64,/9j/2Q==';
 const otpService = emailOtpService({ projectId, authHost, dbHost });
 // Without the code service, signup falls back to Firebase's verification link.
-const setup = async (handle, withCode) => {
+const setup = async (handle, withCode, invitedBy) => {
   const app = f.initializeApp(
     { apiKey: 'demo-key', authDomain: projectId + '.firebaseapp.com', projectId },
     handle,
@@ -64,7 +67,7 @@ const setup = async (handle, withCode) => {
       Timestamp: f.firestore.Timestamp,
     }),
   };
-  const dom = new JSDOM(html, { url: 'https://example.test/RAJAN-SOCIAL/', pretendToBeVisual: true });
+  const dom = new JSDOM(html, { url: 'https://example.test/RAJAN-SOCIAL/' + (invitedBy ? '#invite=' + invitedBy : ''), pretendToBeVisual: true });
   const w = dom.window,
     d = w.document;
   const el = (s) => d.querySelector(s),
@@ -173,7 +176,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,privacyPanel,yourDataPanel,collectRajanCopy,saveRajanPrivacy,rajanMayWrite,deleteRajanMessage,promos:()=>rajanPromos};',
+      '\nreturn {privacyPanel,yourDataPanel,collectRajanCopy,saveRajanPrivacy,rajanMayWrite,deleteRajanMessage,showGroups,showGroup,showGroupLive,rajanGroupForm,sendRajanGroupPost,rajanGroupMembersPanel,rajanGroupBansPanel,blockRajanGroup,blockedPanel,reportsPanel,uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,inviteEarnPanel,inviteRewardsPanel,countRajanInviteDay,promos:()=>rajanPromos};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -1274,6 +1277,33 @@ async function run() {
   check((await premiumText(a)).includes('could not find the payment'), 'the member learns that a payment was not found');
   a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  // Invite & Earn: echo joins with alpha's link, uses Social on three days, and a moderator gives alpha the days.
+  const e = await setup('echo', false, a.uid);
+  const invited = () => e.db.doc('invites/' + e.uid).get({ source: 'server' }).then((doc) => doc.data());
+  await wait(async () => (await invited())?.days === 1);
+  check((await invited()).by === a.uid && !e.w.location.hash, 'a friend who joins with the link is kept with the first day');
+  await e.api.countRajanInviteDay();
+  check((await invited()).days === 1, 'the same day does not count twice');
+  await a.api.showSettings();
+  await wait(() => settingsRow(a, 'Invite & Earn'));
+  check(!settingsRow(a, 'Invite rewards'), 'only a moderator can open the rewards');
+  await settingsRow(a, 'Invite & Earn').onclick();
+  check(a.el('dialog[open]').textContent.includes('@echo') && a.el('dialog[open]').textContent.includes('1 of 3 days'), 'the member sees how far the friend is');
+  a.el('dialog[open]').close();
+  const pastDay = (fields) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/invites/' + e.uid + '?updateMask.fieldPaths=days&updateMask.fieldPaths=last',
+    { method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+  await pastDay({ days: { integerValue: '2' }, last: { integerValue: '1' } });
+  e.w.localStorage.removeItem('rajan_invite_day:' + e.uid);
+  await e.api.countRajanInviteDay();
+  check((await invited()).days === 3, 'the third day is counted');
+  const endsBefore = (await a.db.doc('premium/' + a.uid).get({ source: 'server' })).data();
+  await c.api.inviteRewardsPanel();
+  check(c.el('.premium-request').textContent.includes('@alpha') && c.el('.premium-request').textContent.includes('@echo'), 'the moderator sees who invited whom');
+  await c.find('Give 7 days').onclick();
+  check(!c.el('.premium-request') && (await invited()).status === 'paid', 'the friend counts once');
+  const endsAfter = (await a.db.doc('premium/' + a.uid).get({ source: 'server' })).data();
+  check(endsAfter.until.toMillis() - endsBefore.until.toMillis() === 7 * 86400000 && endsAfter.plusUntil.isEqual(endsBefore.plusUntil), 'seven days are added and Premium Plus stays as it was');
+  c.el('dialog[open]').close();
   await settingsRow(c, 'Reports').onclick();
   await wait(() => c.el('dialog[open]').textContent.split('by @alpha').length === 4 && !c.el('dialog[open]').textContent.includes('Loading'));
   const reports = c.el('dialog[open]').textContent;
@@ -1373,6 +1403,133 @@ async function run() {
   a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
 
+  // Groups: alpha starts one, bravo finds it, joins and writes, and a moderator handles a report.
+  const sent = (client, label, root) => client.find(label, root).onclick();
+  const top = (client) => [...client.d.querySelectorAll('dialog[open]')].at(-1);
+  a.api.showMessages();
+  await wait(() => !a.el('#groupsButton').hidden);
+  await a.api.showGroups();
+  check(a.el('#groupList').textContent.includes('No group found'), 'without groups the list says so');
+  a.api.rajanGroupForm();
+  const make = top(a);
+  make.querySelector('input').value = '  Chai   Lovers ';
+  make.querySelector('textarea').value = 'Duniya bhar se';
+  make.querySelector('input[list]').value = 'Jaipur';
+  await make.querySelector('form').onsubmit({ preventDefault() {} });
+  await wait(() => a.el('#groupPosts')?.textContent.includes('No posts yet'));
+  check(a.el('h1').textContent === 'Chai Lovers' && a.el('#groupAbout').textContent.includes('1 member') && a.el('#groupAbout').textContent.includes('Jaipur'), 'a member starts a group');
+  const groupId = (await a.db.collection('groups').limit(5).get()).docs[0].id;
+  await b.api.loadRajanSafety();
+  await b.api.showGroups();
+  b.el('#groupSearch').value = 'chai';
+  await b.el('#groupFilters select').onchange();
+  check(b.el('#groupList').textContent.includes('Chai Lovers'), 'another member finds it by its name');
+  b.el('#groupFilters select').value = 'games';
+  await b.el('#groupFilters select').onchange();
+  check(!b.el('#groupList').textContent.includes('Chai Lovers'), 'another topic leaves it out');
+  await b.el('[data-tab=nearby]').onclick();
+  check(!!b.find('Choose your city'), 'Nearby asks for a city first');
+  b.el('#groupFilters select').value = b.el('#groupSearch').value = '';
+  await sent(b, 'Choose your city');
+  top(b).querySelector('input').value = 'jaipur';
+  await sent(b, 'Save', top(b));
+  check(b.el('#groupListTitle').textContent === 'Groups in jaipur' && b.el('#groupList').textContent.includes('Chai Lovers'), 'Nearby shows the groups of the chosen city');
+  await b.api.openRajanLink('group', groupId);
+  check(!b.el('.group-writer') && !!b.find('Join'), 'a group can be read before joining, not written in');
+  await sent(b, 'Join');
+  await wait(() => b.el('.group-writer'));
+  check(b.el('.group-members').textContent === '2 members', 'joining counts the member');
+  b.el('.group-writer textarea').value = 'Namaste sabko';
+  const chosen = b.el('.group-writer input[type=file]');
+  Object.defineProperty(chosen, 'files', { configurable: true, value: [new b.w.File(['photo'], 'photo.png', { type: 'image/png' })] });
+  Object.defineProperty(chosen, 'value', { configurable: true, value: '', writable: true });
+  await chosen.onchange();
+  check(!!b.el('.group-preview img'), 'the chosen photo is shown first');
+  await sent(b, 'Post', b.el('.group-writer'));
+  await wait(() => b.el('.group-post'));
+  check(b.el('.group-post').textContent.includes('Namaste sabko') && !b.el('.group-preview img') && !b.el('.group-writer textarea').value, 'a member posts in the group');
+  await a.api.showGroup(groupId);
+  await wait(() => a.el('.group-post'));
+  const scrollTo = (client, target) => client.watchers.filter((w) => !w.options).forEach((w) => w.fn([{ target, isIntersecting: true }]));
+  scrollTo(a, a.el('.group-post'));
+  await wait(() => a.el('.group-photo img'));
+  check(a.el('.group-post').textContent.includes('bravo'), 'the others see the post with its photo');
+  await sent(a, 'Like', a.el('.group-post'));
+  check(a.find('Unlike', a.el('.group-post')).textContent === '1', 'a member likes the post');
+  await sent(a, 'Answers', a.el('.group-post'));
+  await wait(() => top(a).textContent.includes('No answers yet'));
+  top(a).querySelector('textarea').value = 'Swagat hai';
+  await sent(a, 'Post', top(a));
+  check(top(a).textContent.includes('Swagat hai') && a.find('Answers', a.el('.group-post')).textContent === '1', 'a member answers the post');
+  top(a).close();
+  await a.api.showGroupLive(groupId);
+  await wait(() => a.el('#liveMessages').textContent.includes('Say hello'));
+  await b.api.showGroupLive(groupId);
+  await wait(() => b.el('#liveHere').textContent === '2 here');
+  b.el('#liveText').value = 'Koi hai?';
+  await sent(b, 'Send');
+  await wait(() => a.el('.live-message'));
+  check(a.el('.live-message').textContent.includes('Koi hai?') && a.el('.live-message').textContent.includes('bravo'), 'people in the group talk live');
+  await a.el('.live-author').onclick();
+  await sent(a, 'Report', top(a));
+  await top(a).querySelectorAll('input[type=radio]')[1].onchange();
+  await sent(a, 'Send report', top(a));
+  check(top(a).textContent.includes('Report sent'), 'a live message can be reported');
+  top(a).close();
+  const hereNow = async () => (await c.db.collection('groups/' + groupId + '/here').limit(50).get({ source: 'server' })).size;
+  await b.api.showGroup(groupId);
+  await wait(async () => (await hereNow()) === 1);
+  check(true, 'leaving the live chat takes the member off the list');
+  await wait(() => b.el('.group-live').classList.contains('on'));
+  check(b.el('.group-live').textContent.includes('1 person is here now'), 'the group shows who is live');
+  await a.api.showGroup(groupId);
+  await wait(() => a.el('.group-post'));
+  await sent(a, 'More options', a.el('.group-post'));
+  check(!!a.find('Delete post', top(a)) && !!a.find('Block', top(a)), 'the owner can delete and block');
+  await sent(a, 'Report', top(a));
+  await top(a).querySelectorAll('input[type=radio]')[0].onchange();
+  await sent(a, 'Send report', top(a));
+  top(a).close();
+  await c.api.reportsPanel();
+  await wait(() => top(c).textContent.includes('Namaste sabko') && top(c).textContent.includes('Koi hai?') && top(c).querySelector('.report img'));
+  check(true, 'moderators see the reported group post with its photo and the live words');
+  await sent(c, 'Delete group post', top(c));
+  await sent(c, 'Delete live message', top(c));
+  top(c).close();
+  await wait(() => !a.el('.group-post') && !b.el('.group-post'));
+  const inGroup = async (name) => (await a.db.collection('groups/' + groupId + '/' + name).limit(50).get({ source: 'server' })).size;
+  check(!(await inGroup('posts')) && !(await inGroup('replies')) && !(await inGroup('hearts')) && !(await inGroup('live')), 'a deleted post takes its answers and likes along');
+  await a.api.rajanGroupMembersPanel(await a.db.doc('groups/' + groupId).get());
+  await sent(a, 'Remove', top(a));
+  top(a).close();
+  await b.api.showGroup(groupId);
+  const refusedJoin = b.alerts.length;
+  await sent(b, 'Join');
+  check(b.alerts.slice(refusedJoin).join().includes("can't join"), 'someone who was removed cannot join again');
+  await a.api.rajanGroupBansPanel(groupId);
+  await sent(a, 'Allow again', top(a));
+  top(a).close();
+  await sent(b, 'Join');
+  await wait(() => b.el('.group-writer'));
+  await c.api.blockRajanGroup(groupId, 'Chai Lovers');
+  await wait(() => c.el('#groupList') && !c.el('#groupList').textContent.includes('Loading'));
+  check(!c.el('#groupList').textContent.includes('Chai Lovers'), 'a blocked group is hidden');
+  await c.api.blockedPanel();
+  await sent(c, 'Unblock', top(c));
+  top(c).close();
+  await c.api.showGroups();
+  check(c.el('#groupList').textContent.includes('Chai Lovers'), 'and comes back when it is unblocked');
+  // What alpha leaves behind in groups has to go with the account further down. Bravo then owns this one.
+  await a.api.sendRajanGroupPost(groupId, 'Alpha was here', photo);
+  await b.api.sendRajanGroupPost(groupId, 'Bravo stays', null);
+  const stays = (await b.db.collection('groups/' + groupId + '/posts').where('userId', '==', b.uid).limit(1).get()).docs[0];
+  await a.db.doc('groups/' + groupId + '/hearts/' + stays.id + '_' + a.uid).set({ postId: stays.id, uid: a.uid, createdAt: stamp() });
+  await a.api.showGroupLive(groupId);
+  await wait(() => a.el('#liveMessages').textContent.includes('Say hello'));
+  a.el('#liveText').value = 'Alpha live';
+  await sent(a, 'Send');
+  for (const client of [a, b, c]) { client.api.showHome(); client.d.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close()); }
+
   // Account deletion, watched with the emulator's owner access, which no rule limits.
   const everything = async () => {
     const found = [];
@@ -1471,6 +1628,8 @@ async function run() {
   check(videos.length > 0 && videos.every((path) => removedVideos.includes(path)), 'the video files of its shorts are deleted');
   check(!kept.length, 'only bare ids of alpha are left, in the records of others ' + kept.join(' '));
   check(!after.some(({ path }) => path === '/usernames/alpha') && !after.some(({ text }) => /"alpha"|alpha@example/.test(text)), 'the username and email are gone');
+  const handed = after.find(({ path }) => path === '/groups/' + groupId);
+  check(handed.text.includes(b.uid) && after.some(({ path }) => path === '/groups/' + groupId + '/posts/' + stays.id), 'a group of a deleted account goes on with its next member');
   check(after.some(({ path }) => path === '/' + bPost.path) && after.some(({ path }) => path.startsWith('/chats/' + chatId + '/messages/')), 'the other member keeps their own photo and messages');
   await a.auth.signInWithEmailAndPassword('alpha@example.test', a.pw).then(() => check(false, 'old login'), () => check(true, 'the old login no longer works'));
   b.api.showMessages();
