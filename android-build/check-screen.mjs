@@ -3,7 +3,17 @@
 import { writeFileSync } from 'node:fs';
 import { APP, adb, sleep, appProcess, openPage } from './emulator.mjs';
 
-const SCREEN = 1080, BAR = 36; // config.ini: 24 dp at density 240
+const SCREEN = 1080; // config.ini
+// Where Android says that the bars are. A phone can have no navigation bar.
+const bars = adb('shell', 'dumpsys', 'window').toString();
+const bar = type => {
+    const found = [...bars.matchAll(new RegExp('InsetsSource.*' + type + '\\b.*rame=\\[\\d+,(\\d+)\\]\\[\\d+,(\\d+)\\]', 'g'))]
+        .map(([, top, bottom]) => [Number(top), Number(bottom)]).find(([top, bottom]) => bottom > top);
+    return found || [];
+};
+const top = bar('statusBars')[1] ?? 0, bottom = bar('navigationBars')[0] ?? SCREEN;
+console.log(`     the page's place: ${top} to ${bottom}`);
+if (!top) throw new Error('No status bar found:\n' + bars.split('\n').filter(line => /InsetsSource/.test(line)).slice(0, 8).join('\n'));
 const android = Number(adb('shell', 'getprop', 'ro.build.version.sdk').toString());
 const pid = appProcess();
 const run = await openPage(pid);
@@ -20,7 +30,7 @@ const back = () => adb('shell', 'input', 'keyevent', 'BACK');
 
 await run('window.alert = text => console.log(text)');
 const height = 'Math.round(innerHeight * devicePixelRatio)';
-await until('the page ends before the bars', `${height} <= ${SCREEN - 2 * BAR} && ${height} > 850`);
+await until('the page fits between the bars', `Math.abs(${height} - ${bottom - top}) <= 2`);
 const full = await run(height);
 
 // Before Android 15 the system makes room for the keyboard in its own way.
@@ -28,7 +38,7 @@ if (android >= 35) {
     adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1');
     const [x, y] = JSON.parse(await run(`(() => { const box = document.querySelector('input[type=password]').getBoundingClientRect();
         return JSON.stringify([box.left + box.width / 2, box.top + box.height / 2].map(n => Math.round(n * devicePixelRatio))) })()`));
-    adb('shell', 'input', 'tap', x, y + BAR);
+    adb('shell', 'input', 'tap', x, y + top);
     await until('the keyboard makes the page shorter', `${height} < ${full - 200}`);
     await until('the field stays in view', `(() => { const box = document.activeElement.getBoundingClientRect();
         return document.activeElement.type === 'password' && box.top >= 0 && box.bottom <= innerHeight })()`);
