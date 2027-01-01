@@ -1148,6 +1148,7 @@ async function rajanPhotoReposts(feed) {
 }
 
 function forgetRajanPhoto(id) {
+    forgetRajanWords('posts', id);
     void dropRajanPhoto(id).catch(() => {});
     dropRajanPromo("posts", id);
     rajanOwnPhotos = null;
@@ -1186,7 +1187,7 @@ function loadRajanHomeShorts(feed, older) {
 
 // A new or deleted Short shows on the next visit to Home.
 function forgetRajanShort(id) {
-    if (id) void dropRajanVideo(id);
+    if (id) { void dropRajanVideo(id); forgetRajanWords('reels', id); }
     if (!rajanFeed) return;
     const {shorts} = rajanFeed;
     shorts.at = 0;
@@ -3037,92 +3038,6 @@ async function initializeRajanAuth() {
 
 initializeRajanAuth();
 
-// ================= SEARCH USERS =================
-
-function showSearch() {
-    if (typeof stopRajanReelsListener === 'function') stopRajanReelsListener();
-    if (typeof stopRajanChatListeners === 'function') stopRajanChatListeners();
-    rajanAt("search", showHome);
-    document.body.className = "home-page";
-    document.body.innerHTML = `
-      <header class="search-bar">
-        <label class="search-pill">${rajanIcon('search')}
-          <input id="searchInput" type="search" aria-label="Search users" placeholder="Search"
-            autocapitalize="none" autocomplete="off" oninput="queueRajanSearch()">
-        </label>
-        <button type="button" id="searchGroups" aria-label="Groups" onclick="showGroups()" hidden>${rajanIcon('groups')}</button>
-        <button type="button" aria-label="Saved" onclick="savedPanel()">${rajanIcon('bookmark')}</button>
-      </header>
-      <div class="set-tabs search-kinds" role="group" aria-label="Show">
-        ${['All', 'People', 'Photos', 'Shorts'].map(kind => '<button type="button" aria-pressed="' + (kind === 'All') + '" onclick="filterRajanSearch(this)">' + kind + '</button>').join('')}
-      </div>
-      <div id="searchResults" aria-live="polite"></div>
-      <main id="exploreGrid" class="profile-grid"></main>
-      ${rajanNav('Search')}
-    `;
-    const ad = rajanAdSpace('banner');
-    if (ad) document.getElementById('exploreGrid').before(ad);
-    showRajanGroupsButton(document.getElementById('searchGroups'));
-    loadRajanMe();
-    loadRajanExplore();
-}
-
-async function searchUsers() {
-    const input = document.getElementById("searchInput");
-    const results = document.getElementById("searchResults");
-    const q = input.value.trim().toLowerCase().replace(/^@/, '');
-
-    clearTimeout(rajanSearchTimer);
-    filterRajanSearch();
-    results.replaceChildren();
-    if (!q) return;
-
-    if (!auth.currentUser) {
-        alert("Pehle login karein");
-        return;
-    }
-    if (q.length < 2) {
-        results.append(element('p', "Kam se kam 2 letters likhein.", 'empty'));
-        return;
-    }
-
-    try {
-        const snapshot = await db.collection("usernames")
-            .orderBy("username")
-            .startAt(q)
-            .endAt(q + "\uf8ff")
-            .limit(20)
-            .get();
-
-        // A slower answer to an older query must not replace the current one.
-        if (!input.isConnected || input.value.trim().toLowerCase().replace(/^@/, '') !== q) return;
-        results.replaceChildren();
-        if (snapshot.empty) {
-            results.append(element('p', snapshot.metadata.fromCache ? RAJAN_NOT_LOADED : "Koi user nahi mila.", 'empty'));
-            return;
-        }
-
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            const handle = data.username || doc.id;
-            if (rajanBlocked(data.uid)) return;
-            const item = element("div", null, "person-row");
-            const profile = rajanSocialButton('', () => publicCard(data.uid));
-            profile.className = 'person';
-            profile.append(rajanAvatar(handle, data.uid), rajanName(data.uid, handle, '@'));
-            item.append(profile);
-            if (data.uid !== auth.currentUser.uid) {
-                item.append(rajanSocialButton('Message', () => openChatWithUser(data.uid, handle)));
-            }
-            addRajanFollow(item, data.uid);
-            results.appendChild(item);
-        });
-        if (!results.children.length) results.append(element('p', "Koi user nahi mila.", 'empty'));
-    } catch (error) {
-        alert("Search error: " + error.message);
-    }
-}
-
 // ================= PRIVATE MESSAGES =================
 
 
@@ -4331,91 +4246,6 @@ function rajanMediaTile(kind, doc) {
     tile.append(views);
     onFirstView(tile, () => paintRajanViews(views, kind, doc.id));
     return tile;
-}
-
-async function loadRajanExplore() {
-    const grid = document.getElementById('exploreGrid');
-    grid.append(element('p', 'Loading...', 'empty'));
-    try {
-        const feed = openRajanFeed();
-        // What this device already has is shown at once. The current list follows.
-        let shorts = (await savedRajanList('shorts')).slice(0, 12), finished = false, started = false;
-        const asked = db.collection('reels').orderBy('createdAt', 'desc').limit(12).get().then(snap => {
-            shorts = snap.docs;
-            if (started && grid.isConnected) paint();
-        });
-        if (shorts.length && feed.docs.size) asked.catch(error => console.warn('Explore:', error));
-        else {
-            await Promise.all([asked, feed.first]);
-            if (feed.error) throw feed.error;
-        }
-        const tiles = new Map();
-        const tileFor = (kind, doc) => {
-            const key = kind + '/' + doc.id;
-            if (!tiles.has(key)) {
-                const tile = rajanMediaTile(kind, doc);
-                if (tile) {
-                    tile.dataset.kind = kind === 'posts' ? 'Photos' : 'Shorts';
-                    markRajanContent(tile, doc.data().userId, [doc.data().caption, doc.data().hashtags].join(' '));
-                }
-                tiles.set(key, tile);
-            }
-            return tiles.get(key);
-        };
-        const paint = () => {
-            started = true;
-            const photos = rajanFeedDocs(feed).slice(0, 24);
-            const oldest = photos.length ? rajanPhotoTime(photos.at(-1)) : 0;
-            const items = [...photos.map(doc => ['posts', doc]), ...shorts.map(doc => ['reels', doc])]
-                .map(([kind, doc]) => ({time: rajanPhotoTime(doc), tile: tileFor(kind, doc)})).filter(({tile}) => tile)
-                .sort((a, b) => a.time === b.time ? 0 : b.time > a.time ? 1 : -1);
-            // Shorts older than the photos so far wait, so that later photos do not move them.
-            for (const {time, tile} of items) tile.toggleAttribute('data-waiting', !finished && time < oldest);
-            grid.replaceChildren(...items.map(({tile}) => tile));
-            if (!items.length) grid.append(element('p', 'No posts yet.', 'empty'));
-            filterRajanSearch();
-        };
-        while (grid.isConnected) {
-            finished = feed.ended || !feed.docs.size || feed.docs.size >= 24;
-            paint();
-            if (finished) return;
-            // The photos so far are from the last visit.
-            if (!feed.ready && !feed.stale) { await feed.first; continue; }
-            const before = feed.docs.size;
-            try { await loadOlderRajanPhotos(feed, 6); }
-            catch (error) { console.warn('Explore:', error); }
-            if (feed.docs.size === before && !feed.ended) { finished = true; if (grid.isConnected) paint(); return; }
-        }
-    } catch (error) {
-        grid.replaceChildren(element('p', rajanLoadError('Explore', error), 'empty'));
-    }
-}
-
-// People come from the username directory. Photos and shorts are matched by caption and hashtags
-// among the newest ones already on this screen, because Firestore cannot search inside text.
-function filterRajanSearch(pressed) {
-    const grid = document.getElementById('exploreGrid');
-    const tabs = [...document.querySelectorAll('.search-kinds button')];
-    if (pressed) tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab === pressed)));
-    const kind = tabs.find(tab => tab.getAttribute('aria-pressed') === 'true').textContent;
-    const q = document.getElementById('searchInput').value.trim().toLowerCase();
-    document.getElementById('searchResults').hidden = !['All', 'People'].includes(kind);
-    grid.hidden = kind === 'People';
-    let shown = 0;
-    grid.querySelectorAll('[data-kind]').forEach(tile => {
-        const match = (kind === 'All' ? q || !('waiting' in tile.dataset) : kind === tile.dataset.kind) && (q[0] !== '@' && tile.dataset.words.toLowerCase().includes(q));
-        tile.classList.toggle('filtered', !match);
-        if (match && !tile.hidden) shown++;
-    });
-    grid.querySelector('.no-match')?.remove();
-    if (!shown && kind !== 'All' && grid.querySelector('[data-kind]'))
-        grid.append(element('p', 'Nothing found in the newest ' + kind.toLowerCase() + '.', 'empty no-match'));
-}
-
-let rajanSearchTimer;
-function queueRajanSearch() {
-    clearTimeout(rajanSearchTimer);
-    rajanSearchTimer = setTimeout(() => { if (document.getElementById('searchInput')) searchUsers(); }, 300);
 }
 
 function filterRajanChats() {

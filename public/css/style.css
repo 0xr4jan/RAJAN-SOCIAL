@@ -477,6 +477,23 @@ html:has(.reels-page) { background: #000000; }
 .search-pill input { padding: 0; border: 0; background: none; outline: none; font-size: 17px; min-width: 0; }
 .search-pill:focus-within { outline: 2px solid var(--aqua); }
 body > .search-pill { margin: 4px var(--pad) 10px; }
+.search-state { padding: 20px var(--pad); text-align: center; color: var(--muted); }
+.search-state button { min-height: 44px; padding: 0 8px; font-weight: 600; color: var(--aqua); }
+.search-head { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; min-height: 44px; padding: 0 var(--pad); }
+.search-head h2 { font-size: 17px; }
+.search-head button { min-height: 44px; font-weight: 600; font-size: 14px; color: var(--aqua); }
+.recent-row { display: flex; align-items: center; padding: 0 6px 0 var(--pad); }
+.recent-row button { display: flex; align-items: center; min-width: 44px; min-height: 44px; justify-content: center; color: var(--muted); }
+.recent-row button:first-child { flex: 1; min-width: 0; justify-content: flex-start; gap: 14px; text-align: left; color: var(--ink); }
+.recent-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-row .icon { flex: none; width: 20px; height: 20px; }
+.recent-row button:last-child .icon { width: 16px; height: 16px; }
+.trend-row { display: flex; gap: 8px; padding: 2px var(--pad) 10px; overflow-x: auto; scrollbar-width: none; }
+.trend-item { position: relative; flex: none; width: 124px; }
+.trend-item .profile-grid-item { width: 100%; border-radius: 14px; }
+.trend-item > b { position: absolute; top: 6px; left: 6px; min-width: 26px; padding: 2px 7px; border-radius: 9px; background: var(--aqua); color: var(--on-aqua); text-align: center; font-size: 14px; pointer-events: none; }
+.tag-line { display: flex; gap: 8px; padding: 2px var(--pad) 14px; overflow-x: auto; scrollbar-width: none; }
+.tag-line button { flex: none; max-width: 70vw; min-height: 44px; padding: 0 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 22px; background: var(--fill); font-weight: 600; font-size: 14px; }
 .person-row { display: flex; align-items: center; gap: 8px; padding: 6px var(--pad); }
 .person-row > button:not(.person), .rs-row > button:not(.person) { min-height: 34px; padding: 4px 12px; border-radius: 10px; font-size: 14px; }
 /* Two names that begin alike must not look the same. */
