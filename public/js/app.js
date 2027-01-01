@@ -3935,6 +3935,7 @@ function rajanCreate() {
     cinemaActive?.pause();
     if (!document.getElementById('reelSheet') && !document.getElementById('createSheet')) showHome();
     (document.getElementById('reelSheet') || document.getElementById('createSheet')).showModal();
+    void offerRajanAssistant();
 }
 
 // ================= SHARED SCREEN PARTS =================
