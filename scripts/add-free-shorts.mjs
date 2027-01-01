@@ -148,7 +148,14 @@ async function main() {
   const input = createInterface({ input: process.stdin, output: process.stdout });
   // Lines are read through the iterator, so none is lost when they arrive early.
   const lines = input[Symbol.asyncIterator]();
-  const ask = async (question) => { process.stdout.write(question); return ((await lines.next()).value || '').trim(); };
+  // The question is the prompt itself: opening a phone's keyboard resizes the terminal, and only the prompt is drawn again.
+  const ask = async (question) => {
+    input.setPrompt(question);
+    input.prompt();
+    const answer = ((await lines.next()).value || '').trim();
+    input.setPrompt('');
+    return answer;
+  };
   try {
     const token = await ownerToken();
     const me = await account(token, await ask('Social par aapka username: '));
@@ -168,7 +175,8 @@ async function main() {
     if (!fresh.length) return console.log(room > 0 ? '\nSab video pehle se Social par hain.' : '\nAaj ki 30 Shorts ki limit poori ho gayi. Kal phir chalayein.');
     console.log('\nYeh ' + fresh.length + ' video @' + me.username + ' se post honge (link kholkar dekh sakte hain):\n');
     fresh.forEach((video, index) => console.log((index + 1) + '. ' + video.text + ' - ' + video.seconds + ' sec, ' + (video.bytes / 1e6).toFixed(1) + ' MB, ' + video.license + '\n   ' + video.link));
-    const drop = (await ask('\nJo nahi chahiye unke number likhein (jaise 3 7), warna Enter dabayein: ')).match(/\d+/g) || [];
+    console.log();
+    const drop = (await ask('Jo nahi chahiye unke number likhein (jaise 3 7), warna Enter dabayein: ')).match(/\d+/g) || [];
     const chosen = fresh.filter((_, index) => !drop.includes(String(index + 1)));
     if (!chosen.length || !/^(haan|ha|yes|y)$/i.test(await ask(chosen.length + ' video abhi post karein? (haan / nahi): '))) return console.log('Kuch post nahi kiya.');
     // The last one shared is on top, so the first of the list goes last.
