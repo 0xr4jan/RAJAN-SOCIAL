@@ -91,6 +91,7 @@ async function publicCard(uid) {
     }).catch(() => {});
     const own = uid === auth.currentUser.uid;
 
+    void countRajanVisit(uid);
     const look = loadRajanLook(uid);
     look.then(found => paintRajanLook(view, found));
     const main = element('div', null, 'profile-main');

@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v65';
+const RAJAN_VERSION = 'v66';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -347,6 +347,7 @@ function privacyPanel() {
             ['Email, bio and link', 'Only you'],
             ['Saved items and these settings', 'Only you']
         ]));
+    if (rajanPremium.on) view.append(rajanVisitSwitch());
 }
 
 function hiddenWordsPanel() {
@@ -502,6 +503,7 @@ async function showSettings() {
         ['More info and support', [
             ...(rajanSafety.moderator ? [['flag', 'Reports', reportsPanel, () => rajanCountLabel(rajanSafety.reports), 'moderator', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPremium.on ? [['premium', 'Premium members', premiumMembersPanel, () => rajanPayments ? String(rajanPayments) : '', 'moderator give', 'Only moderators see this']] : []),
+            ...(rajanSafety.moderator && rajanPremium.on ? [['help', 'Support questions', ticketsPanel, () => rajanTickets ? String(rajanTickets) : '', 'moderator premium tickets', 'Only moderators see this']] : []),
             ['help', 'Help', helpPanel],
             ...(window.SocialAndroid?.adChoices?.() ? [['lock', 'Ad privacy choices', () => window.SocialAndroid.openAdChoices(), null, 'ads consent google']] : []),
             ['lock', 'Privacy Policy', () => { window.location.href = 'privacy.html'; }, null, 'data contact complaint delete account'],
@@ -548,7 +550,10 @@ async function showSettings() {
     };
     refreshRajanSettings = () => { if (list.isConnected) values.forEach(update => update()); };
     refreshRajanSettings();
-    if (rajanSafety.moderator && rajanPremium.on) loadRajanPayments().catch(error => console.warn('Payments:', error));
+    if (rajanSafety.moderator && rajanPremium.on) {
+        loadRajanPayments().catch(error => console.warn('Payments:', error));
+        loadRajanTickets().catch(error => console.warn('Support:', error));
+    }
     countRajanReports().catch(error => console.warn('Reports:', error));
     await loadRajanMe(true);
 }

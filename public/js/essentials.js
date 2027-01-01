@@ -78,13 +78,13 @@ async function askRajanServer(parent, action, body) {
     return response.json();
 }
 
-async function rajanCount(parent, name, where = []) {
+async function rajanCount(parent, name, where = [], most = 101) {
     try {
         const answer = await askRajanServer(parent, 'runAggregationQuery', {structuredAggregationQuery: {
             aggregations: [{alias: 'n', count: {}}],
             structuredQuery: {
                 from: [{collectionId: name}],
-                limit: 101,
+                limit: most,
                 ...(where.length && {where: {compositeFilter: {op: 'AND', filters: where.map(([fieldPath, stringValue]) =>
                     ({fieldFilter: {field: {fieldPath}, op: 'EQUAL', value: {stringValue}}}))}}})
             }
@@ -97,7 +97,7 @@ async function rajanCount(parent, name, where = []) {
         let query = (parent ? db.doc(parent) : db).collection(name);
         for (const [field, value] of where) query = query.where(field, '==', value);
         // Without a connection a normal read finds nothing, which would look like a total of 0.
-        return (await query.limit(101).get({source: 'server'})).size;
+        return (await query.limit(most).get({source: 'server'})).size;
     }
 }
 
@@ -187,7 +187,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v65');
+            const worker = new Worker('js/docs-worker.js?v=social-v66');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);

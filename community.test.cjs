@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/premium.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -1221,6 +1221,27 @@ async function run() {
   await wait(() => c.el('.member-page').dataset.look === 'violet' && c.el('.member-page .profile-grid-item')?.classList.contains('pinned'));
   check(c.d.querySelectorAll('.member-page .pinned').length === 1 && !!c.el('.member-page h2 .plus-name'), 'everyone sees the colour, the pinned photo first and the diamond');
   c.el('.member-page').close();
+  await a.api.visitsPanel();
+  check([...a.d.querySelectorAll('.set-facts dd')].at(-2).textContent === '1' && !a.d.querySelector('dialog[open]:last-of-type .person'), 'the owner sees one visit and no name');
+  [...a.d.querySelectorAll('dialog')].at(-1).close();
+  await a.api.saveRajanSettings({ chatTheme: 'ocean' });
+  check(a.d.documentElement.dataset.chat === 'ocean', 'a Premium member chooses a chat theme');
+  await a.api.analyticsPanel();
+  check(/Views.*Reach.*Engagement/.test(a.d.querySelector('.number-cards')?.textContent || ''), 'the numbers of the own posts are added up');
+  [...a.d.querySelectorAll('dialog')].at(-1).close();
+  await a.api.supportPanel();
+  const ask = [...a.d.querySelectorAll('dialog')].at(-1);
+  ask.querySelector('textarea').value = 'Madad chahiye';
+  await ask.querySelector('form').onsubmit({ preventDefault() {} });
+  await c.api.ticketsPanel();
+  check(c.el('.ticket').textContent.includes('@alpha') && c.el('.ticket').textContent.includes('Madad chahiye'), 'a moderator reads the question');
+  c.el('.ticket textarea').value = 'Ho gaya';
+  await c.find('Send answer').onclick();
+  ask.close();
+  await a.api.supportPanel();
+  check([...a.d.querySelectorAll('dialog')].at(-1).textContent.includes('Ho gaya'), 'the member reads the answer');
+  [...a.d.querySelectorAll('dialog')].at(-1).close();
+  [...c.d.querySelectorAll('dialog')].at(-1).close();
   a.el('dialog[open] form input').value = '123456789012';
   await submit(a);
   await c.find('Close').onclick();

@@ -572,6 +572,41 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .set-help p { padding-bottom: 14px; }
 .rs-panel > textarea + button { margin-top: 12px; }
 
+/* Chat themes (js/premium-more.js). --mine is the bubble of the member's own messages. */
+[data-chat=sunset] { --mine: linear-gradient(135deg, #ff8a00, #e0457b); --talk: linear-gradient(#2b0f16, #000); }
+[data-chat=ocean] { --mine: linear-gradient(135deg, #38bdf8, #2dd4bf); --talk: linear-gradient(#04222e, #000); }
+[data-chat=forest] { --mine: linear-gradient(135deg, #a3e635, #34d399); --talk: linear-gradient(#0b2413, #000); }
+[data-chat=grape] { --mine: linear-gradient(135deg, #c4b5fd, #f0abfc); --talk: linear-gradient(#1e1033, #000); }
+[data-chat=rose] { --mine: linear-gradient(135deg, #fda4af, #fbcfe8); --talk: linear-gradient(#2d0b1a, #000); }
+[data-chat=stars] { --mine: linear-gradient(135deg, #fde68a, #fbbf24); --talk: radial-gradient(circle at 20% 30%, white 1px, transparent 2px) 0 0 / 90px 80px, radial-gradient(circle at 70% 70%, white 1px, transparent 2px) 0 0 / 130px 110px, #050a1f; }
+[data-chat]:not([data-chat=""]) :is(#chatMessages, .chat-sample) .own { background: var(--mine); color: #140a10; }
+[data-chat]:not([data-chat=""]) body:has(#chatMessages) { background: var(--talk) fixed; }
+[data-chat]:not([data-chat=""]) .chat-sample { background: var(--talk); }
+.chat-sample { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px; border-radius: 18px; background: var(--ground); }
+.chat-sample p { padding: 9px 14px; border-radius: 20px; background: var(--fill); }
+.chat-sample .own { align-self: flex-end; background: var(--aqua); color: var(--on-aqua); }
+.number-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+.number-cards > div { display: grid; align-content: start; padding: 14px; border-radius: 18px; background: var(--fill); }
+.number-cards strong { font: 700 30px/1.1 var(--display); color: var(--aqua); }
+.number-cards span { font-weight: 600; }
+.number-cards small, .ticket small, .visit-days small { color: var(--muted); font-size: 13px; }
+.visit-days { display: flex; align-items: flex-end; gap: 8px; margin: 12px 0; }
+.visit-days > div { display: grid; flex: 1; justify-items: center; gap: 4px; }
+.visit-days i { width: 100%; min-height: 3px; border-radius: 6px 6px 2px 2px; background: var(--aqua); }
+.ticket { display: grid; gap: 6px; margin-bottom: 12px; padding: 14px; border-radius: 18px; background: var(--fill); }
+.ticket p { white-space: pre-wrap; }
+.ticket button { min-height: 44px; border-radius: 14px; background: var(--aqua); color: var(--on-aqua); font-weight: 600; }
+.short-editor canvas { display: block; width: min(56vw, 240px); margin: 0 auto 12px; border-radius: 18px; background: var(--ground); }
+.short-sources { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.short-clip { margin-top: 10px; padding: 12px 14px; border-radius: 18px; background: var(--fill); }
+.short-clip > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.short-clip button { min-height: 40px; margin-left: auto; color: var(--aqua); font-weight: 600; }
+.short-clip label { display: flex; align-items: center; gap: 12px; }
+.short-choices { display: flex; gap: 8px; overflow-x: auto; margin: 6px 0 14px; scrollbar-width: none; }
+.short-choices button { flex: none; min-height: 42px; padding: 0 16px; border-radius: 21px; background: var(--fill); font-weight: 600; }
+.short-choices [aria-pressed=true] { background: var(--aqua); color: var(--on-aqua); }
+.short-editor.sending > :not(canvas, p) { opacity: .4; pointer-events: none; }
+
 /* Premium */
 .premium-name.plus-name::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%237dd3fc' d='M6.500 3h11L23 9.500 12 22 1 9.500Z'/%3E%3Cpath fill='%23e0f6ff' d='M6.500 3h11L15.500 9.500h-7Z'/%3E%3C/svg%3E"); }
 .premium-top.plus .icon { color: #7dd3fc; fill: #7dd3fc; }
@@ -582,6 +617,16 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 [data-look=orange] { --look: #fb923c; }
 [data-look=pink] { --look: #f472b6; }
 [data-look]:not([data-look=""]) .profile-main { background: linear-gradient(color-mix(in srgb, var(--look) 55%, transparent), transparent); }
+[data-back]:not([data-back=""]) .profile-main { position: relative; isolation: isolate; }
+[data-back]:not([data-back=""]) .profile-main::before { content: ""; position: absolute; z-index: -1; inset: 0; opacity: .4; background: var(--pattern); -webkit-mask: linear-gradient(black, transparent); mask: linear-gradient(black, transparent); }
+[data-back=dots] { --pattern: radial-gradient(circle, var(--look, white) 2px, transparent 3px) 0 0 / 18px 18px; }
+[data-back=stripes] { --pattern: repeating-linear-gradient(45deg, var(--look, white) 0 5px, transparent 5px 18px); }
+[data-back=waves] { --pattern: repeating-radial-gradient(circle at 50% -40%, transparent 0 14px, var(--look, white) 14px 16px); }
+[data-back=stars] { --pattern: radial-gradient(circle at 20% 30%, white 1px, transparent 2px) 0 0 / 70px 60px, radial-gradient(circle at 70% 60%, white 2px, transparent 3px) 0 0 / 110px 90px, radial-gradient(circle at 45% 80%, white 1px, transparent 2px) 0 0 / 50px 80px; }
+[data-frame=double] .profile-avatar-wrap .story-ring { box-shadow: 0 0 0 3px var(--ground), 0 0 0 6px var(--look, #fbbf24); }
+[data-frame=dashed] .profile-avatar-wrap .story-ring { outline: 3px dashed var(--look, #fbbf24); outline-offset: 3px; }
+[data-frame=glow] .profile-avatar-wrap .story-ring { box-shadow: 0 0 22px 5px var(--look, #fbbf24); }
+[data-frame=rainbow] .profile-avatar-wrap .story-ring { background: conic-gradient(#ff4d6a, #fbbf24, #4ade80, #22d3ee, #a78bfa, #ff4d6a); }
 [data-look]:not([data-look=""]) .profile-avatar-wrap .story-ring.none { background: var(--look); }
 .profile-grid-item.pinned::after { content: "" / "Pinned"; position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 8px; background: #0009 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M8 3h8l-1 7 4 4v2h-6v6l-1 1-1-1v-6H5v-2l4-4Z'/%3E%3C/svg%3E") center / 16px no-repeat; }
 .username-form + button { margin-top: 12px; }
