@@ -26,6 +26,7 @@ const APP_FILES = [
   "./js/settings.js?v=social-v80",
   "./js/safety.js?v=social-v80",
   "./js/promote.js?v=social-v80",
+  "./js/collab.js?v=social-v80",
   "./js/groups.js?v=social-v80",
   "./js/account-delete.js?v=social-v80",
   "./js/stories.js?v=social-v80",

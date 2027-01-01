@@ -81,6 +81,8 @@ async function blockRajanMember(uid, name) {
     })));
     found.filter(link => link?.exists).forEach(link => batch.delete(link.ref));
     await batch.commit();
+    // Neither stays on a Short of the other. The names are hidden between the two in any case.
+    void endRajanCollabs(me, uid).catch(error => console.warn('Collabs:', error));
     rajanSafety.mine.add(uid);
     ['shorts', 'friend-shorts'].forEach(dropRajanList);
     rajanFollowing.set(me + '_' + uid, Promise.resolve(false));
