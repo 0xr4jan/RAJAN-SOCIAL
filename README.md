@@ -202,7 +202,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V68 | More for Premium: chat themes, creator analytics, support questions and more story designs; for Premium Plus also frames and backgrounds on the profile, profile visits (totals, and names only of visitors who allow it) and a Shorts editor with clips, transitions, filters, text and speed. Support, visits, frames and backgrounds need the newest Firestore rules |
 | V69 | While no UPI number is saved, the Premium screen tells moderators so and opens the place to enter it |
 | V71 | The Premium payment step opens PhonePe, Paytm, Google Pay or Navi with the UPI ID copied, and hands a QR code with the amount to any UPI app (drawn on the phone by qr.js) |
-| V73 | Three daily challenges and a streak of days with at least one done (daily.js), private to the member and kept in their settings. One missed day a week is free, and the switch turns it all off. No rules publish needed |
+| V77 | Three daily challenges and a streak of days with at least one done (daily.js), private to the member and kept in their settings. One missed day a week is free, and the switch turns it all off. No rules publish needed |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
