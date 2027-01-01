@@ -23,7 +23,11 @@ AbortSignal.timeout ||= time => {
 const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30, groups: 3, groupPosts: 30, groupReplies: 300, groupLive: 500};
 
 async function addRajanCounted(kind, ref, data) {
-    try { await saveRajanCounted(kind, ref, data); }
+    const uid = auth.currentUser?.uid;
+    try {
+        await saveRajanCounted(kind, ref, data);
+        globalThis.rajanDiscover?.record(uid, kind);
+    }
     finally {
         rajanOwnPhotos = null;
         if (kind === 'reels') forgetRajanShort();
@@ -189,7 +193,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v82');
+            const worker = new Worker('js/docs-worker.js?v=social-v83');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -444,7 +448,7 @@ function restoreRajanDraft(name, input) {
 }
 // Only of the account that logs out. Others on this phone keep theirs.
 function clearRajanDrafts(uid = auth.currentUser?.uid) {
-    Object.keys(localStorage).filter(key => /^rajan_((reel_)?draft|searches):/.test(key) && (!uid || (key + ':').includes(':' + uid + ':'))).forEach(key => localStorage.removeItem(key));
+    Object.keys(localStorage).filter(key => /^rajan_((reel_)?draft|searches|discover):/.test(key) && (!uid || (key + ':').includes(':' + uid + ':'))).forEach(key => localStorage.removeItem(key));
 }
 document.addEventListener('input', ({target}) => {
     if (!auth.currentUser) return;

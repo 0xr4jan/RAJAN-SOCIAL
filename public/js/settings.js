@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v82';
+const RAJAN_VERSION = 'v83';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -458,7 +458,7 @@ async function showSettings() {
     document.body.innerHTML = `
       <header class="top-bar chat-top">
         <button type="button" aria-label="Back" onclick="showProfile()">${rajanIcon('back')}</button>
-        <h1>Settings</h1>
+        <h1>${globalThis.rajanDiscover?.nav('Settings') || 'Settings'}</h1>
       </header>
       <label class="search-pill">${rajanIcon('search')}
         <input id="settingsSearch" type="search" aria-label="Search settings" placeholder="Search" autocomplete="off">
@@ -470,6 +470,7 @@ async function showSettings() {
     const count = value => String(value || 0);
     // [icon, label, action, value, extra search words, second line]
     const sections = [
+        ...(globalThis.rajanDiscover?.settings() || []),
         ['Your account', [
             ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
             ...(rajanPremium.on ? [['premium', 'Premium', premiumPanel, () => rajanIsPremium() ? 'On' : '', 'membership subscription paid crown badge colour ads']] : []),

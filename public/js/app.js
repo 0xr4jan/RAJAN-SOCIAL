@@ -68,6 +68,15 @@ async function ensureRajanSignupProfile(user, displayName, username) {
   }
 }
 
+async function signInRajanMember(email, password) {
+  try { return await auth.signInWithEmailAndPassword(email, password); }
+  catch (error) {
+    if (error.code === "auth/multi-factor-auth-required" && globalThis.rajanDiscover)
+      return globalThis.rajanDiscover.resolveSignIn(error);
+    throw error;
+  }
+}
+
 async function signup() {
   if (rajanAuthActionInProgress) return;
   const email = document.getElementById("username").value.trim().toLowerCase();
@@ -90,7 +99,7 @@ async function signup() {
     } catch (error) {
       if (error.code !== "auth/email-already-in-use") throw error;
       // Only resume the account if Firebase authenticates the same email and password.
-      try { user = (await auth.signInWithEmailAndPassword(email, password)).user; }
+      try { user = (await signInRajanMember(email, password)).user; }
       catch (loginError) {
         if (["auth/wrong-password", "auth/invalid-credential", "auth/user-not-found"].includes(loginError.code)) {
           alert("Is Email par account pehle se hai. Sahi password se Login karein ya Forgot Password use karein.");
@@ -130,7 +139,7 @@ async function login() {
   rajanAuthBusy("Login ho raha hai...");
   try {
     await rajanPersistenceReady;
-    const {user} = await auth.signInWithEmailAndPassword(email, password);
+    const {user} = await signInRajanMember(email, password);
     await continueRajanAccount(user, "Email abhi verify nahi hua hai. ");
   } catch (error) { alert("Login Error: " + rajanAuthError(error)); }
   finally { rajanAuthActionInProgress = false; rajanAuthBusy(""); }
@@ -471,6 +480,7 @@ function showHome(backTo) {
     ${rajanNav('Home')}
     `;
 
+    globalThis.rajanDiscover?.home();
     restoreRajanDraft("photo", document.getElementById("caption"));
     paintRajanInvites();
     showRajanInstallBar();
@@ -754,6 +764,7 @@ function addRajanActivity(card, kind, contentId, data) {
             if (want) tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
             else tx.delete(mine);
         });
+        if (want && data.userId !== user.uid) globalThis.rajanDiscover?.record(user.uid, 'likes');
         if (like.classList.contains('liked') !== want) paintLike(want);
         await refreshLikes();
     };
@@ -1012,6 +1023,7 @@ function rajanPostCard(doc) {
     post.append(rajanCardHead("posts", doc, time ? rajanAgo(time) : "", deleteRajanPost), img);
     addRajanActivity(post, "posts", doc.id, data);
     if (data.caption) post.append(description);
+    globalThis.rajanDiscover?.content(post, "posts", doc);
     return markRajanContent(post, data.userId, data.caption);
 }
 
@@ -1568,21 +1580,10 @@ function stopRajanReelsListener() {
 }
 
 function saveRajanReelDraft() {
-    const fields = [
-        "rajanReelUrl", "rajanReelCaption", "rajanReelTags",
-        "rajanReelPeople", "rajanReelLocation", "rajanReelAudio", "rajanReelCollab",
-        "rajanReelPollQuestion", "rajanReelPollA", "rajanReelPollB"
-    ];
-    const draft = {};
-    fields.forEach(id => {
-        const el = document.getElementById(id);
-        draft[id] = el ? el.value : "";
-    });
-    draft.rajanReelAI = !!document.getElementById("rajanReelAI")?.checked;
-    draft.rajanReelStory = !!document.getElementById("rajanReelStory")?.checked;
-
+    const text = rajanReelDraftText();
+    if (text === null) return;
     try {
-        localStorage.setItem("rajan_reel_draft:" + auth.currentUser.uid, JSON.stringify(draft));
+        localStorage.setItem("rajan_reel_draft:" + auth.currentUser.uid, text);
     } catch (error) { console.warn("Short draft:", error); }
 }
 
@@ -1712,6 +1713,24 @@ async function retryRajanReelCleanup(user) {
     }
 }
 
+// Handoffs from the gallery must never overwrite another Short's draft.
+function rajanReelDraftText() {
+    if (document.getElementById("reelSheet")?.dataset?.sharedVideo) return null;
+    const fields = [
+        "rajanReelUrl", "rajanReelCaption", "rajanReelTags",
+        "rajanReelPeople", "rajanReelLocation", "rajanReelAudio", "rajanReelCollab",
+        "rajanReelPollQuestion", "rajanReelPollA", "rajanReelPollB"
+    ];
+    const draft = {};
+    fields.forEach(id => {
+        const el = document.getElementById(id);
+        draft[id] = el ? el.value : "";
+    });
+    draft.rajanReelAI = !!document.getElementById("rajanReelAI")?.checked;
+    draft.rajanReelStory = !!document.getElementById("rajanReelStory")?.checked;
+    return JSON.stringify(draft);
+}
+
 async function uploadRajanReel() {
     const user = auth.currentUser;
     if (!user) {
@@ -1763,6 +1782,7 @@ async function uploadRajanReel() {
 
     button.disabled = true;
     button.textContent = "Sharing...";
+    const submittedDraft = rajanReelDraftText();
     const saved = startRajanSaving();
 
     let storagePath = "";
@@ -1810,7 +1830,13 @@ async function uploadRajanReel() {
             try { await inviteRajanPartner(reelRef.id, partner); storyMessage += " @" + collab + " ko collab ka invite gaya."; }
             catch (err) { console.warn("Collab invite:", err); storyMessage += " Collab invite nahi gaya. Short ke menu mein Collab se dobara bhejein."; }
         }
-        try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
+        // Do not discard a draft edited during upload or in another tab.
+        const draftKey = "rajan_reel_draft:" + user.uid;
+        try {
+            if (submittedDraft !== null && localStorage.getItem(draftKey) === submittedDraft) {
+                localStorage.removeItem(draftKey);
+            }
+        } catch { /* Storage may be unavailable. */ }
         // Comments that are open on a short are not closed; the screen is drawn again after them.
         const reading = document.querySelector(".reel-card dialog[open]");
         const redraw = () => { if (button.isConnected) showReels(); };
@@ -2028,6 +2054,7 @@ function rajanReelCard(doc) {
     text.onclick = () => text.setAttribute("aria-expanded", String(card.classList.toggle("text-open")));
     card.querySelector(".action-bar").append(head.querySelector(".more"));
     info.append(head, text);
+    globalThis.rajanDiscover?.content(info,"reels",doc);
     card.append(info, card.querySelector(".views"), seek);
     watchVideo(video);
     return markRajanContent(card, d.userId, [d.caption, d.hashtags].join(" "));
@@ -2313,7 +2340,7 @@ async function openSharedLink(hash) {
     catch (error) { alert("Link nahi khula: " + error.message); }
 }
 
-function showReels(start) {
+function showReels(start, fromGallery = false) {
     if (typeof stopRajanChatListeners === "function") stopRajanChatListeners();
     stopRajanReelsListener();
 
@@ -2330,7 +2357,7 @@ function showReels(start) {
         <span></span>
       </header>
 
-      <dialog id="reelSheet" class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause();resumeCinema()">
+      <dialog id="reelSheet" ${fromGallery ? 'data-shared-video="true"' : ''} class="rs-panel" onclose="document.getElementById('rajanLocalReelPreview')?.pause();resumeCinema()">
         <header><h2>New short</h2>
           <button type="button" onclick="this.closest('dialog').close()">Close</button></header>
         <section class="reel-upload-box">
@@ -2412,7 +2439,9 @@ function showReels(start) {
           Add this Short to my story for 24h
         </label>
 
-        <p class="reel-note">Aap jo likhte hain woh apne aap save hota hai. Video dobara chunni hogi.</p>
+        <p class="reel-note">${fromGallery
+            ? "Is video ka text save nahi hoga. Purana draft Shorts dobara kholne par milega."
+            : "Aap jo likhte hain woh apne aap save hota hai. Video dobara chunni hogi."}</p>
         <button type="button" id="rajanReelShareBtn" class="primary"
           onclick="uploadRajanReel()">Share short</button>
       </section></dialog>
@@ -2422,7 +2451,7 @@ function showReels(start) {
     `;
 
     loadRajanMe();
-    restoreRajanReelDraft();
+    if (!fromGallery) restoreRajanReelDraft();
     paintRajanInvites();
     void loadRajanCollabs();
     paintRajanFriends();
@@ -2548,6 +2577,7 @@ async function showProfile(then) {
     paintRajanTrust(document.getElementById("profileTrust"), currentUser.uid);
     const screen = document.querySelector(".member-profile");
     screen.querySelector(".profile-bio").append(...rajanSmartBio(data));
+    globalThis.rajanDiscover?.shopLink(screen.querySelector(".profile-bio"), currentUser.uid, data);
     paintRajanSmartEditor();
     void fresh.then(saved => shareRajanSmartLater(currentUser.uid, saved));
     paintRajanLook(screen, rajanIsPlus() && rajanLooks.get(currentUser.uid));
@@ -2786,6 +2816,7 @@ async function openProfileMedia(kind, doc) {
         view.append(authors);
     }
     if (data.caption) view.append(element("p", data.caption));
+    globalThis.rajanDiscover?.content(view, kind, doc);
     addRajanActivity(view, kind, doc.id, data);
     if (kind === "reels") {
         const slot = element("div");
@@ -3901,7 +3932,7 @@ function rajanNav(active) {
         ['You', 'showProfile()']
     ];
     return '<nav class="bottom-nav" aria-label="Main">' + items.map(([name, action, icon]) =>
-        '<button type="button" aria-label="' + name + '" ' +
+        '<button type="button" aria-label="' + (globalThis.rajanDiscover?.nav(name) || name) + '" ' +
         (name === active ? 'aria-current="page"' : 'onclick="' + action + '"') + '>' +
         (icon ? rajanIcon(icon) : rajanMyAvatar()) + '</button>'
     ).join('') + '</nav>';
