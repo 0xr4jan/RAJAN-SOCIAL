@@ -734,6 +734,41 @@ test('premium: only moderators give it, members see it, and it opens the longer 
  await assertSucceeds(updateDoc(profile(ivy,'ivy'),{leavingAt:serverTimestamp()}));
  await assertSucceeds(deleteDoc(at(ivy)));
 });
+test('invites: only a new account can be invited, counts one day at a time, and only a moderator rewards it',async()=>{
+ const [mod,host,guest,late]=['mod','host','guest','late'].map(asMember),at=(db,uid='guest')=>doc(db,'invites/'+uid);
+ const today=Math.floor((Date.now()+19800000)/86400000);
+ const invite=(more)=>({by:'host',status:'new',days:0,last:0,createdAt:serverTimestamp(),...more});
+ const join=(db,uid,more)=>{const batch=writeBatch(db);batch.set(username(db,uid),{uid,username:uid});batch.set(profile(db,uid),{uid,username:uid,email:uid+'@example.test',displayName:uid,createdAt:serverTimestamp()});batch.set(at(db,uid),invite(more));return batch.commit();};
+ await assertSucceeds(getDoc(doc(guest,'release/invites')));
+ await assertFails(join(guest,'guest'));
+ await assertSucceeds(signup(host,'host','host'));await assertSucceeds(signup(late,'late','late'));
+ await assertFails(setDoc(at(late,'late'),invite()));
+ await assertFails(setDoc(at(guest),invite()));
+ for(const bad of [{by:'guest'},{by:'nobody'},{days:3},{last:1},{status:'paid'},{extra:1}])await assertFails(join(guest,'guest',bad));
+ // At signup the email is not verified yet.
+ await assertSucceeds(join(env.authenticatedContext('guest',{email_verified:false}).firestore(),'guest'));
+ await assertFails(updateDoc(at(env.authenticatedContext('guest',{email_verified:false}).firestore()),{days:1,last:today}));
+ for(const bad of [{days:2,last:today},{days:1,last:today+1},{days:1,last:today-1},{days:1},{days:1,last:today,status:'paid'},{by:'late'}])await assertFails(updateDoc(at(guest),bad));
+ await assertFails(updateDoc(at(host),{days:1,last:today}));
+ await assertFails(updateDoc(at(mod),{status:'paid'}));
+ await assertSucceeds(updateDoc(at(guest),{days:1,last:today}));
+ await assertFails(updateDoc(at(guest),{days:2,last:today}));
+ await admin(db=>updateDoc(at(db),{days:2,last:today-1}));
+ await assertSucceeds(updateDoc(at(guest),{days:3,last:today}));
+ await admin(db=>updateDoc(at(db),{last:today-1}));
+ await assertFails(updateDoc(at(guest),{days:4,last:today}));
+ await assertSucceeds(getDoc(at(guest)));await assertSucceeds(getDoc(at(host)));await assertFails(getDoc(at(late)));
+ const mine=(db,by)=>getDocs(query(collection(db,'invites'),where('by','==',by),limit(100)));
+ assert.equal((await assertSucceeds(mine(host,'host'))).size,1);await assertFails(mine(late,'host'));
+ const ready=db=>getDocs(query(collection(db,'invites'),where('status','==','new'),where('days','==',3),limit(100)));
+ assert.equal((await assertSucceeds(ready(mod))).size,1);await assertFails(ready(host));
+ for(const db of [host,guest])await assertFails(updateDoc(at(db),{status:'paid'}));
+ await assertSucceeds(updateDoc(at(mod),{status:'paid'}));
+ await assertFails(updateDoc(at(mod),{status:'new'}));await assertFails(updateDoc(at(mod),{status:'refused'}));
+ for(const db of [host,guest])await assertFails(deleteDoc(at(db)));
+ await assertSucceeds(updateDoc(profile(host,'host'),{leavingAt:serverTimestamp()}));
+ await assertSucceeds(deleteDoc(at(host)));
+});
 test('premium payments: the number is private, gives nothing by itself and counts once',async()=>{
  const [mod,fred,erin]=['mod','fred','erin'].map(asMember),ref='123456789012';
  const sent=(more)=>({ref,status:'new',plan:'month',price:99,createdAt:serverTimestamp(),...more}),mine=db=>doc(db,'premiumRequests/fred');
