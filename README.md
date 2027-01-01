@@ -187,6 +187,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V55 | Several accounts on one phone: add, switch and log out one at a time, from the username on the profile |
 | V57 | Members can change their username under Edit profile or Settings > Account; names on photos, Shorts, comments, stories and chats follow the account |
 | V62 | Places for Google's ads in the Android app (home feed and Search), a choice about ads where the law asks for it, and ads in the privacy policy; no ads on the website; the app brings new versions of its pages to the phone by itself |
+| V64 | Watched Shorts stay on the phone (up to 150 MB, the ones not played for longest are removed) and play without downloading them again; profiles, stories, notes, comments and the home feed also open from the phone and without a connection; Shorts open and swipe faster; panels slide in; Settings > Data usage shows and clears the saved copies |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

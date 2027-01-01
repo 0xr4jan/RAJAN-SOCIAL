@@ -307,12 +307,16 @@ test('Follow and Like do what the button says, also when the stored state differ
  let stored=true;
  const ref={id:'a_b',get:()=>new Promise(()=>{})};
  const db={collection:()=>({doc:()=>ref}),runTransaction:run=>run({get:async()=>({exists:stored}),set:()=>stored=true,delete:()=>stored=false})};
- const env={auth:{currentUser:{uid:'a'}},db,firebase,rajanFollowing:new Map(),document,rajanSocialUser:()=>({uid:'a'}),rajanSocialButton:(text,action)=>{const made=document.createElement('button');made.textContent=text;made.press=()=>action(made);return made}};
+ let saved=null;
+ const env={readRajanCopy:async()=>saved,keepRajanCopy:(name,value)=>saved=value(),auth:{currentUser:{uid:'a'}},db,firebase,rajanFollowing:new Map(),document,rajanSocialUser:()=>({uid:'a'}),rajanSocialButton:(text,action)=>{const made=document.createElement('button');made.textContent=text;made.press=()=>action(made);return made}};
  const add=run(snippet('function addRajanFollow(','\n}\n')+'\n}',env,'addRajanFollow');
  add(box,'b');add(box,'b');const [first,second]=box.children;
  await first.press();assert.equal(stored,true);
  assert.equal(second.textContent,'Following');
  await second.press();assert.equal(stored,false);assert.equal(first.textContent,'Follow');
+ // The phone remembers it for the next visit, before the server answers.
+ saved=['b','c'];add(box,'b');await new Promise(setImmediate);assert.equal(box.children[2].textContent,'Following');
+ await box.children[2].press();await new Promise(setImmediate);assert.deepEqual(saved,['c']);
 });
 test('the account check waits for the server, not for the copy in memory',async()=>{
  let send,stopped=0;
@@ -448,7 +452,7 @@ function phone(){
   let reloads=0;
   const app=name=>({auth:()=>({onAuthStateChanged:cb=>{setTimeout(cb);return()=>{}},signOut:async()=>closed.push(name)})});
   const page={history:window.history,location:{pathname:'/app/',reload:()=>reloads++},addEventListener(){}};
-  const env={localStorage,sessionStorage,window:page,auth:{currentUser:uid?{uid}:null},db:{waitForPendingWrites:async()=>{}},rajanSaving:new Set(),rajanUnsaved:()=>false,confirm:()=>true,alert(){},console:quiet,RAJAN_PHOTO:/^data:image/,rajanSmallPhoto:async()=>'data:image/small',firebaseConfig:{},firebase:{app:()=>app(''),initializeApp:(config,name)=>app(name)}};
+  const env={localStorage,sessionStorage,window:page,auth:{currentUser:uid?{uid}:null},db:{waitForPendingWrites:async()=>{}},rajanSaving:new Set(),rajanUnsaved:()=>false,confirm:()=>true,alert(){},console:quiet,RAJAN_PHOTO:/^data:image/,rajanSmallPhoto:async()=>'data:image/small',clearRajanPrivate:async()=>{},firebaseConfig:{},firebase:{app:()=>app(''),initializeApp:(config,name)=>app(name)}};
   const api=run(code,env,'{slot:rajanSlot,adding:()=>rajanAdding,rajanAccounts,keepRajanAccount,leaveRajanAccount,switchRajanAccount,addRajanAccount}');
   return {...api,reloads:()=>reloads};
  }};
@@ -505,4 +509,48 @@ test('a Short linked from Wikimedia shows its picture there, and a tile shows on
  commons.querySelector('img').onerror();assert.equal(commons.querySelector('img'),null);
  for(const data of [{videoUrl:'https://example.test/a/a1/x.webm'},{videoUrl:'',storagePath:'a/x.mp4'}])assert.equal(made(data).querySelector('img'),null);
  assert.match(fs.readFileSync(__dirname+'/public/index.html','utf8'),/img-src [^;]*https:\/\/upload\.wikimedia\.org/);
+});
+
+// The phone's store for watched Shorts, with a server that counts downloads.
+function videoPhone(){
+ const {window}=new JSDOM('',{url:'https://example.test/app/'}),stores=new Map(),asked=[];
+ const open=async name=>{if(!stores.has(name))stores.set(name,new Map());const store=stores.get(name);return {match:async at=>store.get(at),put:async(at,answer)=>void store.set(at,answer),delete:async at=>store.delete(at),keys:async()=>[...store.keys()].map(url=>({url}))}};
+ const page={location:window.location,caches:{open,delete:async name=>stores.delete(name)}},auth={currentUser:{uid:'a'}},gone=new Set();
+ const answer=(size,type='video/mp4')=>({ok:true,headers:{get:name=>name==='Content-Type'?type:String(size)},body:{cancel:async()=>{}},blob:async()=>({size})});
+ let size=10*1024*1024,type;
+ class Kept{constructor(file){this.file=file}async blob(){return this.file}}
+ let clock=1000;
+ const env={window:page,localStorage:window.localStorage,auth,rajanGoneShorts:gone,RAJAN_STORAGE_ORIGIN:'https://store.test',Response:Kept,navigator:{},AbortSignal,setTimeout:fn=>fn(),Date:{now:()=>++clock},
+  URL:Object.assign(function(...a){return new URL(...a)},{createObjectURL:file=>'blob:'+file.size}),console:quiet,clearRajanStart(){},
+  fetch:async url=>{asked.push(url);return answer(size,type)},rajanReelViewUrl:async(user,id)=>'https://store.test/'+id};
+ const code=fs.readFileSync(__dirname+'/public/js/kept.js','utf8');
+ const api=run(code,env,'{saveRajanVideo,keptRajanVideo,rajanShortSource,dropRajanVideo,clearRajanVideos,keepRajanVideo,list:rajanVideoList,wait:()=>rajanVideoSaving}');
+ return {...api,asked,gone,auth,stores,answers:(a,b)=>{size=a;type=b}};
+}
+test('a watched Short plays from the phone, and the ones not played for longest make room',async()=>{
+ const p=videoPhone(),src=id=>'https://store.test/'+id,data={storagePath:'x'};
+ assert.equal(await p.rajanShortSource('s0',data),src('s0'));
+ for(let i=0;i<15;i++)await p.saveRajanVideo('s'+i,src('s'+i));
+ assert.equal(Object.keys(p.list()).length,15);
+ assert.match(await p.rajanShortSource('s0',data),/^blob:/);
+ await p.saveRajanVideo('s0',src('s0'));assert.equal(p.asked.length,15);
+ await p.saveRajanVideo('s15',src('s15'));
+ assert.equal(Object.keys(p.list()).length,15);assert.equal(p.list().s1,undefined);assert.ok(p.list().s0);assert.equal(p.stores.get('social-videos').size,15);
+ await p.dropRajanVideo('s0');assert.equal(await p.rajanShortSource('s0',data),src('s0'));
+ await p.clearRajanVideos();assert.deepEqual(p.list(),{});assert.equal(p.stores.size,0);
+});
+test('the phone does not keep videos that are too large, deleted, from other sites or of someone who logged out',async()=>{
+ const p=videoPhone();
+ p.answers(31*1024*1024);await p.saveRajanVideo('big','https://store.test/big');
+ p.answers(1000,'text/html');await p.saveRajanVideo('page','https://store.test/page');
+ p.answers(1000);await p.saveRajanVideo('other','https://example.test/x.mp4');
+ p.gone.add('gone');await p.saveRajanVideo('gone','https://store.test/gone');
+ p.auth.currentUser=null;await p.saveRajanVideo('out','https://store.test/out');
+ assert.deepEqual(p.list(),{});assert.deepEqual(p.asked,['https://store.test/big','https://store.test/page']);
+});
+test('a Short is kept only after the player has all of it',async()=>{
+ const p=videoPhone();let run;
+ const video={duration:10,currentTime:5,buffered:{length:1,start:()=>0,end:()=>6},getAttribute:()=>'https://store.test/v',addEventListener:(name,fn)=>{if(name==='timeupdate')run=fn}};
+ p.keepRajanVideo(video,'v');run();await p.wait();assert.equal(p.asked.length,0);
+ video.buffered.end=()=>10;run();run();await p.wait();assert.equal(p.asked.length,1);assert.ok(p.list().v);
 });

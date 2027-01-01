@@ -26,13 +26,14 @@ function keptPhotos() {
 // A story keeps its id when a new one replaces it, so the time belongs to the name.
 const photoOf = doc => address(doc.name.split('/').slice(-2).join('/') + '@' + doc.fields.createdAt?.timestampValue);
 
-async function keep(at, text) {
+// The other fields go into a header, so that the page can show the photo without asking the server.
+async function keep(at, text, fields) {
     const known = await kept;
     if (!known || known.has(at)) return;
     known.add(at);
     try {
         const store = await caches.open(STORE);
-        await store.put(at, new Response(text));
+        await store.put(at, new Response(text, {headers: {'X-Doc': fields}}));
         for (const old of [...known].slice(0, Math.max(0, known.size - MOST))) {
             known.delete(old);
             await store.delete(old);
@@ -58,8 +59,13 @@ async function readWithPhotos({url, init, time, picture: {field, others}}) {
         const at = photoOf(doc);
         // The story of a short has no photo of its own.
         if (split && !doc.fields.reelId?.stringValue) {
-            const text = known.has(at) && await caches.match(at).then(found => found?.text()).catch(() => null);
-            if (text) doc.fields[field] = {stringValue: text};
+            const found = known.has(at) && await caches.match(at).catch(() => null);
+            const text = found && await found.text().catch(() => null);
+            if (text) {
+                // Saved again when the caption was changed.
+                if (found.headers.get('X-Doc') !== encodeURIComponent(JSON.stringify(doc.fields))) known.delete(at);
+                doc.fields[field] = {stringValue: text};
+            }
             else {
                 try {
                     const photo = await read(url.slice(0, url.indexOf('/v1/') + 4) + doc.name + mask([field]), {headers: init.headers}, time);
@@ -73,7 +79,8 @@ async function readWithPhotos({url, init, time, picture: {field, others}}) {
                 }
             }
         }
-        if (doc.fields[field]?.stringValue) void keep(at, doc.fields[field].stringValue);
+        const {[field]: photo, ...rest} = doc.fields;
+        if (photo?.stringValue) void keep(at, photo.stringValue, encodeURIComponent(JSON.stringify(rest)));
     }));
     if (!query && !rows[0].document) throw new Error('Photo is gone');
     return query ? rows : rows[0].document;

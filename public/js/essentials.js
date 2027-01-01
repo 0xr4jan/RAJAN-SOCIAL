@@ -96,7 +96,8 @@ async function rajanCount(parent, name, where = []) {
         console.warn('Total:', error);
         let query = (parent ? db.doc(parent) : db).collection(name);
         for (const [field, value] of where) query = query.where(field, '==', value);
-        return (await query.limit(101).get()).size;
+        // Without a connection a normal read finds nothing, which would look like a total of 0.
+        return (await query.limit(101).get({source: 'server'})).size;
     }
 }
 
@@ -127,12 +128,24 @@ async function rajanOwnItems(kind, uid) {
                 {fieldFilter: {field: {fieldPath: 'userId'}, op: 'EQUAL', value: {stringValue: uid}}},
                 {orderBy: [{field: {fieldPath: '__name__'}}], ...(startAt && {startAt})});
             found.push(...page.map(({id, fields}) => ({id, time: Date.parse(fields.createdAt?.timestampValue) || 0})));
-            if (page.length < size) return found.sort((a, b) => b.time - a.time);
+            if (page.length < size) {
+                found.sort((a, b) => b.time - a.time);
+                keepRajanCopy('items-' + kind + '-' + uid, () => found);
+                return found;
+            }
             startAt = {values: [{referenceValue: page.at(-1).path}], before: false};
         }
     } catch (error) {
         console.warn('Own items:', error);
-        const list = await db.collection(kind).where('userId', '==', uid).limit(48).get({source: 'server'});
+        const saved = () => readRajanCopy(auth.currentUser?.uid, 'items-' + kind + '-' + uid);
+        let list = navigator.onLine === false && await saved();
+        if (list) return list;
+        try { list = await db.collection(kind).where('userId', '==', uid).limit(48).get({source: 'server'}); }
+        catch (failed) {
+            list = await saved();
+            if (list) return list;
+            throw failed;
+        }
         return list.docs.map(doc => ({id: doc.id, doc, time: rajanPhotoTime(doc)})).sort((a, b) => b.time - a.time || 0);
     }
 }
@@ -174,7 +187,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v63');
+            const worker = new Worker('js/docs-worker.js?v=social-v64');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -245,6 +258,8 @@ async function rajanDocs(name, {where, order, limit, after}) {
         return answer.filter(row => row.document).map(row => rajanDocFrom(row.document));
     } catch (error) {
         console.warn('Direct read:', error);
+        // The library would try for ten seconds first.
+        if (navigator.onLine === false) throw Object.assign(new Error('No connection'), {code: 'unavailable'});
         let query = db.collection(name);
         if (where) query = query.where(...where);
         query = order ? query.orderBy(order, 'desc') : query.orderBy(firebase.firestore.FieldPath.documentId());
@@ -260,11 +275,18 @@ async function rajanPhotoDoc(id) {
             {headers: {Authorization: 'Bearer ' + await rajanSocialUser().getIdToken()}}, 45000, RAJAN_PICTURES.posts);
         return rajanDocFrom(answer);
     } catch (error) {
+        const kept = navigator.onLine === false && await keptRajanPhoto(id);
+        if (kept) return kept;
         // A deleted photo ends here too. The library tells it apart from a failed read.
-        return ref.get();
+        return ref.get().catch(async failed => await keptRajanPhoto(id) || Promise.reject(failed));
     }
 }
-function rajanContentDoc(kind, id) { return kind === 'posts' ? rajanPhotoDoc(id) : db.collection(kind).doc(id).get(); }
+async function rajanContentDoc(kind, id) {
+    if (kind === 'posts') return rajanPhotoDoc(id);
+    const saved = async () => kind === 'reels' && (await savedRajanList('shorts')).find(doc => doc.id === id);
+    return navigator.onLine === false && await saved() || db.collection(kind).doc(id).get()
+        .catch(async error => await saved() || Promise.reject(error));
+}
 
 // ================= OPENING =================
 // The profile and the first photos of the last visit stay on this device, so that the app opens
@@ -309,6 +331,8 @@ async function clearRajanStart() {
     clearTimeout(rajanStartTimer);
     rajanStart = null;
     rajanLists.clear();
+    rajanCopyTimers.forEach(timer => clearTimeout(timer));
+    await clearRajanVideos();
     try { await window.caches?.delete(RAJAN_START); } catch { /* There was nothing to remove. */ }
 }
 
@@ -318,6 +342,7 @@ async function clearRajanStart() {
 
 const rajanLists = new Map();
 const rajanCopyTimers = new Map();
+const RAJAN_COPIES = {messages: 12, items: 60, member: 40, comments: 40, story: 15};
 // Faces and usernames that were already looked up.
 const rajanKnown = {avatars: {}};
 
@@ -338,9 +363,12 @@ function keepRajanCopy(name, value) {
             if (auth.currentUser?.uid !== uid) return;
             const store = await window.caches.open(RAJAN_START);
             await store.put(rajanStartKey(uid) + '/' + name, new Response(JSON.stringify(value())));
-            // Messages of the chats that were opened last.
-            const chats = (await store.keys()).filter(({url}) => url.includes('/messages-'));
-            for (const old of chats.slice(0, Math.max(0, chats.length - 12))) await store.delete(old);
+            // Only of the chats, profiles, comments and stories that were opened last.
+            const kind = name.split('-')[0];
+            if (RAJAN_COPIES[kind]) {
+                const copies = (await store.keys()).filter(({url}) => url.includes('/' + kind + '-'));
+                for (const old of copies.slice(0, Math.max(0, copies.length - RAJAN_COPIES[kind]))) await store.delete(old);
+            }
             if (auth.currentUser?.uid !== uid) await clearRajanStart();
         } catch (error) { console.warn('Saved copy:', error); }
     }, 1500));
