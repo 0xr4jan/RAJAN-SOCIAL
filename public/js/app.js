@@ -824,6 +824,9 @@ function addRajanActivity(card, kind, contentId, data) {
         });
         const form = element('div', null, 'comment-form');
         form.append(input, send);
+        rajanLets(data.userId, 'comments').then(may => {
+            if (!may) form.replaceChildren(element('p', 'This account limits who can comment.', 'muted'));
+        });
         if (sheet) {
             const top = element('header');
             top.append(element('h2', 'Comments'), rajanSocialButton('Close', () => comments.close()));
@@ -3247,7 +3250,7 @@ function showMessages() {
             const preview = element('span', null, 'preview');
             preview.append(element('span', data.lastMessage
                 ? (data.lastSenderId === current.uid ? "You: " : "") + data.lastMessage
-                : "No messages yet"));
+                : data.lastSenderId && data.usernames?.[otherUid] !== RAJAN_LEFT ? "Message deleted" : "No messages yet"));
             if (messageAt) preview.append(' · ' + rajanAgo(messageAt));
 
             const text = element('span', null, 'chat-text');
@@ -3387,6 +3390,12 @@ async function showChat(chatId, otherUsername, known) {
             [`lastReadAt.${current.uid}`]: firebase.firestore.FieldValue.serverTimestamp()
         });
         loadChatMessages(chatId);
+        rajanMayWrite(chatSnap.data()).then(may => {
+            if (may || !chatText.isConnected) return;
+            const bar = chatText.parentElement;
+            bar.classList.add("request-bar");
+            bar.replaceChildren(element("p", "This account does not take messages from you."));
+        });
         await receipt;
     } catch (error) {
         if (rajanActiveChatId !== chatId || auth.currentUser?.uid !== current.uid) return;
@@ -3417,7 +3426,7 @@ function loadChatMessages(chatId, request) {
     const docs = new Map();
     let latest = [], chatData = null, oldest = null;
     let active = true, loading = false, more = false, firstPage = true;
-    let receiptPending = 0, seen = null, newestId = null, endHeight = 0;
+    let receiptPending = 0, showsSeen = false, ownMenus = false, seen = null, newestId = null, endHeight = 0;
     const valid = () => active && area.isConnected && rajanActiveChatId === chatId
         && auth.currentUser?.uid === current.uid;
     const oldestButton = element("button", "Load older messages", "chat-older");
@@ -3428,7 +3437,7 @@ function loadChatMessages(chatId, request) {
         oldestButton.textContent = loading ? "Loading..." : "Load older messages";
     };
     function paintSeen() {
-        if (!valid() || !chatData) return;
+        if (!valid() || !chatData || !showsSeen) return;
         const other = (chatData.members || []).find(id => id !== current.uid);
         const readAt = rajanTimeValue(chatData.lastReadAt?.[other]);
         const lastOwn = [...docs.values()].reverse().find(doc => doc.data().senderId === current.uid &&
@@ -3476,6 +3485,8 @@ function loadChatMessages(chatId, request) {
             line.className = data.senderId === current.uid ? "own" : "";
             line.classList.toggle("sending", !data.createdAt);
             appendRajanText(line, data.text || "");
+            if (ownMenus && data.senderId === current.uid && data.createdAt)
+                addRajanMessageMenu(line, chatId, doc.id, () => { docs.delete(doc.id); latest = latest.filter(({id}) => id !== doc.id); render("stay"); });
             rows.set(doc.id, line);
             area.append(line);
         }
@@ -3484,6 +3495,9 @@ function loadChatMessages(chatId, request) {
             : scroll === "older" ? previousY + document.body.scrollHeight - previousHeight : previousY);
         if (scroll === "end") endHeight = window.innerHeight;
     }
+    // Both wait for the privacy choices, which the conversation does not.
+    rajanShowsSeen(chatId.split("_").find(id => id !== current.uid)).then(on => { showsSeen = on; paintSeen(); });
+    rajanPrivacyOn().then(on => { ownMenus = on; if (on && docs.size) render("stay"); });
     oldestButton.onclick = async () => {
         if (!valid() || !more || loading || !oldest) return;
         loading = true; updateButton();
@@ -3534,6 +3548,10 @@ function loadChatMessages(chatId, request) {
         // The server's answer replaces the saved messages.
         if (firstPage && !partial) docs.clear();
         latest = snapshot.docs;
+        // The list holds the newest messages. One that left it is either older than all of them, or was deleted.
+        const from = latest.length === pageSize ? rajanTimeValue(latest[0].data().createdAt) : 0;
+        for (const {type, doc} of snapshot.docChanges())
+            if (type === "removed" && !latest.some(({id}) => id === doc.id) && rajanTimeValue(doc.data().createdAt) >= from) docs.delete(doc.id);
         const newest = latest.at(-1);
         // A member who scrolled up to read keeps their place, unless they just sent a message. The screen is
         // shorter while the keyboard is open, so its height at the last jump to the end counts as well.
@@ -3575,7 +3593,12 @@ async function deliverRajanMessage(chatRef, text) {
         lastMessageAt: firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
-    await batch.commit();
+    try { await batch.commit(); }
+    catch (error) {
+        if (error.code === "permission-denied" && !await rajanMayWrite((await chatRef.get()).data()))
+            throw new Error("This account does not take messages from you.");
+        throw error;
+    }
 }
 
 async function sendChatMessage(chatId) {
@@ -3638,6 +3661,7 @@ async function peopleList(uid,field) {
     const more=rajanSocialButton('Show more',load);
     d.append(rows,more);
     let cursor;
+    const removable=inbound&&uid===auth.currentUser?.uid&&await rajanPrivacyOn();
     async function load(){
         let q=db.collection('follows').where(field,'==',uid).limit(15);
         if(cursor) q=q.startAfter(cursor);
@@ -3652,6 +3676,11 @@ async function peopleList(uid,field) {
             person.append(rajanAvatar(names[i],id),rajanName(id,names[i]||'unknown','@'));
             row.append(person);
             addRajanFollow(row,id);
+            if(removable) row.append(rajanSocialButton('Remove',async()=>{
+                if(!confirm('Remove @'+(names[i]||'unknown')+' from your followers? They are not told, and can follow you again. To stop that, block them.')) return;
+                await db.collection('follows').doc(id+'_'+uid).delete();
+                row.remove();
+            }));
             rows.append(row);
         });
         cursor=snap.docs.at(-1);more.hidden=snap.size<15;

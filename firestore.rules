@@ -44,6 +44,33 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('leavingAt', null) != null;
     }
 
+    // What a member chose in privacy/{uid}. Without a choice everyone may message and comment.
+    function lets(uid, kind) {
+      let path = /databases/$(database)/documents/privacy/$(uid);
+      let choice = exists(path) ? get(path).data.get(kind, 'everyone') : 'everyone';
+      return ownUser(uid) || choice == 'everyone'
+        || (choice == 'following' && exists(/databases/$(database)/documents/follows/$(uid + '_' + request.auth.uid)));
+    }
+
+    // A chat that the other member has opened or accepted goes on, whatever they choose later.
+    function takesMessages(chat) {
+      let other = chat.members[0] == request.auth.uid ? chat.members[1] : chat.members[0];
+      return other in chat.get('lastReadAt', {}) || lets(other, 'messages');
+    }
+
+    // Other members can read these choices, so that their app can say why they cannot write.
+    match /privacy/{uid} {
+      allow get: if verified() && notBlockedBy(uid);
+      allow create, update: if verified() && ownUser(uid)
+        && request.resource.data.keys().hasOnly(['messages', 'comments', 'seen', 'updatedAt'])
+        && request.resource.data.get('messages', 'everyone') in ['everyone', 'following', 'nobody']
+        && request.resource.data.get('comments', 'everyone') in ['everyone', 'following', 'nobody']
+        && request.resource.data.get('seen', true) is bool
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && ownUser(uid);
+      allow list: if false;
+    }
+
     // A paid membership that has not ended yet.
     function premium(uid) {
       let path = /databases/$(database)/documents/premium/$(uid);
@@ -326,9 +353,14 @@ service cloud.firestore {
           || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'lastMessageAt', 'updatedAt'])
             && validMessage(request.resource.data.lastMessage)
             && unblockedPair(resource.data.members)
+            && takesMessages(resource.data)
             && request.resource.data.lastSenderId == request.auth.uid
             && request.resource.data.lastMessageAt == request.time
             && request.resource.data.updatedAt == request.time)
+          // Who takes back the newest message also takes its text out of the chat list.
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage'])
+            && resource.data.get('lastSenderId', '') == request.auth.uid
+            && request.resource.data.lastMessage == '')
           || leavesChat()
         );
       // The last of the two to leave removes the chat itself.
@@ -343,12 +375,13 @@ service cloud.firestore {
         allow read: if memberOfParent();
         allow create: if memberOfParent()
           && unblockedPair(get(/databases/$(database)/documents/chats/$(chatId)).data.members)
+          && takesMessages(get(/databases/$(database)/documents/chats/$(chatId)).data)
           && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
           && request.resource.data.senderId == request.auth.uid
           && validMessage(request.resource.data.text)
           && request.resource.data.createdAt == request.time;
         allow update: if false;
-        allow delete: if memberOfParent() && resource.data.senderId == request.auth.uid && leaving();
+        allow delete: if memberOfParent() && resource.data.senderId == request.auth.uid;
       }
     }
 
@@ -653,6 +686,7 @@ service cloud.firestore {
       allow list: if verified() && visibleContent(kind, contentId)
         && request.query.limit <= 101;
       allow create: if verified() && openContent(kind, contentId)
+        && lets(get(/databases/$(database)/documents/$(kind)/$(contentId)).data.userId, 'comments')
         && request.resource.data.keys().hasOnly(['userId', 'username', 'text', 'createdAt'])
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.username == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', 'User')
@@ -682,12 +716,9 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.resource.data.followingId))
         && unblockedPair([request.auth.uid, request.resource.data.followingId])
         && request.resource.data.createdAt == request.time;
-      // Blocking someone also removes them as a follower.
+      // Either side can end it: unfollow, or remove a follower.
       allow delete: if verified()
-        && (resource.data.followerId == request.auth.uid
-          || (resource.data.followingId == request.auth.uid
-            && (leaving()
-              || existsAfter(/databases/$(database)/documents/blocks/$(request.auth.uid + '_' + resource.data.followerId)))));
+        && (resource.data.followerId == request.auth.uid || resource.data.followingId == request.auth.uid);
       allow update: if false;
     }
 

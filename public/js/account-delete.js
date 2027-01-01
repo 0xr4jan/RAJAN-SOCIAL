@@ -119,7 +119,7 @@ async function deleteRajanData(user, tell) {
     const visits = db.collection('profileVisits').doc(uid);
     for (const [name, field] of [['days', 'day'], ['named', 'at']]) await deleteRajanFound(visits.collection(name).orderBy(field), 31)
         .catch(error => { if (error.code !== 'permission-denied') throw error; });
-    for (const name of ['supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
+    for (const name of ['privacy', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
 }
 
 function forgetRajanAccountHere(uid) {

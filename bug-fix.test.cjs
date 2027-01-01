@@ -60,6 +60,7 @@ test('friend reel found beyond first 100, with older-page navigation',async()=>{
  fn(document.querySelector('main'),new Set(['friend']));await new Promise(resolve=>setImmediate(resolve));assert.equal(document.querySelector('article')?.dataset.id,'friend-reel');
 });
 
+const privacyStub={rajanShowsSeen:()=>({then:cb=>cb(true)}),rajanPrivacyOn:()=>({then:cb=>cb(false)}),addRajanMessageMenu(){}};
 test('Seen updates when only the parent receipt changes; older history is accessible',async()=>{
  const {window}=new JSDOM('<main id="chatMessages"></main>');
  let parentCallback,msgCallback,unsubs=0,scrolls=0,reads=0;
@@ -68,7 +69,7 @@ test('Seen updates when only the parent receipt changes; older history is access
  const query={limitToLast:()=>({onSnapshot:(_,cb)=>{msgCallback=heard(cb);return ()=>unsubs++}}),endBefore:cursor=>({limitToLast:()=>({get:async()=>({docs:messages.slice(0,messages.indexOf(cursor))})})})};
  const ref={onSnapshot:cb=>{parentCallback=cb;return ()=>unsubs++},collection:()=>({orderBy:()=>query}),update:async()=>reads++};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{scrollTo:()=>scrolls++,scrollY:0},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
+ const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,...privacyStub,savedRajanList:async()=>[],keepRajanList(){}},'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
  api.loadChatMessages('a_b',false);
  parentCallback({exists:true,data:()=>({members:['a','b'],lastReadAt:{}})});
  msgCallback({docs:messages.slice(-100)});
@@ -272,7 +273,7 @@ test('a message that is still saving stays last, and new messages do not move a 
  const query={limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})};
  const ref={onSnapshot:()=>()=>{},collection:()=>({orderBy:()=>query}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:page,db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,...privacyStub,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p')].map(p=>p.textContent);
  const old=[message('m1','b',1),message('m2','a',2)];
  show({docs:old});assert.equal(page.scrollY,5000);
@@ -288,7 +289,7 @@ test('a chat that looks missing for a moment keeps its messages',()=>{
  const stamp=n=>({toMillis:()=>n}),message=(id,at)=>({id,data:()=>({senderId:'a',text:id,createdAt:stamp(at)})});
  const ref={onSnapshot:cb=>{chat=cb;return ()=>{}},collection:()=>({orderBy:()=>({limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})})}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{innerHeight:800,scrollY:0,scrollTo(){}},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,...privacyStub,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p,small')].map(node=>node.textContent);
  // Firestore reports this when the read receipt is saved before the chat itself has arrived.
  show({docs:[message('m1',1)]});chat({exists:false,metadata:{fromCache:false},data:()=>undefined});
@@ -323,7 +324,7 @@ test('followers that come after a page of blocked accounts are found',async()=>{
  const follows=[...Array.from({length:15},(_,i)=>'blocked'+i),'friend'].map(followerId=>({data:()=>({followerId})}));
  const from=start=>({limit:n=>({get:async()=>{const docs=follows.slice(start,start+n);return {docs,size:docs.length}},startAfter:last=>from(follows.indexOf(last)+1).limit(n)})});
  const env={db:{collection:()=>({where:()=>from(0)})},panel:()=>document.body,element:node,rajanSocialButton:text=>node('button',text),rajanAvatar:()=>node('span'),handleFor:async id=>id,rajanName:(uid,name,before)=>node('strong',before+name),rajanBlocked:id=>id.startsWith('blocked'),publicCard(){},addRajanFollow(){}};
- await run(snippet('async function peopleList(','// Read existing activity'),env,'peopleList')('a','followingId');
+ await run(snippet('async function peopleList(','// Read existing activity'),{auth:{currentUser:{uid:'b'}},...env},'peopleList')('a','followingId');
  assert.match(document.body.textContent,/@friend/);assert.doesNotMatch(document.body.textContent,/No accounts yet/);
 });
 test('Follow and Like do what the button says, also when the stored state differs',async()=>{

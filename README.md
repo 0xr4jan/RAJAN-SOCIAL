@@ -201,6 +201,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V68 | More for Premium: chat themes, creator analytics, support questions and more story designs; for Premium Plus also frames and backgrounds on the profile, profile visits (totals, and names only of visitors who allow it) and a Shorts editor with clips, transitions, filters, text and speed. Support, visits, frames and backgrounds need the newest Firestore rules |
 | V69 | While no UPI number is saved, the Premium screen tells moderators so and opens the place to enter it |
 | V71 | The Premium payment step opens PhonePe, Paytm, Google Pay or Navi with the UPI ID copied, and hands a QR code with the amount to any UPI app (drawn on the phone by qr.js) |
+| V72 | Members choose who can message them and who can comment (enforced by the rules), can hide Seen, take back a sent message, remove a follower, and save a copy of their data as one file made on the phone (Settings > Your data). Needs a publish of `firestore.rules`; until then only the copy is offered |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
