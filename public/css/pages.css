@@ -1,0 +1,11 @@
+/* Privacy Policy, Terms, Child safety and Delete account. */
+body { max-width: 720px; margin: auto; padding: 20px 16px 48px; font-size: 17px; line-height: 1.6; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+nav a { display: grid; place-items: center; min-height: 44px; padding: 0 18px; border-radius: 16px; background: var(--surface); font-weight: 600; text-decoration: none; }
+main { margin-bottom: 20px; padding: 22px 20px; border-radius: 32px; background: var(--surface); }
+h1 { font-size: 30px; }
+h2 { margin: 26px 0 6px; color: var(--aqua); font-size: 21px; }
+p { margin-bottom: 10px; }
+ul { margin: 0 0 10px; padding-left: 22px; }
+li { margin-bottom: 7px; }
+a { overflow-wrap: anywhere; }

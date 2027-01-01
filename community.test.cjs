@@ -205,6 +205,9 @@ const setup = async (handle, withCode) => {
     await auth.applyActionCode(item.oobCode);
     await api.login();
   }
+  await wait(() => find('I agree'));
+  check(!el('#feed'), 'nobody gets in before accepting the terms');
+  await find('I agree').onclick();
   await wait(() => el('#feed'));
   c.uid = auth.currentUser.uid;
   check(
