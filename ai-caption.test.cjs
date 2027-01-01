@@ -52,7 +52,7 @@ const post = async (action, body, admin) => (await fetch('http://' + authHost + 
 const member = async (name, verified = true) => {
   const { idToken, localId } = await post('signUp', { email: name + '@ai.test', password: 'secret12', returnSecureToken: true });
   if (verified) await post('update', { localId, emailVerified: true }, true);
-  return { localId, idToken, ask: (body) => send(idToken, body) };
+  return { localId, idToken, ask: (body) => send(idToken, body), write: (body) => send(idToken, JSON.stringify({ task: 'ideas', text: 'chai', language: 'hi', ...body })) };
 };
 const everyone = (count) => fetch(documents + '/aiCaptions/everyone', {
   method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
@@ -63,7 +63,7 @@ beforeEach(() => { asked.length = 0; logged.length = 0; Object.assign(state, { s
 
 test('a member gets three captions, and Cloudflare gets the picture without who they are', async () => {
   const user = await member('one');
-  assert.deepEqual(await user.ask({ hint: 'Goa trip' }), { status: 200, captions: ['एक', 'दो', 'तीन'], left: 9 });
+  assert.deepEqual(await user.ask({ hint: 'Goa trip' }), { status: 200, captions: ['एक', 'दो', 'तीन'], left: 14 });
   const [{ url, token, model, chat_template_kwargs, messages }] = asked;
   assert.equal(url, 'https://api.cloudflare.com/client/v4/accounts/account/ai/v1/chat/completions');
   assert.equal(token, 'Bearer secret-token');
@@ -81,6 +81,22 @@ test('numbers, quotes and a cut-off line are removed, and NONE means no idea', a
   state.ai = answer('NONE');
   assert.equal((await user.ask()).error, 'none');
 });
+test('the assistant gets only the typed text, and shares the daily limit with captions', async () => {
+  const user = await member('writer');
+  state.ai = answer('एक\nदो\nतीन\nचार\nपाँच\nछह');
+  assert.deepEqual(await user.write({ text: ' चाय ' }), { status: 200, answers: ['एक', 'दो', 'तीन', 'चार', 'पाँच'], left: 14 });
+  const [, question] = asked[0].messages;
+  assert.match(question.content, /five different ideas.*Hindi[^]*"चाय"/);
+  assert.doesNotMatch(JSON.stringify(asked), new RegExp(user.localId + '|ai\\.test'));
+  state.ai = answer('#chai #tea');
+  assert.deepEqual((await user.write({ task: 'tags', text: 'chai' })).answers, ['#chai #tea']);
+  assert.equal((await user.ask()).left, 12);
+  state.ai = answer('NONE');
+  assert.equal((await user.write({ task: 'better', text: 'x' })).error, 'none');
+  asked.length = 0;
+  for (const body of [{ task: 'other' }, { task: 'constructor' }, { task: null }, { text: '  ' }, { text: 5 }, { text: 'a'.repeat(501) }, { language: 'fr' }]) assert.equal((await user.write(body)).error, 'input');
+  assert.equal(asked.length, 0);
+});
 test('strangers, unverified members and bad requests never reach the AI', async () => {
   const user = await member('strict');
   assert.equal((await send('', {})).status, 401);
@@ -91,17 +107,17 @@ test('strangers, unverified members and bad requests never reach the AI', async 
   assert.equal((await user.ask({ pictures: ['/9j/' + 'A'.repeat(900000)] })).status, 413);
   assert.equal(asked.length, 0);
 });
-test('ten a day per member, also when sent together, and ten more the next day', async () => {
+test('fifteen a day per member, also when sent together, and more the next day', async () => {
   const user = await member('limit');
   let given = 0;
-  for (let round = 0; round < 15 && given < 10; round++) {
+  for (let round = 0; round < 20 && given < 15; round++) {
     given += (await Promise.all([1, 2, 3].map(() => user.ask()))).filter((result) => result.captions).length;
   }
-  assert.equal(given, 10);
-  assert.equal(asked.length, 10);
+  assert.equal(given, 15);
+  assert.equal(asked.length, 15);
   assert.equal((await user.ask()).error, 'limit');
   state.skew = 24 * 3600e3;
-  assert.equal((await user.ask()).left, 9);
+  assert.equal((await user.ask()).left, 14);
 });
 test('everyone together stops at the free amount', async () => {
   const user = await member('full');
@@ -121,7 +137,7 @@ test('a failed answer does not count, and the log holds no picture', async () =>
   assert.equal(logged.length, 3);
   assert.doesNotMatch(logged.join(), /9j|secret/);
   state.ai = answer('a\nb\nc');
-  assert.equal((await user.ask()).left, 9);
+  assert.equal((await user.ask()).left, 14);
 });
 test('the app learns whether it is set up, and only the app may read it', async () => {
   const get = async (origin) => handler(new Request('https://mock.test/', { headers: { Origin: origin } }));
@@ -135,7 +151,7 @@ test('the app learns whether it is set up, and only the app may read it', async 
 
 // The app's side. Pictures are made in a real browser only, so they are replaced here.
 const app = ({ ready = true, agree = true, result = { captions: ['A', 'B', 'C'], left: 9 } } = {}) => {
-  const { window } = new JSDOM('<input type="file" id="media"><textarea id="caption"></textarea><main></main>', { url: 'https://example.test/' });
+  const { window } = new JSDOM('<input type="file" id="media"><textarea id="caption" maxlength="2000"></textarea><main></main>', { url: 'https://example.test/' });
   const { document } = window, sent = [], asks = [];
   const file = { name: 'a.jpg' };
   Object.defineProperty(document.getElementById('media'), 'files', { value: [file], configurable: true });
@@ -144,11 +160,17 @@ const app = ({ ready = true, agree = true, result = { captions: ['A', 'B', 'C'],
     auth: { currentUser: { uid: 'a', getIdToken: async () => 'token' } }, confirm: (text) => { asks.push(text); return agree; },
     fetch: async (url, options) => { if (options.method !== 'POST') return Response.json({ ready }); sent.push(JSON.parse(options.body)); return Response.json(result); },
   };
+  const element = (tag, text, name) => Object.assign(document.createElement(tag), { ...(text != null && { textContent: text }), ...(name && { className: name }) });
+  Object.assign(names, {
+    element, rajanIcon: () => '', alert: (text) => asks.push(text), navigator: {},
+    rajanSocialButton: (text, action) => { const button = element('button', text); button.onclick = () => action(button); return button; },
+    panel: () => { const view = element('dialog'); view.close = () => view.remove(); document.body.append(view); return view; },
+  });
   const api = Function(...Object.keys(names), readFileSync('public/js/ai-caption.js', 'utf8') +
-    '\nrajanAiPictures = async () => ["/9j/"]; return { rajanAiCaption, askRajanAi };')(...Object.values(names));
+    '\nrajanAiPictures = async () => ["/9j/"]; return { rajanAiCaption, askRajanAi, offerRajanAssistant, openRajanAssistant };')(...Object.values(names));
   document.querySelector('main').innerHTML = api.rajanAiCaption('photo');
   const box = document.querySelector('.ai-caption'), input = document.getElementById('caption');
-  return { document, box, input, sent, asks, ideas: () => [...box.querySelectorAll('.ai-ideas button')], status: () => box.querySelector('p').textContent,
+  return { api, document, box, input, sent, asks, ideas: () => [...box.querySelectorAll('.ai-ideas button')], status: () => box.querySelector('p').textContent,
     choose: async () => { document.getElementById('media').dispatchEvent(new window.Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 20)); },
     ask: () => api.askRajanAi(box.querySelector('.ai-ask button'), 'hi') };
 };
@@ -184,8 +206,52 @@ test('a tapped idea fills the caption, and the member\'s own words stay', async 
 test('limits and failures are explained', async () => {
   const page = app({ result: { error: 'limit' } });
   await page.ask();
-  assert.match(page.status(), /10 sujhaav/);
+  assert.match(page.status(), /15 AI jawab/);
   const other = app({ result: { error: 'ai' } });
   await other.ask();
   assert.match(other.status(), /Apna caption/);
+});
+
+const assistant = (options) => {
+  const page = app({ result: { answers: ['A', 'B'], left: 8 }, ...options });
+  const find = (text) => [...page.document.querySelectorAll('dialog button')].find((button) => button.textContent === text);
+  const press = async (text) => { find(text).onclick(); await new Promise((r) => setTimeout(r, 20)); };
+  return { ...page, find, press, open: () => page.api.openRajanAssistant('photo'), topic: () => page.document.getElementById('aiTopic') };
+};
+test('the AI Assistant button shows only when the service is set up', async () => {
+  const on = app(), off = app({ ready: false });
+  await on.api.offerRajanAssistant(); await off.api.offerRajanAssistant();
+  assert.equal(on.document.querySelector('.ai-open').hidden, false);
+  assert.equal(off.document.querySelector('.ai-open').hidden, true);
+});
+test('an idea leads to text, and the text goes into the caption', async () => {
+  const page = assistant();
+  page.open();
+  await page.press('हिंदी');
+  assert.equal(page.sent.length, 0);
+  page.topic().value = 'chai';
+  await page.press('हिंदी');
+  assert.deepEqual(page.sent[0], { task: 'ideas', text: 'chai', language: 'hi' });
+  await page.press('Is par text likho');
+  assert.deepEqual(page.sent[1], { task: 'write', text: 'A', language: 'hi' });
+  assert.equal(page.asks.length, 1);
+  await page.press('Caption mein lagayein');
+  assert.equal(page.input.value, 'A');
+  assert.equal(page.document.querySelector('dialog'), null);
+});
+test('the assistant starts from the caption, adds hashtags after it and never replaces it unasked', async () => {
+  const page = assistant();
+  page.input.value = 'my words';
+  page.open();
+  await page.press('English');
+  assert.deepEqual(page.sent[0], { task: 'better', text: 'my words', language: 'en' });
+  await page.press('Hashtag');
+  await page.press('English');
+  await page.press('Caption mein jodein');
+  assert.equal(page.input.value, 'my words\nA');
+  const no = assistant({ agree: false });
+  no.input.value = 'mine';
+  no.open();
+  await no.press('English');
+  assert.equal(no.sent.length, 0);
 });
