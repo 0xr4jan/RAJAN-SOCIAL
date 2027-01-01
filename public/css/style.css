@@ -666,6 +666,7 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .premium-request small { display: block; color: var(--muted); font-size: 14px; }
 .premium-request div { display: flex; gap: 8px; margin-top: 8px; }
 .premium-request button { flex: 1; min-height: 44px; border-radius: 14px; background: var(--fill); font-weight: 600; }
+.premium-soon + .primary { width: 100%; min-height: 50px; margin-top: 10px; border-radius: 16px; font-weight: 600; }
 .premium-soon + h3 { margin-top: 16px; }
 .premium-soon { padding: 14px; border-radius: 16px; background: var(--fill); text-align: center; }
 /* Choices from the settings screen */
