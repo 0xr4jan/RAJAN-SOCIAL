@@ -154,7 +154,7 @@ function findRajanPeople(people, asked, follows = []) {
     return people.map(person => {
         const user = plain(person.user), names = rajanWordsOf(person.user);
         // A username counts more than the same word in a real name.
-        const points = Math.max(score({user: names}), asked.member ? 0 : score({user: [...names, ...rajanWordsOf(person.name)]}) * .8, user === plain(whole) ? 12 : user.startsWith(plain(whole)) ? 8 : 0);
+        const points = Math.max(score({user: names}), asked.member ? 0 : score({user: [...names, ...rajanWordsOf(person.name)]}) * .8, user === plain(whole) ? 12 : user.startsWith(plain(whole)) ? 9.5 : 0);
         return {person, points: points && points + (follows.includes(person.uid) ? .5 : 0)};
     }).filter(({points}) => points).sort((a, b) => b.points - a.points || (a.person.user < b.person.user ? -1 : 1)).map(({person}) => person);
 }

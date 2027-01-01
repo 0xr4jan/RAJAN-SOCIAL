@@ -41,7 +41,7 @@ GitHub Pages (public/)
                      +--> Private rajan-reels bucket
                           Signed upload and temporary playback URLs
                email-otp: email verification code delivery (optional setup)
-               ai-caption: caption ideas from Cloudflare Workers AI (optional setup)
+               ai-caption: caption ideas and help with posts from Cloudflare Workers AI (optional setup)
 ```
 
 ## Project structure
