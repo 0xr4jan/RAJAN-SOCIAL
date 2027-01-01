@@ -36,7 +36,7 @@ function reel({writeFails=false,ambiguous=false,deleteFails=false,storageFails=f
  Object.defineProperty(window.document.querySelector('input[type=file]'),'files',{value:[{type:'video/mp4',size:1000}]});
  const stored=new Set(initial?[path]:[]),alerts=[];let metadata=initial,failStorage=storageFails;
  const ref={id:'r1',get:async()=>({exists:metadata,data:()=>({userId:'a',storagePath:path})}),set:async()=>{if(ambiguous)metadata=true;if(writeFails)throw Error('write failed');metadata=true},delete:async()=>{if(deleteFails)throw Error('delete failure');metadata=false}};
- const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},startRajanSaving:()=>()=>{},forgetRajanShort:()=>{},dropRajanPromo:()=>{},alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
+ const api=run(snippet('function rajanReelCleanupKey(','// Sound choice'),{document:window.document,localStorage:window.localStorage,auth:{currentUser:{uid:'a'}},confirm:()=>true,db:{collection:c=>c==='users'?{doc:()=>({get:async()=>({exists:true,data:()=>({})})})}:{doc:()=>ref}},firebase,addRajanCounted:(kind,ref,data)=>ref.set(data),uploadGalleryVideo:async()=>{stored.add(path);return path},validRajanStoragePath:p=>p===path,rajanReelRequest:async(u,req)=>{if(failStorage)throw Error('storage down');stored.delete(req.path)},startRajanSaving:()=>()=>{},forgetRajanShort:()=>{},dropRajanPromo:()=>{},dropRajanCollab:()=>{},myRajanCollabs:()=>({on:false}),alert:m=>alerts.push(m),console:quiet,showReels:()=>{}},'{uploadRajanReel,deleteRajanReel,retryRajanReelCleanup}');
  return {api,stored,alerts,metadata:()=>metadata,restore:()=>failStorage=false,localStorage:window.localStorage};
 }
 test('failed metadata publication cleans orphan video',async()=>{
@@ -56,8 +56,8 @@ test('friend reel found beyond first 100, with older-page navigation',async()=>{
  const document=new JSDOM('<main id="reelsList"></main>').window.document;
  const docs=[...Array.from({length:100},(_,i)=>({id:'u'+i,data:()=>({userId:'other'})})),{id:'friend-reel',data:()=>({userId:'friend'})}];
  const query={limit:n=>({onSnapshot:cb=>{cb({docs:docs.slice(0,n),docChanges:()=>[],metadata:{fromCache:false}});return ()=>{}}}),startAfter:cursor=>({limit:n=>({get:async()=>({docs:docs.slice(docs.indexOf(cursor)+1,docs.indexOf(cursor)+1+n)})})})};
- const fn=run(snippet('function loadRajanFriendsPages(','const RAJAN_SITE'),{document,rajanReelsTab:'friends',rajanReelsUnsub:null,db:{collection:()=>({orderBy:()=>query})},rajanPhotoTime:()=>1,watchRajanList:(q,draw)=>q.onSnapshot(draw),keepRajanShort:(list,change)=>change(),RAJAN_NOT_LOADED:'',rajanLoadError:()=>'',stopCinema:()=>{},element:(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e},rajanReelCard:doc=>{const e=document.createElement('article');e.dataset.id=doc.id;return e},alert:assert.fail},'loadRajanFriendsPages');
- fn(document.querySelector('main'),new Set(['friend']));await new Promise(resolve=>setImmediate(resolve));assert.equal(document.querySelector('article')?.dataset.id,'friend-reel');
+ const fn=run(snippet('function loadRajanFriendsPages(','const RAJAN_SITE'),{document,rajanReelsTab:'friends',rajanReelsUnsub:null,db:{collection:()=>({orderBy:()=>query})},rajanPhotoTime:()=>1,rajanCollabPartner:id=>id==='u5'?'friend':'',learnRajanCollab:async()=>{},watchRajanList:(q,draw)=>q.onSnapshot(draw),keepRajanShort:(list,change)=>change(),RAJAN_NOT_LOADED:'',rajanLoadError:()=>'',stopCinema:()=>{},element:(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e},rajanReelCard:doc=>{const e=document.createElement('article');e.dataset.id=doc.id;return e},alert:assert.fail},'loadRajanFriendsPages');
+ fn(document.querySelector('main'),new Set(['friend']));await new Promise(resolve=>setImmediate(resolve));assert.deepEqual([...document.querySelectorAll('article')].map(card=>card.dataset.id).sort(),['friend-reel','u5'],'also the Short of somebody else that a friend made with them');
 });
 
 test('Seen updates when only the parent receipt changes; older history is accessible',async()=>{
@@ -142,7 +142,7 @@ function signupFixture({existingAuth=false, existingProfile=null, taken=false, w
  }};
  const code=snippet('function rajanAuthError(','// ================= EMAIL CODE');
  // Replace the screen renderer in this focused test; UI behavior is covered separately.
- const api=run(code,{auth,db,document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,rajanInvitedBy:()=>'',firebase,console:quiet,alert:m=>alerts.push(m),keepRajanAccount(){},startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),openRajanStart:()=>home.push(1),checkRajanDevice:async()=>false,element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
+ const api=run(code,{auth,db,rajanNameTooClose:async()=>false,RAJAN_TOO_CLOSE:"",document:window.document,localStorage:window.localStorage,rajanPersistenceReady:Promise.resolve(),rajanAuthActionInProgress:false,rajanInvitedBy:()=>'',firebase,console:quiet,alert:m=>alerts.push(m),keepRajanAccount(){},startRajanOtp:async(u,intro)=>otp.push([u.uid,intro]),openRajanStart:()=>home.push(1),checkRajanDevice:async()=>false,element:(tag,title,cls)=>{const el=window.document.createElement(tag);el.textContent=title||'';el.className=cls||'';return el},location:{reload(){}}},'{signup,login,ensureRajanSignupProfile}');
  return {api,window,alerts,otp,home,writes,records,auth,deletes:()=>deletes};
 }
 test('existing authentication with missing profile safely completes signup using original credentials',async()=>{
@@ -583,4 +583,14 @@ test('QR codes stay as they were when a scanner read them (versions 1, 7 and 20)
  const print=text=>require('node:crypto').createHash('sha256').update(rajanQr(text).map(row=>row.map(Number).join('')).join()).digest('hex').slice(0,16);
  assert.equal(['A','upi://pay?pa=test@bank&am=99.00&cu=INR'.padEnd(120,'x'),'y'.repeat(660)].map(print).join(),'080dfd8bc82e899a,28ca043f66603110,ba23c68ab1fc1b78');
  assert.throws(()=>rajanQr('y'.repeat(700)),/too long/);
+});
+test('interests and links wait for the newest Firestore rules and do not hold back the bio',async()=>{
+ const code=['smart-profile','member'].map(name=>fs.readFileSync(__dirname+'/public/js/'+name+'.js','utf8')).join('\n');
+ const {window}=new JSDOM('',{url:'https://example.test/'});let old=true,saved;
+ const db={collection:()=>({doc:()=>({set:async data=>{if(old&&data.interests)throw Object.assign(Error('rules'),{code:'permission-denied'});saved=data}})})};
+ const api=run(code,{db,firebase,localStorage:window.localStorage,console:quiet,rajanWebsite:url=>/^https:/.test(url)?url:''},'{shareRajanProfileText,shareRajanSmartLater}');
+ const data={username:'a',displayName:'A',bio:'Hi',website:'',interests:['music','unknown'],links:[{title:'x',url:'javascript:1'}]};
+ await api.shareRajanProfileText('a',data);assert.equal(saved.bio,'Hi');assert.equal(saved.interests,undefined);
+ old=false;await api.shareRajanSmartLater('a',data);assert.deepEqual(saved.interests,['music']);assert.deepEqual(saved.links,[]);
+ saved=null;await api.shareRajanSmartLater('a',data);assert.equal(saved,null);
 });

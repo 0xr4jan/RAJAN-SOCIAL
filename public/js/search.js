@@ -355,11 +355,7 @@ function rajanPersonRow({uid, user, name}) {
     const profile = rajanSocialButton('', () => publicCard(uid));
     profile.className = 'person';
     const text = element('span', null, 'person-text');
-    const handle = element('strong', '@' + user);
-    handle.dataset.nameOf = uid;
-    handle.dataset.nameBefore = '@';
-    markRajanPremium(handle, uid);
-    text.append(handle);
+    text.append(rajanName(uid, user, '@'));
     if (name && rajanPlain(name) !== user) text.append(element('small', name));
     profile.append(rajanAvatar(user, uid), text);
     item.append(profile);

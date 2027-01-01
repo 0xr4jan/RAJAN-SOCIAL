@@ -42,6 +42,7 @@ function rajanBioMost() {
 function markRajanPremium(node, uid) {
     node.classList.toggle('premium-name', rajanIsPremium(uid));
     node.classList.toggle('plus-name', rajanIsPlus(uid));
+    markRajanVerified(node, uid);
 }
 
 // Everything on screen that depends on a membership.

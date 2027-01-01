@@ -19,7 +19,7 @@ for (const [name, selected, link, status, expected] of [
         document:{getElementById:id=>id.endsWith('Btn')?button:{files:[selected],value:id.endsWith('Url')?link:''}},
         db:{collection:()=>({doc:()=>({id:"reel",get:async()=>({exists:false}),set:async data=>writes.push(data)})})},
         firebase:{firestore:{FieldValue:{serverTimestamp:()=>1}}},
-        addRajanCounted:(kind,ref,data)=>ref.set(data),startRajanSaving:()=>()=>{},alert:m=>alerts.push(m),console:{error(){}},
+        addRajanCounted:(kind,ref,data)=>ref.set(data),startRajanSaving:()=>()=>{},myRajanCollabs:()=>({on:false}),alert:m=>alerts.push(m),console:{error(){}},
         fetch:async(url,opt)=>{
             calls.push([url,opt.headers.Authorization,JSON.parse(opt.body)]);
             return {ok:status!==401,status,json:async()=>({
@@ -60,6 +60,6 @@ test('delete owned private reel and metadata',async()=>{
     let exists=true;
     const db={collection:()=>({doc:()=>({get:async()=>({exists,data:()=>({userId:'me',storagePath:path})}),delete:async()=>{events.push('doc');exists=false}})})};
     const fetch=async(url,opt)=>{assert.equal(JSON.parse(opt.body).path,path);events.push('storage');return {ok:true,json:async()=>({success:true})}};
-    await Function('auth','fetch','db','confirm','alert','document','forgetRajanShort','dropRajanPromo',code+';return deleteRajanReel("reel",{})')(auth,fetch,db,()=>true,assert.fail,{querySelectorAll:()=>[]},()=>{},()=>{});
+    await Function('auth','fetch','db','confirm','alert','document','forgetRajanShort','dropRajanPromo','dropRajanCollab',code+';return deleteRajanReel("reel",{})')(auth,fetch,db,()=>true,assert.fail,{querySelectorAll:()=>[]},()=>{},()=>{},()=>{});
     assert.deepEqual(events,['doc','storage']);
 });

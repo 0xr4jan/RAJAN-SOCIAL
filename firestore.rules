@@ -56,6 +56,83 @@ service cloud.firestore {
       return exists(path) && get(path).data.get('plusUntil', timestamp.value(0)) > request.time;
     }
 
+    // ---- Verified and fake accounts (public/js/verify.js) ----
+
+    // A username without the usual tricks, the same as rajanNameShape() in the app.
+    function nameShape(name) {
+      return 's' + name.replace('_', '').replace('0', 'o').replace('[1i]', 'l').replace('3', 'e').replace('4', 'a')
+        .replace('5', 's').replace('7', 't').replace('offlclal|^real|real$', '');
+    }
+    function shapePath(name) {
+      return /databases/$(database)/documents/verifiedNames/$(nameShape(name));
+    }
+    // A new username must not look like the one of a verified account.
+    function freeShape(name) {
+      return !exists(shapePath(name)) || get(shapePath(name)).data.uid == request.auth.uid;
+    }
+    // A badge was given to a username, so it does not move to another one.
+    function noBadgeAfter(uid) {
+      let path = /databases/$(database)/documents/accountMarks/$(uid);
+      return !existsAfter(path) || getAfter(path).data.kind == 'fake';
+    }
+
+    // One mark per account: creator, business or fake. Everyone sees it, and only moderators give it.
+    match /accountMarks/{uid} {
+      // The protected name goes together with its badge.
+      function nameReleased() {
+        return resource == null || resource.data.username == '' || !existsAfter(shapePath(resource.data.username));
+      }
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 300;
+      allow create, update: if moderator()
+        && validUid(uid)
+        && exists(/databases/$(database)/documents/users/$(uid))
+        && request.resource.data.keys().hasOnly(['kind', 'name', 'username', 'by', 'updatedAt'])
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && ((request.resource.data.kind == 'fake' && request.resource.data.name == '' && request.resource.data.username == ''
+            && nameReleased())
+          || (request.resource.data.kind in ['creator', 'business']
+            && request.resource.data.name is string
+            && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 60
+            && validUsername(request.resource.data.username)
+            && get(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
+            && getAfter(shapePath(request.resource.data.username)).data.uid == uid));
+      allow delete: if (moderator() && nameReleased())
+        || (verified() && ownUser(uid) && (leaving() || (resource.data.kind != 'fake' && nameReleased())));
+    }
+
+    match /verifiedNames/{shape} {
+      allow get: if signedIn();
+      allow create, update: if moderator()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && validUid(request.resource.data.uid)
+        && (resource == null || resource.data.uid == request.resource.data.uid)
+        && nameShape(getAfter(/databases/$(database)/documents/accountMarks/$(request.resource.data.uid)).data.username) == shape;
+      allow delete: if moderator() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow list: if false;
+    }
+
+    // Requests for a badge, one per member. They name a public page, never a document.
+    match /verifyRequests/{uid} {
+      allow get: if (verified() && ownUser(uid)) || moderator();
+      allow list: if moderator() && request.query.limit <= 100;
+      allow create, update: if verified() && ownUser(uid)
+        && request.resource.data.keys().hasOnly(['kind', 'name', 'link', 'note', 'status', 'createdAt'])
+        && request.resource.data.kind in ['creator', 'business']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 60
+        && request.resource.data.link is string && request.resource.data.link.size() <= 200
+        && request.resource.data.link.matches('https://[^ ]+')
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time;
+      allow update: if moderator()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'refused';
+      allow delete: if (signedIn() && ownUser(uid)) || moderator();
+    }
+
     // Members see who is premium. Only moderators can give, extend or end a membership.
     match /premium/{uid} {
       allow get: if verified();
@@ -249,7 +326,7 @@ service cloud.firestore {
     // A new username takes its public name and gives the old one back in the same step,
     // so nobody can hold two names or one that belongs to somebody else.
     function validUsernameChange(userId, before, after) {
-      return verified() && !('leavingAt' in before)
+      return verified() && !('leavingAt' in before) && noBadgeAfter(userId)
         && validUsername(after.get('username', ''))
         && getAfter(/databases/$(database)/documents/usernames/$(after.username)).data.uid == userId
         && (before.get('username', '') == ''
@@ -285,6 +362,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid', 'username'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.username == username
+        && freeShape(username)
         && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == username;
       allow update: if false;
       // A name becomes free only together with its account, or when the account takes another name.
@@ -481,7 +559,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption'])
         && validPostCaption(request.resource.data.get('caption', null))
         && !promotionOpen('posts_' + postId);
-      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+      // A delete that is sent twice, after its answer was lost, must not fail.
+      allow delete: if (signedIn() && (resource == null || resource.data.userId == request.auth.uid))
         || moderator();
     }
 
@@ -554,7 +633,8 @@ service cloud.firestore {
         )
         && request.resource.data.createdAt == request.time;
 
-      allow delete: if (signedIn() && resource.data.userId == request.auth.uid)
+      // A delete that is sent twice, after its answer was lost, must not fail.
+      allow delete: if (signedIn() && (resource == null || resource.data.userId == request.auth.uid))
         || moderator();
 
       allow update: if false;
@@ -658,9 +738,23 @@ service cloud.firestore {
 
     // The name, bio and link a member shows on their profile. The private copy stays in users.
     match /profiles/{uid} {
+      // At most 5 interests, each a short word. The app knows which ones exist.
+      function validInterests(list) {
+        return list is list && list.size() <= 5
+          && (list.size() == 0 || list.join(',').matches('[a-z]{2,15}(,[a-z]{2,15}){0,4}'));
+      }
+      function validLink(links, i) {
+        return links.size() <= i || (links[i] is map
+          && links[i].keys().hasOnly(['title', 'url']) && links[i].keys().hasAll(['title', 'url'])
+          && links[i].title is string && links[i].title.size() <= 30
+          && links[i].url is string && links[i].url.size() <= 200 && links[i].url.matches('https://.*'));
+      }
+      function validLinks(links) {
+        return links is list && links.size() <= 3 && validLink(links, 0) && validLink(links, 1) && validLink(links, 2);
+      }
       allow get: if verified() && notBlockedBy(uid);
       allow create, update: if verified() && ownUser(uid)
-        && request.resource.data.keys().hasOnly(['name', 'bio', 'website', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['name', 'bio', 'website', 'interests', 'links', 'updatedAt'])
         && request.resource.data.keys().hasAll(['name', 'bio', 'website', 'updatedAt'])
         && request.resource.data.name is string
         && request.resource.data.name.size() <= 30
@@ -671,6 +765,8 @@ service cloud.firestore {
         && request.resource.data.website is string
         && request.resource.data.website.size() <= 200
         && request.resource.data.website.matches('(https://.*)?')
+        && validInterests(request.resource.data.get('interests', []))
+        && validLinks(request.resource.data.get('links', []))
         && request.resource.data.updatedAt == request.time;
       allow delete: if signedIn() && ownUser(uid);
       allow list: if false;
@@ -793,7 +889,50 @@ service cloud.firestore {
         || (resource.data.status == 'active' && request.resource.data.status == 'stopped'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'endsAt'])
           && request.resource.data.endsAt == request.time));
-      allow delete: if verified() && (resource.data.ownerId == request.auth.uid || moderator());
+      // The app deletes this with every post. A refusal would also send the writes beside it again.
+      allow delete: if verified() && (resource == null || resource.data.ownerId == request.auth.uid || moderator());
+    }
+
+    // A Short with two authors, one document per Short and named like it. The member who posted it invites,
+    // and only the invited member can accept. Nobody is named on a Short without having agreed.
+    match /collabs/{reelId} {
+      function validInvite(data) {
+        let short = get(/databases/$(database)/documents/reels/$(reelId)).data;
+        return data.keys().hasOnly(['reelId', 'ownerId', 'partnerId', 'status', 'postedAt', 'createdAt'])
+          // Lists cannot ask for document names under these rules, so the name is a field as well.
+          && data.reelId == reelId
+          && data.ownerId == request.auth.uid
+          && short.userId == request.auth.uid
+          && data.postedAt == short.createdAt
+          && validUid(data.partnerId)
+          && data.partnerId != request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(data.partnerId))
+          && unblockedPair([data.ownerId, data.partnerId])
+          && data.status == 'invited'
+          && data.createdAt == request.time;
+      }
+      allow get: if verified() && (resource == null || resource.data.status == 'accepted'
+        || resource.data.ownerId == request.auth.uid || resource.data.partnerId == request.auth.uid);
+      allow list: if verified() && request.query.limit <= 101 && (resource.data.status == 'accepted'
+        || resource.data.ownerId == request.auth.uid || resource.data.partnerId == request.auth.uid);
+      allow create: if verified() && validInvite(request.resource.data);
+      // Someone who said no cannot be asked again for the same Short, but another member can.
+      allow update: if verified() && (
+        (resource.data.ownerId == request.auth.uid && resource.data.status == 'declined'
+          && request.resource.data.partnerId != resource.data.partnerId
+          && validInvite(request.resource.data))
+        || (resource.data.partnerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answeredAt'])
+          && request.resource.data.answeredAt == request.time
+          && ((resource.data.status == 'invited' && request.resource.data.status == 'accepted'
+              && visibleContent('reels', reelId)
+              && unblockedPair([resource.data.ownerId, resource.data.partnerId]))
+            || (resource.data.status in ['invited', 'accepted'] && request.resource.data.status == 'declined'))));
+      // The app deletes this with every Short, whether there was an invitation or not.
+      allow delete: if verified() && (resource == null
+        || (resource.data.ownerId == request.auth.uid
+          && (resource.data.status != 'declined' || !existsAfter(/databases/$(database)/documents/reels/$(reelId))))
+        || ((resource.data.ownerId == request.auth.uid || resource.data.partnerId == request.auth.uid) && leaving()));
     }
 
     // Groups that every member can find, read and join. Only people who joined can write in one.
@@ -1050,7 +1189,12 @@ service cloud.firestore {
       allow list: if moderator() && request.query.limit <= 101;
       allow create: if verified()
         && request.resource.data.keys().hasAll(['reporterId', 'ownerId', 'path', 'reason', 'note', 'createdAt'])
-        && request.resource.data.keys().hasOnly(['reporterId', 'ownerId', 'path', 'reason', 'note', 'text', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['reporterId', 'ownerId', 'path', 'reason', 'note', 'text', 'realId', 'createdAt'])
+        // The account that a fake one is said to copy.
+        && (!('realId' in request.resource.data)
+          || (request.resource.data.reason == 'fake' && validUid(request.resource.data.realId)
+            && request.resource.data.realId != request.resource.data.ownerId
+            && exists(/databases/$(database)/documents/users/$(request.resource.data.realId))))
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.ownerId != request.auth.uid
         && request.resource.data.path is string && request.resource.data.path.size() <= 300

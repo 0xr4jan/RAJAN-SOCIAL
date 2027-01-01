@@ -44,6 +44,8 @@ async function ensureRajanSignupProfile(user, displayName, username) {
   const uid = user.uid;
   const userRef = db.collection("users").doc(uid);
   const usernameRef = db.collection("usernames").doc(username);
+  // Rules from before v79 refuse this question, and then no name is protected.
+  if (await rajanNameTooClose(username, uid).catch(() => false)) throw Error(RAJAN_TOO_CLOSE);
   const save = invitedBy => db.runTransaction(async tx => {
     const existing = await tx.get(userRef);
     // Never change an existing member's identity or profile during a repeat signup.
@@ -437,7 +439,7 @@ function showHome(backTo) {
     <header class="top-bar">
       <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
       <h1 class="wordmark">${RAJAN_MARK}Social</h1>
-      <button type="button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('like')}</button>
+      <button type="button" class="inbox-button" aria-label="Notifications" onclick="activityInbox()">${rajanIcon('like')}</button>
     </header>
 
     <div class="stories" id="storiesList">
@@ -470,6 +472,7 @@ function showHome(backTo) {
     `;
 
     restoreRajanDraft("photo", document.getElementById("caption"));
+    paintRajanInvites();
     showRajanInstallBar();
     loadRajanMe();
     loadRajanPosts(backTo);
@@ -1476,7 +1479,7 @@ function loadRajanPosts(backTo) {
         const known = new Map(reposts?.map(group => [group.id, group]));
         reposts = feed.repostGroups = groups.map(group => ({...known.get(group.id), ...group}));
         return feed.first;
-    }).then(draw).then(loadRajanPromos).then(draw);
+    }).then(draw).then(loadRajanPromos).then(draw).then(() => loadRajanCollabs());
     if (back) {
         // Cards above it get their real height once they are drawn, so it is brought into view again then.
         const show = () => shortCards.get(backTo)?.isConnected && shortCards.get(backTo).scrollIntoView({block: "center"});
@@ -1567,7 +1570,7 @@ function stopRajanReelsListener() {
 function saveRajanReelDraft() {
     const fields = [
         "rajanReelUrl", "rajanReelCaption", "rajanReelTags",
-        "rajanReelPeople", "rajanReelLocation", "rajanReelAudio",
+        "rajanReelPeople", "rajanReelLocation", "rajanReelAudio", "rajanReelCollab",
         "rajanReelPollQuestion", "rajanReelPollA", "rajanReelPollB"
     ];
     const draft = {};
@@ -1732,6 +1735,7 @@ async function uploadRajanReel() {
     const pollB = document.getElementById("rajanReelPollB").value.trim();
     const aiLabel = document.getElementById("rajanReelAI").checked;
     const story = document.getElementById("rajanReelStory").checked;
+    const collab = myRajanCollabs().on ? rajanCollabHandle(document.getElementById("rajanReelCollab").value) : "";
     const button = document.getElementById("rajanReelShareBtn");
 
     if (button.disabled) return;
@@ -1765,6 +1769,8 @@ async function uploadRajanReel() {
     let published = false;
     let reelRef;
     try {
+        // A wrong name is told before the video is uploaded.
+        const partner = collab && await findRajanPartner(collab);
         reelRef = db.collection("reels").doc();
         const profileDoc = await db.collection("users").doc(user.uid).get();
         const profile = profileDoc.exists ? profileDoc.data() || {} : {};
@@ -1800,6 +1806,10 @@ async function uploadRajanReel() {
             try { await saveStory(null, reelRef.id); storyMessage = "Shared to your story."; }
             catch (err) { storyMessage = "Story failed: " + err.message; }
         }
+        if (partner) {
+            try { await inviteRajanPartner(reelRef.id, partner); storyMessage += " @" + collab + " ko collab ka invite gaya."; }
+            catch (err) { console.warn("Collab invite:", err); storyMessage += " Collab invite nahi gaya. Short ke menu mein Collab se dobara bhejein."; }
+        }
         try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
         // Comments that are open on a short are not closed; the screen is drawn again after them.
         const reading = document.querySelector(".reel-card dialog[open]");
@@ -1833,6 +1843,7 @@ async function removeRajanReel(user, reelId) {
     // Remove the feed entry first; a failed metadata delete must leave its video intact.
     await ref.delete();
     dropRajanPromo("reels", reelId);
+    dropRajanCollab(reelId);
     rajanGoneShorts.add(reelId);
     forgetRajanShort(reelId);
     if (!path) return true;
@@ -2184,12 +2195,14 @@ function loadRajanFriendsPages(list, friends) {
     next.type = "button";
     next.onclick = loadNext;
     const current = () => active && list.isConnected && rajanReelsTab === "friends";
+    const askCollabs = some => Promise.all(some.filter(doc => !friends.has(doc.data().userId)).map(doc => learnRajanCollab(doc.id))).then(() => paint());
     // Cards on screen stay, with their video and open comments.
     const paint = () => {
         if (!current()) return;
         const wanted = [];
         for (const doc of [...docs.values()].sort((a, b) => rajanPhotoTime(b) - rajanPhotoTime(a) || 0)) {
-            if (!friends.has(doc.data().userId)) continue;
+            // Also Shorts of others that a followed member made together with them.
+            if (!friends.has(doc.data().userId) && !friends.has(rajanCollabPartner(doc.id))) continue;
             if (!cards.has(doc.id)) cards.set(doc.id, rajanReelCard(doc));
             if (cards.get(doc.id)) wanted.push(cards.get(doc.id));
         }
@@ -2214,6 +2227,7 @@ function loadRajanFriendsPages(list, friends) {
             const page = await query.startAfter(cursor).limit(pageSize).get({source: "server"});
             if (!current() || known !== docs) return;
             for (const doc of page.docs) docs.set(doc.id, doc);
+            void askCollabs(page.docs);
             paged = true;
             if (page.docs.length) cursor = page.docs.at(-1);
             more = page.docs.length === pageSize;
@@ -2239,6 +2253,7 @@ function loadRajanFriendsPages(list, friends) {
         waiting = snapshot.empty && snapshot.metadata.fromCache;
         if (!paged) { cursor = first.at(-1); more = full; }
         paint();
+        void askCollabs(first);
         if (more && !autoScanned && !first.some(doc => friends.has(doc.data().userId))) {
             autoScanned = true;
             void loadNext();
@@ -2346,6 +2361,13 @@ function showReels(start) {
           placeholder="Write a caption..."></textarea>
         ${rajanAiCaption('short')}
 
+        <div id="reelCollabField" hidden>
+          <label for="rajanReelCollab">Collab: invite one member</label>
+          <input id="rajanReelCollab" maxlength="21" autocapitalize="none" autocomplete="off"
+            placeholder="@username">
+          <p class="reel-note">If they accept, this Short shows on both profiles.</p>
+        </div>
+
         <details id="reelMore" class="more-options"><summary>More options: hashtags, tags, location, audio, poll, AI label</summary><div>
         <label>Hashtags</label>
         <input id="rajanReelTags" maxlength="300"
@@ -2401,6 +2423,8 @@ function showReels(start) {
 
     loadRajanMe();
     restoreRajanReelDraft();
+    paintRajanInvites();
+    void loadRajanCollabs();
     paintRajanFriends();
     loadRajanReels(start);
 }
@@ -2440,7 +2464,7 @@ async function showProfile(then) {
     document.body.innerHTML = `
       <header class="top-bar">
         <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}" class="${rajanIsPremium() ? 'premium-name' : ''} ${rajanIsPlus() ? 'plus-name' : ''}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
+        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}" class="${rajanIsPremium() ? 'premium-name' : ''} ${rajanIsPlus() ? 'plus-name' : ''} ${rajanMarkClass(currentUser.uid)}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
         <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
@@ -2463,6 +2487,7 @@ async function showProfile(then) {
           </div>
         </div>
 
+        <div id="profileTrust"></div>
         <div class="profile-bio">
           <p id="bioText">${rajanEscapeProfileText(data.bio)}</p>
           ${website ? `<a href="${rajanEscapeProfileText(website)}" target="_blank" rel="noopener noreferrer">${rajanIcon('link')}${rajanEscapeProfileText(website.replace(/^https:\/\//, ''))}</a>` : ''}
@@ -2473,6 +2498,8 @@ async function showProfile(then) {
           <button onclick="shareRajanProfile()">Share profile</button>
           <button aria-label="Find people" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('addPerson')}</button>
         </div>
+
+        <section id="smartCard" class="smart-card" aria-label="Smart profile" hidden></section>
 
         <section id="creatorEarnings" class="creator-earnings" aria-label="Creator Earnings"></section>
 
@@ -2488,7 +2515,12 @@ async function showProfile(then) {
           <label for="rajanEditWebsite">Link</label>
           <input id="rajanEditWebsite" type="url" maxlength="200" placeholder="https://example.com"
             value="${rajanEscapeProfileText(website)}">
-          <p class="muted note-hint">After you save, other members can see your name, bio and link on your profile.</p>
+          <input id="rajanEditLinks" type="text" value="${rajanEscapeProfileText(JSON.stringify(rajanLinks(data.links)))}" hidden>
+          <div id="rajanLinkRows" class="link-rows" role="group" aria-label="More links"></div>
+          <label id="rajanInterestLabel">Interests</label>
+          <input id="rajanEditInterests" type="text" value="${rajanEscapeProfileText(JSON.stringify(rajanInterests(data.interests)))}" hidden>
+          <div id="rajanInterestChoices" role="group" aria-labelledby="rajanInterestLabel" tabindex="-1"></div>
+          <p class="muted note-hint">After you save, other members can see your name, bio, links and interests on your profile.</p>
           <button class="primary" onclick="saveRajanProfile()">Save</button>
           <button onclick="openRajanProfileEditor()">Cancel</button>
         </div>
@@ -2513,13 +2545,20 @@ async function showProfile(then) {
       ${rajanNav('You')}
     `;
 
+    paintRajanTrust(document.getElementById("profileTrust"), currentUser.uid);
     const screen = document.querySelector(".member-profile");
+    screen.querySelector(".profile-bio").append(...rajanSmartBio(data));
+    paintRajanSmartEditor();
+    void fresh.then(saved => shareRajanSmartLater(currentUser.uid, saved));
     paintRajanLook(screen, rajanIsPlus() && rajanLooks.get(currentUser.uid));
     loadRajanLook(currentUser.uid).then(look => paintRajanLook(screen, look));
     if (known) fresh.then(saved => {
         const fields = {displayName: "rajanEditDisplayName", bio: "rajanEditBio", website: "rajanEditWebsite"};
         const changed = Object.keys(fields).filter(key => (saved[key] || "") !== (known[key] || ""));
-        if (!changed.length || !saved.username || !screen.isConnected) return;
+        const lists = {interests: ["rajanEditInterests", rajanInterests], links: ["rajanEditLinks", rajanLinks]};
+        const text = (from, key) => JSON.stringify(lists[key][1](from[key]));
+        const changedLists = Object.keys(lists).filter(key => text(saved, key) !== text(known, key));
+        if (!(changed.length || changedLists.length) || !saved.username || !screen.isConnected) return;
         if (document.getElementById("rajanProfileEditor").hidden) return showProfile();
         // The editor is open. What the member has not touched gets the newer text, or Save would undo it.
         screen.dataset.old = "true";
@@ -2527,6 +2566,11 @@ async function showProfile(then) {
             const input = document.getElementById(fields[key]);
             if (input.value === input.defaultValue) input.value = input.defaultValue = saved[key] || "";
         }
+        for (const key of changedLists) {
+            const input = document.getElementById(lists[key][0]);
+            if (input.value === input.defaultValue) input.value = input.defaultValue = text(saved, key);
+        }
+        if (changedLists.length) paintRajanSmartEditor();
     });
     loadRajanFollowCounts().then(following => renderRajanProfileSteps(data, following));
     renderRajanHighlight(currentUser.uid);
@@ -2544,6 +2588,7 @@ function openRajanProfileEditor(field) {
     if (!editor.hidden) return;
     // Cancel leaves nothing behind for the next time.
     editor.querySelectorAll("input, textarea").forEach(input => { input.value = input.defaultValue; });
+    paintRajanSmartEditor();
     if (editor.closest(".member-profile").dataset.old) showProfile();
 }
 
@@ -2574,12 +2619,18 @@ async function saveRajanProfile() {
         return;
     }
 
+    let smart;
+    try { smart = readRajanSmartEditor(); }
+    catch (error) { alert(error.message); return; }
+
     // Only what was changed here. The editor may have opened with a copy of the profile that is not the newest.
     const touched = input => input.value !== input.defaultValue;
     const change = {
         ...((touched(nameInput) || !rajanMe?.data.displayName) && {displayName}),
         ...(touched(bioInput) && {bio}),
-        ...(touched(linkInput) && {website})
+        ...(touched(linkInput) && {website}),
+        ...(touched(document.getElementById("rajanEditInterests")) && {interests: smart.interests}),
+        ...(touched(document.getElementById("rajanEditLinks")) && {links: smart.links})
     };
     const button = document.querySelector("#rajanProfileEditor .primary");
     if (button.disabled) return;
@@ -2593,7 +2644,7 @@ async function saveRajanProfile() {
 
         localStorage.setItem("rajan_user", displayName);
         if (rajanMe?.uid === user.uid) Object.assign(rajanMe.data, change);
-        await shareRajanProfileText(user.uid, {displayName, bio, website});
+        await shareRajanProfileText(user.uid, {displayName, bio, website, ...smart});
         alert("Profile Firebase mein save ho gayi!");
         // On a slow connection the member may have moved on to something else.
         if (nameInput.isConnected) await showProfile();
@@ -2728,8 +2779,22 @@ async function openProfileMedia(kind, doc) {
         }
     }
     view.append(rajanPromoLabel(kind, doc.id));
+    if (kind === "reels") {
+        const authors = rajanSocialButton("", () => openRajanAuthors(doc.id, data.userId, data.username || data.displayName));
+        authors.className = "media-authors";
+        authors.append(rajanName(data.userId, data.username || data.displayName, "@"), rajanCollabName(doc.id));
+        view.append(authors);
+    }
     if (data.caption) view.append(element("p", data.caption));
     addRajanActivity(view, kind, doc.id, data);
+    if (kind === "reels") {
+        const slot = element("div");
+        view.append(slot);
+        void learnRajanCollab(doc.id).then(() => {
+            const collab = rajanCollabOption(doc.id, data.userId);
+            if (collab) slot.append(rajanSocialButton(collab[0], () => { view.close(); return collab[1](); }));
+        });
+    }
     if (rajanPromos.on && data.userId === user.uid) view.append(rajanSocialButton("Promote", () => { view.close(); return promoteRajanPanel(kind, doc.id); }));
     view.append(rajanReportButton(doc.ref.path, data.userId, rajanShownName(data.userId, data.username || data.displayName)));
 }
@@ -2776,7 +2841,7 @@ async function renderRajanProfileGrid(kind) {
                 const saved = photos && !shown && rajanOwnPhotos === undefined && await readRajanCopy(uid, "own");
                 const fresh = photos && !shown && !kept && (rajanOwnPhotos = {uid, at: 0});
                 const ask = async () => {
-                    const list = await rajanOwnItems(kind, uid);
+                    const list = await (kind === "reels" ? rajanProfileShorts(uid) : rajanOwnItems(kind, uid));
                     if (photos) keepRajanCopy("own", () => list.map(({id, time}) => ({id, time})));
                     return list;
                 };
@@ -2822,7 +2887,7 @@ async function renderRajanProfileGrid(kind) {
                 more.before(...tiles);
             } else if (!spaces) for (const doc of page) {
                 const data = doc.data();
-                if (tagged ? !rajanTagsMe(data, me) : data.userId !== uid) continue;
+                if (tagged ? !rajanTagsMe(data, me) : data.userId !== uid && !items.some(item => item.collab && item.id === doc.id)) continue;
                 const tile = rajanMediaTile(photos ? "posts" : "reels", doc);
                 if (!tile) continue;
                 grid.insertBefore(tile, more);
@@ -3246,6 +3311,7 @@ async function showChat(chatId, otherUsername, known) {
             <h1 id="chatTitle"></h1>
             <button type="button" id="chatMenu" aria-label="Chat options">${rajanIcon('more')}</button>
           </header>
+          <div id="chatTrust"></div>
           <main id="chatMessages">Messages load ho rahe hain...</main>
           <div class="chat-input-area">
             <input id="chatText" maxlength="2000" aria-label="Message" placeholder="Message...">
@@ -3258,6 +3324,12 @@ async function showChat(chatId, otherUsername, known) {
         const otherId = chatSnap.data().members.find(id => id !== current.uid);
         document.getElementById("chatTitle").append(
             rajanAvatar(otherUsername || "User", otherId), rajanName(otherId, otherUsername, "", "span"));
+
+        const trust = document.getElementById("chatTrust");
+        paintRajanTrust(trust, otherId, rajanShownName(otherId, otherUsername));
+        // A stranger's full name is looked at too, before the member answers.
+        if (request && rajanMarks.on) db.collection("profiles").doc(otherId).get()
+            .then(doc => paintRajanTrust(trust, otherId, rajanShownName(otherId, otherUsername), doc.data()?.name)).catch(() => {});
 
         document.getElementById("chatMenu").onclick = rajanSocialButton("", () => rajanChatMenu(chatId, otherId, otherUsername || "User")).onclick;
 
@@ -3596,6 +3668,7 @@ async function peopleList(uid,field) {
 // Read existing activity on demand. No client may write notifications for another user.
 async function activityInbox(){
     const d=panel('Notifications'),uid=auth.currentUser.uid;
+    void addRajanInvites(d).catch(err=>console.warn('Invitations:',err));
     const status=element('p','Checking recent activity…');
     d.append(status);
     try{
@@ -3607,6 +3680,8 @@ async function activityInbox(){
         };
         // They come in no useful order, so only the whole list has the newest followers for sure.
         (await rajanAllFollows('followingId',uid)).forEach(f=>add(f.data().followerId,'followed you',f.data()));
+        (await db.collection('collabs').where('ownerId','==',uid).where('status','==','accepted').limit(50).get().catch(()=>[]))
+            .forEach(c=>add(c.data().partnerId,'accepted your collab',{createdAt:c.data().answeredAt}));
         await Promise.all(['posts','reels'].map(async kind=>{
             const feed=await rajanNewestAuthors(kind,20);
             for(const item of feed) if(item.time>rajanSettings().bells?.[item.userId]) add(item.userId,kind==='posts'?'shared a new photo':'shared a new short',{createdAt:{toMillis:()=>item.time}});
@@ -4075,10 +4150,17 @@ function rajanCardHead(kind, doc, subtitle, remove) {
     const saved = data.username || data.displayName;
     const name = rajanShownName(data.userId, saved);
     const head = element('header', null, 'card-head');
-    const person = rajanSocialButton('', () => publicCard(data.userId));
+    const short = kind === 'reels';
+    const person = rajanSocialButton('', () => short ? openRajanAuthors(doc.id, data.userId, saved) : publicCard(data.userId));
     person.className = 'person';
     const text = element('span', null, 'person-text');
-    text.append(rajanName(data.userId, saved), element('small', subtitle), rajanPromoLabel(kind, doc.id));
+    const who = rajanName(data.userId, saved);
+    if (short) {
+        const both = element('span', null, 'both-names');
+        both.append(who, rajanCollabName(doc.id));
+        text.append(both);
+    } else text.append(who);
+    text.append(element('small', subtitle), rajanPromoLabel(kind, doc.id));
     person.append(rajanAvatar(name, data.userId), text);
     head.append(person);
     addRajanFollow(head, data.userId, true);
@@ -4087,6 +4169,8 @@ function rajanCardHead(kind, doc, subtitle, remove) {
         const options = element('div', null, 'menu-list');
         const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
         option('View profile', () => publicCard(data.userId));
+        const collab = short && rajanCollabOption(doc.id, data.userId);
+        if (collab) option(...collab);
         if (data.userId !== auth.currentUser?.uid) {
             option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
             addRajanSafetyOptions(option, kind + '/' + doc.id, data.userId, name);
@@ -4422,12 +4506,8 @@ function rajanProfileMenu() {
 function renderRajanProfileSteps(data, following) {
     const box = document.getElementById('profileSteps');
     if (!box) return;
-    const steps = [
-        ['Add bio', 'Tell your followers a little bit about yourself.', 'comment', !!data.bio, 'Edit bio', () => openRajanProfileEditor('rajanEditBio')],
-        ['Add your name', "Add your full name so your friends know it's you.", 'person', !!data.displayName, 'Edit name', () => openRajanProfileEditor('rajanEditDisplayName')],
-        ['Add profile photo', 'Choose a photo to represent yourself.', 'camera', !!data.photoData, 'Change photo', () => document.getElementById('profilePhotoInput').click()],
-        ['Find people', 'Follow people you know to see their posts.', 'addPerson', following > 0, 'Find more', () => { showSearch(); document.getElementById('searchInput').focus(); }]
-    ].sort((a, b) => a[3] - b[3]);
+    const steps = rajanProfileSteps(data, following);
+    renderRajanSmartCard(steps);
     const done = steps.filter(step => step[3]).length;
     box.hidden = done === steps.length;
     if (box.hidden) return;

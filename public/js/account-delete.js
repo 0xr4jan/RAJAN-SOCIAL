@@ -115,7 +115,8 @@ async function deleteRajanData(user, tell) {
     const chats = await db.collection('chats').where('members', 'array-contains', uid).get({source: 'server'});
     await inRajanGroups(chats.docs, 5, chat => leaveRajanChat(chat, uid));
     await deleteRajanRefs([db.collection('notes').doc(uid), db.collection('avatars').doc(uid)]);
-    // Rules from before promotions and public profiles refuse these, and then there is nothing to delete.
+    // Rules from before collabs, promotions and public profiles refuse these, and then there is nothing to delete.
+    for (const field of ['ownerId', 'partnerId']) await deleteRajanFound(own('collabs', field), 50).catch(error => { if (error.code !== 'permission-denied') throw error; });
     await deleteRajanFound(own('promotions', 'ownerId'), 50).catch(error => { if (error.code !== 'permission-denied') throw error; });
     await db.collection('profiles').doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
     // Rules from before v68 do not know these, and then there is nothing to delete.
@@ -125,7 +126,12 @@ async function deleteRajanData(user, tell) {
     // Rules from before invites do not know these.
     await deleteRajanFound(own('invites', 'by'), 100)
         .catch(error => { if (error.code !== 'permission-denied') throw error; });
-    for (const name of ['invites', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
+    // The same goes for the badge, from before v79. The protected name goes first, because the mark says which one it is.
+    try {
+        const mark = (await db.collection('accountMarks').doc(uid).get({source: 'server'})).data();
+        if (mark?.username) await db.collection('verifiedNames').doc(rajanNameShape(mark.username)).delete();
+    } catch (error) { if (error.code !== 'permission-denied') throw error; }
+    for (const name of ['accountMarks', 'invites', 'verifyRequests', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
 }
 
 function forgetRajanAccountHere(uid) {

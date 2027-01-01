@@ -25,7 +25,7 @@ const emailOtpService = require('./email-otp-service.cjs');
 const fetch = (...args) => globalThis.fetch(...args).catch(() => globalThis.fetch(...args));
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/search.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/groups.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/search.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/verify.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/smart-profile.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/collab.js') + read('js/groups.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -176,7 +176,7 @@ const setup = async (handle, withCode, invitedBy) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {showGroups,showGroup,showGroupLive,rajanGroupForm,sendRajanGroupPost,rajanGroupMembersPanel,rajanGroupBansPanel,blockRajanGroup,blockedPanel,reportsPanel,uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,inviteEarnPanel,inviteRewardsPanel,countRajanInviteDay,savedRajanWords,words:()=>rajanWords,trend:()=>rajanTrend,promos:()=>rajanPromos};',
+      '\nreturn {showGroups,showGroup,showGroupLive,rajanGroupForm,sendRajanGroupPost,rajanGroupMembersPanel,rajanGroupBansPanel,blockRajanGroup,blockedPanel,reportsPanel,uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,inviteEarnPanel,inviteRewardsPanel,countRajanInviteDay,loadRajanMarks,verificationPanel,verifyRequestsPanel,openRajanReport,signupProfile:ensureRajanSignupProfile,promos:()=>rajanPromos,savedRajanWords,words:()=>rajanWords,trend:()=>rajanTrend,loadRajanCollabs,learnRajanCollab,collabs:()=>rajanCollabs};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -286,11 +286,23 @@ async function run() {
   await a.api.showProfile();
   a.el('#rajanEditBio').value = 'Safar aur chai';
   a.el('#rajanEditWebsite').value = 'example.com';
+  check(a.el('#smartCard').textContent.includes('%'), 'the smart card shows how complete the profile is');
+  for (const id of ['music', 'food', 'art', 'pets', 'cars']) a.el('[data-interest=' + id + ']').onclick();
+  check(a.el('[data-interest=dance]').disabled, 'five interests are the most');
+  a.find('Add another link').onclick();
+  const [linkTitle, linkUrl] = a.d.querySelectorAll('.link-row input');
+  linkTitle.value = 'My <b>shop</b>'; linkTitle.oninput();
+  linkUrl.value = 'javascript:alert(1)'; linkUrl.oninput();
+  await a.api.saveRajanProfile();
+  check(!a.el('#rajanProfileEditor .primary').disabled && a.el('#rajanEditLinks').value.includes('javascript'), 'an unsafe link is not saved');
+  linkUrl.value = 'shop.example.com'; linkUrl.oninput();
   await a.api.saveRajanProfile();
   b.el('dialog[open]').close();
   await b.api.publicCard(a.uid);
   await wait(() => b.el('.member-page .profile-bio').textContent.includes('example.com'));
   check(b.el('.member-page .profile-bio').textContent.includes('Safar aur chai'), 'saved bio and link show on the profile');
+  check(b.d.querySelectorAll('.member-page .interest').length === 5, 'interests show on the profile');
+  check([...b.d.querySelectorAll('.member-page .profile-bio a')].some((link) => link.href === 'https://shop.example.com/' && link.textContent === 'My <b>shop</b>'), 'more links show as plain text');
   check(b.el('.member-page .profile-summary > strong').textContent === 'alpha test', 'the profile shows the full name');
   await wait(() => !b.el('.followed-by').hidden);
   check(b.el('.followed-by').textContent.includes('Followed by unknown'), 'accounts I follow that also follow the member are named');
@@ -1329,6 +1341,105 @@ async function run() {
   await c.find('Close report').onclick();
   check(c.el('dialog[open]').textContent.includes('No open reports.'), 'a moderator closes reports');
   closeAll();
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+
+  // Collab: alpha invites carol to a Short, carol accepts, and it stands on both profiles with both names.
+  const late = a.db.collection('reels').doc();
+  const { storagePath: _, ...linked } = reelDoc.data();
+  await a.api.addRajanCounted('reels', late, { ...linked, userId: a.uid, username: (await a.api.handleFor(a.uid, true)), videoUrl: 'https://example.test/both.mp4', caption: 'Made together', createdAt: f.firestore.FieldValue.serverTimestamp() });
+  await a.api.loadRajanCollabs(true);
+  await a.api.openRajanLink('reel', late.id);
+  await wait(() => a.find('Collab', open(a)));
+  await a.find('Collab', open(a)).onclick();
+  await wait(() => a.find('Invite', open(a)));
+  const told2 = a.alerts.length;
+  open(a).querySelector('input').value = 'nobody_here';
+  await a.find('Invite', open(a)).onclick();
+  check(a.alerts.slice(told2).join().includes('No account'), 'an unknown username cannot be invited');
+  open(a).querySelector('input').value = '@' + (await a.api.handleFor(c.uid, true)).toUpperCase();
+  await a.find('Invite', open(a)).onclick();
+  check(open(a).textContent.includes('Invited, no answer yet'), 'a member invites a partner to their Short');
+  closeAll();
+  const sharedTiles = async (client, uid) => {
+    await client.api.publicCard(uid);
+    const page = client.el('dialog.member-page[open]');
+    await client.find('Shorts', page).onclick();
+    const count = [...page.querySelectorAll('.profile-grid-item')].filter((tile) => tile.textContent.includes('Made together')).length;
+    page.close();
+    return count;
+  };
+  check(await sharedTiles(a, c.uid) === 0, 'an invitation alone puts nothing on the partner\'s profile');
+  await c.api.loadRajanCollabs(true);
+  await c.api.showHome();
+  check(!!c.el('.inbox-button.waiting'), 'a dot on the heart shows that an invitation waits');
+  void c.api.activityInbox();
+  await wait(() => c.find('Accept'));
+  check(c.find('Accept').closest('article').textContent.includes('Made together'), 'the invitation shows which Short it is');
+  await c.find('Accept').onclick();
+  check((await late.firestore.doc('collabs/' + late.id).get()).data().status === 'accepted' && !c.el('.inbox-button.waiting') && !c.find('Accept'), 'the partner accepts');
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  a.api.collabs().known.clear();
+  check(await sharedTiles(a, c.uid) === 1 && await sharedTiles(a, a.uid) === 1, 'the Short shows on both profiles');
+  a.api.showReels();
+  const both = () => [...a.d.querySelectorAll('#reelsList .reel-card')].find((card) => card.dataset.id === late.id)?.querySelector('.both-names');
+  await wait(() => both()?.textContent.includes(' and '));
+  check(both().querySelectorAll('[data-name-of]').length === 2, 'both names stand on the Short');
+  await c.api.showProfile();
+  void c.api.switchRajanProfileTab('reels', c.find('My shorts'));
+  await wait(() => [...c.d.querySelectorAll('#profileGrid .profile-grid-item')].some((tile) => tile.textContent.includes('Made together')));
+  await c.api.openRajanLink('reel', late.id);
+  await wait(() => c.find('Remove me from this Short'));
+  await c.find('Remove me from this Short').onclick();
+  a.api.collabs().known.clear();
+  check(await sharedTiles(a, c.uid) === 0 && await sharedTiles(a, a.uid) === 1, 'the partner can leave, and the Short stays with its owner');
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  closeAll();
+
+  // Verified badge: alpha asks, carol approves, everyone sees it, and a fake of it gets a warning.
+  await Promise.all([a, b, c].map((member) => member.api.loadRajanMarks(true)));
+  await a.api.verificationPanel();
+  check(open(a).textContent.includes('Write @alpha on a public page') && open(a).textContent.includes('Do not send an ID card'), 'the member learns how to get the badge');
+  const [badgeName, badgeLink] = open(a).querySelectorAll('form input');
+  [badgeName.value, badgeLink.value] = ['Alpha \u2705 Studio', 'example.com/alpha'];
+  await submit(a);
+  check(open(a).textContent.includes('as Alpha Studio') && !!a.find('Take the request back'), 'the request is sent without the tick in the name');
+  await c.api.verifyRequestsPanel();
+  const wish = c.el('.report');
+  check(wish.textContent.includes('@alpha') && wish.querySelector('a').href === 'https://example.com/alpha', 'the moderator sees the page to look at');
+  await c.find('Approve').onclick();
+  check(open(c).textContent.includes('No requests.') && open(c).textContent.includes('Verified creator, Alpha Studio'), 'the moderator gives the badge');
+  closeAll();
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await c.api.publicCard(a.uid);
+  check(!!c.el('.member-page h2 .creator-name') && c.el('.member-page .trust-line').textContent === 'Verified creator \u00b7 Alpha Studio', 'the profile shows the badge');
+  c.el('.member-page').close();
+  const close = await b.api.signupProfile({ uid: b.uid }, 'x', 'a1pha_official').then(() => '', (error) => error.message);
+  check(close.includes('too close'), 'nobody can take a username that looks the same');
+  await c.api.publicCard(b.uid);
+  await c.find('More', open(c)).onclick();
+  await c.find('Report fake account', open(c)).onclick();
+  const asks = c.alerts.length;
+  await c.find('Send report', open(c)).onclick();
+  check(c.alerts.length === asks + 1 && c.alerts.at(-1).includes('pretend to be'), 'a report of a fake asks who it copies');
+  await [...open(c).querySelectorAll('.set-switch')].find((row) => row.textContent === 'Someone else on Social').querySelector('input').onchange();
+  open(c).querySelector('[aria-label="Username of the real account"]').value = '@alpha';
+  await c.find('Send report', open(c)).onclick();
+  check(open(c).textContent.includes('Report sent'), 'a fake account can be reported');
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await c.api.showSettings();
+  await settingsRow(c, 'Reports').onclick();
+  await wait(() => c.find('Mark as fake'));
+  check(c.el('.report').textContent.includes('Said to copy: @alpha'), 'the moderator sees which account is the real one');
+  await c.find('Mark as fake').onclick();
+  check(open(c).textContent.includes('No open reports.'), 'marking it closes the report');
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await c.api.publicCard(b.uid);
+  check(!!c.el('.member-page .trust-warning') && !!c.el('.member-page h2 .fake-name'), 'everyone is warned about a fake account');
+  c.el('.member-page').close();
+  await c.api.verifyRequestsPanel();
+  await wait(() => [...c.d.querySelectorAll('.rs-row')].some((row) => row.textContent.includes('Marked as fake')));
+  await c.find('Remove', [...c.d.querySelectorAll('.rs-row')].find((row) => row.textContent.includes('Marked as fake'))).onclick();
+  check(!(await c.db.doc('accountMarks/' + b.uid).get()).exists, 'a moderator can take the mark back');
   c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
 
   // Promotions: alpha asks for a company's ad, carol (a moderator) starts it, and it stands on carol's Home with its label.
