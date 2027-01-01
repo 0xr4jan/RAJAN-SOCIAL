@@ -1,4 +1,4 @@
-const CACHE_NAME = "rajan-social-social-v82";
+const CACHE_NAME = "rajan-social-social-v83";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -6,37 +6,39 @@ const APP_FILES = [
   "./terms.html",
   "./child-safety.html",
   "./delete-account.html",
-  "./css/style.css?v=82",
-  "./css/pages.css?v=82",
-  "./js/essentials.js?v=social-v82",
-  "./js/docs-worker.js?v=social-v82",
-  "./js/kept.js?v=social-v82",
-  "./js/accounts.js?v=social-v82",
-  "./js/ads.js?v=social-v82",
-  "./js/ai-caption.js?v=social-v82",
-  "./js/app.js?v=social-v82",
-  "./js/search.js?v=social-v82",
-  "./js/username.js?v=social-v82",
-  "./js/qr.js?v=social-v82",
-  "./js/premium.js?v=social-v82",
-  "./js/invite.js?v=social-v82",
-  "./js/verify.js?v=social-v82",
-  "./js/premium-more.js?v=social-v82",
-  "./js/short-editor.js?v=social-v82",
-  "./js/smart-profile.js?v=social-v82",
-  "./js/member.js?v=social-v82",
-  "./js/settings.js?v=social-v82",
-  "./js/safety.js?v=social-v82",
-  "./js/promote.js?v=social-v82",
-  "./js/collab.js?v=social-v82",
-  "./js/groups.js?v=social-v82",
-  "./js/account-delete.js?v=social-v82",
-  "./js/stories.js?v=social-v82",
-  "./js/story-audio.js?v=social-v82",
-  "./js/story-editor.js?v=social-v82",
-  "./js/install.js?v=social-v82",
-  "./js/share-video.js?v=social-v82",
-  "./js/update.js?v=social-v82",
+  "./css/style.css?v=83",
+  "./css/pages.css?v=83",
+  "./js/essentials.js?v=social-v83",
+  "./js/docs-worker.js?v=social-v83",
+  "./js/kept.js?v=social-v83",
+  "./js/accounts.js?v=social-v83",
+  "./js/ads.js?v=social-v83",
+  "./js/ai-caption.js?v=social-v83",
+  "./js/app.js?v=social-v83",
+  "./js/search.js?v=social-v83",
+  "./js/username.js?v=social-v83",
+  "./js/qr.js?v=social-v83",
+  "./js/premium.js?v=social-v83",
+  "./js/invite.js?v=social-v83",
+  "./js/verify.js?v=social-v83",
+  "./js/premium-more.js?v=social-v83",
+  "./js/short-editor.js?v=social-v83",
+  "./js/smart-profile.js?v=social-v83",
+  "./js/member.js?v=social-v83",
+  "./js/settings.js?v=social-v83",
+  "./js/safety.js?v=social-v83",
+  "./js/promote.js?v=social-v83",
+  "./js/collab.js?v=social-v83",
+  "./js/groups.js?v=social-v83",
+  "./js/account-delete.js?v=social-v83",
+  "./js/stories.js?v=social-v83",
+  "./js/story-audio.js?v=social-v83",
+  "./js/story-editor.js?v=social-v83",
+  "./js/install.js?v=social-v83",
+  "./js/share-video.js?v=social-v83",
+  "./js/update.js?v=social-v83",
+  "./js/discover.js?v=social-v83",
+  "./css/discover.css?v=83",
   "./fonts/baloo-2-latin.woff2",
   "./manifest.webmanifest",
   "./icon-192.png",
@@ -94,27 +96,39 @@ self.addEventListener("message", event => {
 // A video sent from another app's Share list arrives as a form post, which GitHub Pages cannot answer.
 // It is kept on this device until the page takes it (share-video.js).
 const MAX_VIDEO = 50 * 1024 * 1024;
+const SHARE_CACHE = "social-shared-video";
+async function pruneSharedVideos(cache) {
+  const keys = await cache.keys();
+  // Bound abandoned shares even when login was never completed. Keep room for two other launches.
+  await Promise.all(keys.map(async (key, i) => {
+    const saved = await cache.match(key);
+    if (!saved) return;
+    const age = Date.now() - Number(saved.headers.get("X-Time"));
+    if (i < keys.length - 2 || !(age >= 0 && age < 3600000)) await cache.delete(key);
+  }));
+}
+
 async function receiveVideo(request) {
-  const open = problem => Response.redirect("./#shared-video" + (problem ? "=" + problem : ""), 303);
+  const open = result => Response.redirect("./#shared-video=" + result, 303);
   try {
-    // A video that was shared before and never opened must not appear in place of this one.
-    await caches.delete("social-shared-video");
     const files = (await request.formData()).getAll("video").filter(file => file instanceof File && file.size);
     const file = files[0];
     if (!file) return open("failed");
     // Some apps leave out the exact type, so the name is looked at too.
-    const type = /^video\/(mp4|webm)\b/.exec(file.type)?.[0]
+    const type = /^video\/(mp4|webm)(?:$|(?=;))/.exec(file.type)?.[0]
       || (/^(video\/\*|application\/octet-stream)?$/.test(file.type) && /\.(mp4|webm)$/i.exec(file.name)?.[0].toLowerCase().replace(".", "video/"));
     if (!type) return open("type");
     if (file.size > MAX_VIDEO) return open("big");
-    const cache = await caches.open("social-shared-video");
-    await cache.put("./share-video", new Response(file, {headers: {
+    const id = crypto.randomUUID();
+    const cache = await caches.open(SHARE_CACHE);
+    await pruneSharedVideos(cache);
+    await cache.put("./share-video?share=" + id, new Response(file, {headers: {
       "Content-Type": type,
       "X-Name": encodeURIComponent(file.name),
       "X-Time": String(Date.now()),
       "X-More": files.length > 1 ? "1" : "0"
     }}));
-    return open();
+    return open(id);
   } catch (error) {
     console.error("Shared video:", error);
     return open("failed");
@@ -137,23 +151,15 @@ self.addEventListener("fetch", event => {
     const app = url.pathname === new URL("./", self.location).pathname || url.pathname.endsWith("/index.html");
     // The browser may hold the page of the version before for ten minutes, so it asks the site.
     const page = app ? fetch(url.href, {cache: "no-cache"}) : fetch(request);
-    const saved = () => caches.match("./index.html");
+    const saved = () => caches.match("./index.html", {cacheName: CACHE_NAME});
     event.respondWith(app
       ? Promise.race([page.catch(() => null), new Promise(resolve => setTimeout(resolve, 1000, null))])
           .then(async response => response || await saved() || page)
-      : page.catch(async () => await caches.match(request) || saved()));
+      : page.catch(async () => await caches.match(request, {cacheName: CACHE_NAME}) || saved()));
     return;
   }
 
-  event.respondWith(
-    caches.match(request).then(cached =>
-      cached || fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
-        return response;
-      })
-    )
-  );
+  // The install step caches the app shell. Never look up video handoffs or private data as assets.
+  if (url.pathname === new URL("./share-video", self.location).pathname) return;
+  event.respondWith(caches.match(request, {cacheName: CACHE_NAME}).then(cached => cached || fetch(request)));
 });
