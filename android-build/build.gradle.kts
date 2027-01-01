@@ -35,8 +35,8 @@ android {
         minSdk = 24
         // Google Play asks for 36 since 31 August 2026.
         targetSdk = 36
-        versionCode = 26
-        versionName = "68"
+        versionCode = 27
+        versionName = "70"
         manifestPlaceholders["appLabel"] = "Social"
         // New versions of the pages come from here. check-update.mjs uses a site of its own.
         buildConfigField("String", "SITE", "\"$site\"")
@@ -64,6 +64,10 @@ android {
         res.setSrcDirs(listOf("res"))
         // The same files as the website, so there is no copy to keep up to date.
         assets.setSrcDirs(listOf("../public"))
+    }
+
+    if (realAds.any { it.isBlank() }) sourceSets.named("release") {
+        manifest.srcFile("NoAds.xml")
     }
 
     buildFeatures {
