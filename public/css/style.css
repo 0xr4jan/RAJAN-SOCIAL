@@ -524,6 +524,7 @@ button.follow:not(.following):not(.card-head *) { background: var(--aqua); color
 .update-bar strong, .update-bar small { display: block; }
 .update-bar small { font-size: 13px; }
 .update-bar button:last-child { width: 44px; min-height: 44px; font-size: 24px; }
+.set-switch + .primary { margin-top: 14px; }
 .install-steps { margin: 0 0 16px; padding-left: 22px; }
 .install-steps li { padding: 6px 0; }
 

@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v59';
+const RAJAN_VERSION = 'v61';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -427,6 +427,7 @@ function helpPanel() {
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
+        ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
         ['Can I use more than one account?', 'Yes. Tap your username at the top of your profile, then Add account. Tap another account there to switch to it. Log out ends only the account you are in.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
     ]) {
@@ -491,7 +492,7 @@ async function showSettings() {
             ['like', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
         ['Your app and media', [
-            ...(rajanUpdates ? [['update', 'App update', rajanUpdateRow, () => rajanUpdateReady ? 'New version' : RAJAN_VERSION, 'version new refresh']] : []),
+            ...(rajanUpdates || rajanUpdateReady ? [['update', 'App update', rajanUpdatePanel, () => rajanUpdateReady ? 'New version' : RAJAN_VERSION, 'version new refresh auto automatic']] : []),
             ...(canInstallRajan() ? [['install', 'Install app', installRajanApp, null, 'download phone home screen']] : []),
             ['access', 'Accessibility', accessibilityPanel, null, 'text size font'],
             ['signal', 'Data usage and media quality', dataPanel, null, 'data saver autoplay']
