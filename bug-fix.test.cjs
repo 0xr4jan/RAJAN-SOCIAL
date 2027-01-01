@@ -102,6 +102,26 @@ test('posts and reels with matching IDs receive independent view counts',async()
  assert.equal(await fn('posts','same','b'),1);assert.equal(markers.size,2);
 });
 
+test('Creator Earnings says Eligible at 1,000 views, never promises money, and keeps the last total when counting fails',async()=>{
+ const {document}=new JSDOM('<section id="creatorEarnings"></section>').window;
+ const auth={currentUser:{uid:'a'}}, sizes=[]; let items=250, each=4, fail=false;
+ const env={document,auth,console:quiet,firebaseConfig:{projectId:'p'},readRajanCopy:async()=>null,keepRajanCopy(){},
+  rajanOwnItems:async(kind,uid)=>{assert.deepEqual([kind,uid],['reels','a']);return Array.from({length:items},(_,i)=>({id:'s'+i}))},
+  askRajanServer:async(parent,action,{documents})=>{if(fail)throw Error('offline');sizes.push(documents.length);return documents.map((name,i)=>i===0?{missing:name}:{found:{name,fields:{count:{integerValue:String(each)}}}})}};
+ env.element=(tag,text,cls)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node};
+ env.rajanSocialButton=(label,action)=>{const button=env.element('button',label);button.onclick=action;return button};
+ const render=run(snippet('const RAJAN_EARNING_VIEWS','function rajanRepostButton('),env,'renderRajanEarnings');
+ const text=cls=>document.querySelector('.earning-'+cls).textContent;
+ await render();
+ assert.deepEqual(sizes,[100,100,50]);assert.equal(text('total'),'988 / 1,000 Shorts views');assert.equal(text('status'),'12 more views to become eligible');
+ each=5;await render();assert.equal(sizes.length,3,'a second visit within ten minutes asks nothing');
+ await render(true);assert.equal(text('total'),'1,235 / 1,000 Shorts views');assert.equal(text('status'),'Eligible');
+ const all=document.getElementById('creatorEarnings').textContent;
+ assert.match(all,/Payments have not started yet/);assert.match(all,/does not mean a payment is guaranteed/);assert.doesNotMatch(all,/₹|Rs|\$/);
+ fail=true;await render(true);assert.match(text('total'),/^1,235/);assert.match(text('status'),/Could not count/);
+ auth.currentUser={uid:'b'};await render();assert.match(text('total'),/^—/,'another account never sees this total');
+});
+
 function signupFixture({existingAuth=false, existingProfile=null, taken=false, wrongPassword=false, failWrite=false, verified=false}={}) {
  const {window}=new JSDOM('<input id="username" value="member@example.test"><input id="password" value="test-pass"><input id="displayName" value="Member"><input id="newUsername" value="member">',{url:'https://example.test/'});
  const alerts=[], otp=[], home=[], writes=[];
