@@ -44,7 +44,7 @@ async function ensureRajanSignupProfile(user, displayName, username) {
   const uid = user.uid;
   const userRef = db.collection("users").doc(uid);
   const usernameRef = db.collection("usernames").doc(username);
-  // Rules from before v77 refuse this question, and then no name is protected.
+  // Rules from before v79 refuse this question, and then no name is protected.
   if (await rajanNameTooClose(username, uid).catch(() => false)) throw Error(RAJAN_TOO_CLOSE);
   const save = invitedBy => db.runTransaction(async tx => {
     const existing = await tx.get(userRef);
@@ -2270,6 +2270,7 @@ async function shareRajanLink(title, url) {
 }
 
 async function openRajanLink(kind, id) {
+    if (kind === "group") return showGroup(id);
     // A link opens nothing between two members when one has blocked the other.
     await rajanSafety.ready;
     if (kind === "story") return viewRajanStory(db.collection("stories").doc(id));
@@ -2289,9 +2290,9 @@ async function openRajanLink(kind, id) {
     return openProfileMedia("reels", doc);
 }
 
-// Opens the photo, reel, story or profile from a shared link once the member is logged in.
+// Opens the photo, reel, story, profile or group from a shared link once the member is logged in.
 async function openSharedLink(hash) {
-    const link = /^#(reel|story|post|profile)=([A-Za-z0-9_-]{1,128})$/.exec(hash);
+    const link = /^#(reel|story|post|profile|group)=([A-Za-z0-9_-]{1,128})$/.exec(hash);
     if (!link) return;
     window.history.replaceState(null, "", window.location.pathname);
     try { await openRajanLink(link[1], link[2]); }
@@ -2988,6 +2989,7 @@ function showSearch() {
           <input id="searchInput" type="search" aria-label="Search users" placeholder="Search"
             autocapitalize="none" autocomplete="off" oninput="queueRajanSearch()">
         </label>
+        <button type="button" id="searchGroups" aria-label="Groups" onclick="showGroups()" hidden>${rajanIcon('groups')}</button>
         <button type="button" aria-label="Saved" onclick="savedPanel()">${rajanIcon('bookmark')}</button>
       </header>
       <div class="set-tabs search-kinds" role="group" aria-label="Show">
@@ -2999,6 +3001,7 @@ function showSearch() {
     `;
     const ad = rajanAdSpace('banner');
     if (ad) document.getElementById('exploreGrid').before(ad);
+    showRajanGroupsButton(document.getElementById('searchGroups'));
     loadRajanMe();
     loadRajanExplore();
 }
@@ -3069,6 +3072,7 @@ let rajanMessagesUnsub = null;
 let rajanActiveChatId = null;
 
 function stopRajanChatListeners() {
+    stopRajanGroup();
     [rajanChatListUnsub, rajanMessagesUnsub].forEach(unsub => {
         if (typeof unsub === "function") {
             try { unsub(); } catch (e) { console.warn(e); }
@@ -3191,6 +3195,7 @@ function showMessages() {
         <input id="chatSearch" type="search" aria-label="Search chats" placeholder="Search" oninput="filterRajanChats()">
       </label>
       <div class="notes" id="notesList"></div>
+      <button type="button" id="groupsButton" class="set-row" onclick="showGroups()" hidden>${rajanIcon('groups')}<span class="set-text">Groups<small>People from all over the world</small></span>${rajanIcon('next')}</button>
       <div class="section-title"><h2 id="chatListTitle">Messages</h2><button type="button" id="requestsButton">Requests</button></div>
       <p id="requestsHint" class="muted" hidden>Aap in logon ko follow nahi karte. Accept karne tak unhe "Seen" nahi dikhega.</p>
       <main id="chatList"><p class="empty">Chats load ho rahe hain...</p></main>
@@ -3198,6 +3203,7 @@ function showMessages() {
     `;
     loadRajanMe();
     renderRajanNotes();
+    showRajanGroupsButton(document.getElementById("groupsButton"));
 
     const list = document.getElementById("chatList");
     const requestsButton = document.getElementById("requestsButton");
@@ -3417,7 +3423,7 @@ async function showChat(chatId, otherUsername, known) {
 
 // Links to a photo, reel, story or profile in this app open in place; all other text stays plain.
 function appendRajanText(line, text) {
-    const link = /https:\/\/0xr4jan\.github\.io\/RAJAN-SOCIAL\/#(reel|story|post|profile)=([A-Za-z0-9_-]{1,128})/.exec(text);
+    const link = /https:\/\/0xr4jan\.github\.io\/RAJAN-SOCIAL\/#(reel|story|post|profile|group)=([A-Za-z0-9_-]{1,128})/.exec(text);
     if (!link) { line.textContent = text; return; }
     const open = rajanSocialButton("Open " + (link[1] === "reel" ? "short" : link[1] === "post" ? "photo" : link[1]), () => openRajanLink(link[1], link[2]));
     open.className = "chat-link";

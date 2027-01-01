@@ -69,7 +69,7 @@ function rajanBlocked(uid) { return rajanBlockedByMe(uid) || (rajanSafety.uid ==
 
 async function blockRajanMember(uid, name) {
     const me = rajanSocialUser().uid;
-    if (!confirm('Block ' + name + '? You will not see each other\'s posts, stories and comments, and neither of you can message or follow the other. They are not told.')) return false;
+    if (!confirm('Block ' + name + '? You will not see each other\'s posts, stories and comments, also in groups, and neither of you can message or follow the other. They are not told.')) return false;
     if (rajanSafety.mine.size >= 200) throw new Error('You can block up to 200 accounts.');
     const batch = db.batch();
     batch.set(db.collection('blocks').doc(me + '_' + uid), {ownerId: me, blockedId: uid, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
@@ -100,7 +100,7 @@ function blockedPanel() {
     const view = panel('Blocked');
     const list = element('div');
     list.append(element('p', 'Loading...', 'empty'));
-    view.append(element('p', 'To block someone, open their profile or the menu on their post. Unblocking does not bring back follows.', 'muted note-hint'), list);
+    view.append(element('p', 'To block someone, open their profile or the menu on their post. Unblocking does not bring back follows.', 'muted note-hint'), list, rajanBlockedGroupsBox());
     const draw = async () => {
         await rajanSafety.ready;
         const ids = [...rajanSafety.mine];
@@ -136,7 +136,7 @@ function showRajanBlockedBar(chatId, uid, name) {
 function addRajanSafetyOptions(option, path, uid, name) {
     if (!rajanSafety.on || uid === auth.currentUser?.uid) return;
     option('Report', () => openRajanReport(path, uid, name));
-    if (rajanMarks.on && path.startsWith('users/')) option('Report fake account', () => openRajanReport(path, uid, name, null, 'fake'));
+    if (rajanMarks.on && path.startsWith('users/')) option('Report fake account', () => openRajanReport(path, uid, name, null, null, 'fake'));
     option('Block', () => blockRajanMember(uid, name));
 }
 function rajanReportButton(path, uid, name) {
@@ -154,6 +154,7 @@ function rajanSafetyMenu(path, uid, name) {
 const RAJAN_REPORT_KINDS = {posts: 'photo', reels: 'short', comments: 'comment', stories: 'story', closeStories: 'Close Friends story', messages: 'message', users: 'account'};
 function rajanReportKind(path) {
     const parts = path.split('/');
+    if (parts[0] === 'groups') return {posts: 'group post', replies: 'group answer', live: 'live message'}[parts[2]] || 'group';
     return RAJAN_REPORT_KINDS[parts[2] === 'comments' || parts[2] === 'messages' ? parts[2] : parts[0]] || 'item';
 }
 
@@ -170,7 +171,8 @@ async function sendRajanReport(path, ownerId, reason, note, text, realId) {
 
 // messages: the member picks which chat messages to send along, because nobody else can read a chat.
 // realId: the account that a fake one pretends to be, when that one is on Social.
-function openRajanReport(path, ownerId, name, messages, reason = '') {
+// words: the text of something that disappears by itself, sent along with the report.
+function openRajanReport(path, ownerId, name, messages, words, reason = '') {
     const view = panel('Report ' + (messages ? 'chat' : rajanReportKind(path)));
     const note = element('textarea');
     note.rows = 3;
@@ -209,7 +211,7 @@ function openRajanReport(path, ownerId, name, messages, reason = '') {
         if (!reason) throw new Error('Choose a reason first.');
         const text = note.value.trim(), realId = await findReal();
         if (picked.size) for (const doc of picked) await sendRajanReport(doc.ref.path, ownerId, reason, text, doc.data().text, realId);
-        else await sendRajanReport(path, ownerId, reason, text, null, realId);
+        else await sendRajanReport(path, ownerId, reason, text, words, realId);
         const thanks = element('div');
         thanks.setAttribute('role', 'status');
         thanks.append(element('p', 'Report sent. ' + name + ' is not told who reported them.'));
@@ -333,10 +335,17 @@ function drawRajanReport(card, path, docs, done) {
     const words = element('blockquote', text);
     words.hidden = text == null;
     card.append(words);
-    if (kind === 'comment') {
+    if (kind === 'comment' || kind.startsWith('group')) {
         words.hidden = false;
         words.textContent = 'Loading...';
-        ref.get().then(doc => { words.textContent = doc.data()?.text ?? 'Already deleted.'; }).catch(() => { words.textContent = 'Could not load the comment.'; });
+        ref.get().then(doc => { const data = doc.data(); words.textContent = !data ? 'Already deleted.' : kind === 'group' ? [data.name, data.about].filter(Boolean).join('\n') : data.text || 'A photo without text.'; }).catch(() => { words.textContent = 'Could not load the ' + kind + '.'; });
+        if (kind === 'group post') ref.parent.parent.collection('photos').doc(ref.id).get().then(doc => {
+            if (!RAJAN_PHOTO.test(doc.data()?.mediaData || '')) return;
+            const image = element('img');
+            image.alt = 'Reported photo';
+            image.src = doc.data().mediaData;
+            words.after(image);
+        }).catch(() => {});
     }
     for (const doc of docs) if (doc.data().note) card.append(element('p', 'Reporter\'s note: ' + doc.data().note));
 
@@ -364,10 +373,16 @@ function drawRajanReport(card, path, docs, done) {
         fake.classList.add('danger');
         actions.append(fake);
     }
+    if (kind.startsWith('group') || kind === 'live message') actions.append(rajanSocialButton('Open group', () => {
+        card.closest('dialog').close();
+        return showGroup(path.split('/')[1]);
+    }));
     if (kind !== 'account' && kind !== 'message') {
         const remove = rajanSocialButton('Delete ' + (kind === 'Close Friends story' ? 'story' : kind), async () => {
             if (!confirm('Delete this ' + kind + ' by @' + name + ' for everyone? This cannot be undone.')) return;
             if (kind.endsWith('story')) await removeReportedRajanStory(ref);
+            else if (kind === 'group') await deleteRajanGroup(ref.id);
+            else if (kind === 'group post') await deleteRajanGroupPost(ref.parent.parent.id, ref.id);
             else await ref.delete();
             if (kind === 'photo') forgetRajanPhoto(ref.id);
             await close();
