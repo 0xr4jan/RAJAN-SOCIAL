@@ -16,6 +16,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # From Android 15 (35) the app draws behind the bars. 34 stands for the phones before that.
+        android: [34, 36]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,7 +43,7 @@ jobs:
         run: |
           ./gradlew assembleDebug -Psite=http://127.0.0.1:8123/
           cp build/outputs/apk/debug/*.apk ../update-check.apk
-          ./gradlew assembleDebug assembleRelease
+          ./gradlew assembleDebug bundleRelease lintVitalRelease
 
       - name: Open the app on an emulator
         run: |
@@ -48,7 +53,7 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           # Native test ads advertise an app, and only load on a phone that has the Play Store.
-          image="system-images;android-36;google_apis_playstore;x86_64"
+          image="system-images;android-${{ matrix.android }};google_apis_playstore;x86_64"
           (yes || true) | sdkmanager --install emulator "$image" > /dev/null
           echo no | avdmanager create avd --name test --package "$image"
           # This makes the key that the emulator accepts when it starts.
@@ -77,7 +82,7 @@ jobs:
           if grep -q "FATAL EXCEPTION" app.log; then exit 1; fi
           grep -qi "password" screen.txt
 
-      - name: Show Google's test ads and take an update
+      - name: Check the screen, Google's test ads and an update
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           set -E
@@ -86,14 +91,17 @@ jobs:
           # every app that uses it. Only in that case the whole check starts again, once.
           check() {
             if ! node "android-build/$1"; then
-              adb logcat -d -s ActivityManager:I | grep "Force stopping com.google.android.gms .*installPackageLI"
+              { adb logcat -d -s ActivityManager:I; adb shell dumpsys activity exit-info com.rajan.social.test; } > closed.log
+              grep -E "Force stopping com.google.android.gms .*installPackageLI|depends on provider com.google.android.gms.* in dying proc" closed.log
               if adb logcat -d -b crash | grep "FATAL EXCEPTION"; then false; fi
               adb logcat -c
+              adb shell am clear-exit-info
               adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
               sleep 25
               node "android-build/$1"
             fi
           }
+          check check-screen.mjs
           check check-ads.mjs
           adb install -r update-check.apk
           check check-update.mjs
@@ -104,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: social-android-test
+          name: social-android-test-${{ matrix.android }}
           path: |
             android-build/build/outputs/apk/debug/*.apk
             screen.png

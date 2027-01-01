@@ -7,6 +7,7 @@
         android:icon="@drawable/ic_launcher"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="${cleartext}"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="true">
 
         <!-- Google's consent form reads the AdMob app from here. -->

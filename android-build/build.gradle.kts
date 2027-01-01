@@ -33,11 +33,10 @@ android {
         applicationId = "com.rajan.social"
         // The ads SDK needs Android 7.
         minSdk = 24
-        // Unchanged from the hand-made build. Google Play needs 36, which also changes how
-        // the status bar and the Back button work, so raise it together with those.
-        targetSdk = 28
-        versionCode = 22
-        versionName = "62"
+        // Google Play asks for 36 since 31 August 2026.
+        targetSdk = 36
+        versionCode = 26
+        versionName = "68"
         manifestPlaceholders["appLabel"] = "Social"
         // New versions of the pages come from here. check-update.mjs uses a site of its own.
         buildConfigField("String", "SITE", "\"$site\"")
@@ -74,11 +73,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    lint {
-        // See targetSdk above.
-        disable += "ExpiredTargetSdkVersion"
     }
 }
 
