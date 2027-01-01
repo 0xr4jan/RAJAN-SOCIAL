@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V81**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V83**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -21,6 +21,15 @@ RAJAN SOCIAL is a mobile-first social networking web application built with HTML
 | Mobile experience | Responsive web interface, installable progressive web app (PWA) and service-worker caching |
 
 The source implements the newer Stories and Highlights features, but their full production availability depends on publishing the corresponding Firestore rules and testing them. See **Release status** below.
+
+## Discovery and business tools
+
+- On Home, **For you** ranks content in the member's search index. Interests, recency and explicit More/Less feedback train a small local model. The filter skips blocked or moderator-marked fake accounts, hidden terms and repeated promotional text. **Settings → Discover → Privacy dashboard** has controls to switch off learning or reset local activity.
+- **Challenges** tracks activity, streaks and creator awards separately per account on this device. Clearing this data resets them. These awards carry no cash value. The existing referral program, creator and Premium tools keep their eligibility and moderation checks.
+- **Language** changes navigation and discovery shortcuts in seven languages. Caption translation uses the browser's Translator when available. Opening Google Translate requires confirmation. Other screens retain their original language.
+- **Events & live** prepares a photo post with local event time converted to UTC. Members can download a calendar entry, open a public YouTube or Twitch link, or opt in to loading a YouTube player. Broadcasting takes place on the streaming service.
+- **Shops** and **Business tools** use public profile bios and photo captions. Check the preview, add a photo and share. The business label is separate from moderator verification. Ratings are ordinary public comments. Each visible member other than the seller gets one latest rating among the last 30 comments. Purchases are unverified. Business statistics cover up to ten products and are independent of ad billing.
+- **Two-factor authentication** uses a time-based code from an authenticator app. Enable [Firebase Authentication with Identity Platform and TOTP](https://firebase.google.com/docs/auth/web/totp-mfa) and verify enrollment, sign-in, recovery and removal with a test account before offering it to members. The web deployment does not change the provider configuration. Keep setup keys private.
 
 ## Architecture
 
@@ -211,6 +220,8 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V78 | Groups: public groups by topic and language, groups of one city under Nearby, posts with photos, answers and likes, and a live chat for the people in a group. Needs the newest Firestore rules; until then it stays hidden |
 | V79 | Collab: a Short with two authors, shown on both profiles once the invited member accepts. Needs the newest Firestore rules; until then it stays hidden |
 | V81 | Smart profile: a card with the profile's progress and next step, up to 5 interests (shared ones are pointed out) and 3 more links. Others see them after the Firestore rules are published |
+| V82 | Smart Search, trends and discovery of people and media |
+| V83 | Discover, languages, translation, events, product posts, reviews, privacy controls and optional authenticator support. Android shares keep ordinary Shorts drafts separate and prevent replaying a previous handoff. |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
