@@ -108,6 +108,9 @@ async function deleteRajanData(user, tell) {
     for (const [name, field] of [['reposts', 'userId'], ['follows', 'followerId'], ['follows', 'followingId'],
         ['closeFriends', 'ownerId'], ['closeFriends', 'friendId'], ['blocks', 'ownerId']]) await deleteRajanFound(own(name, field), 100);
 
+    tell('Deleting what you have in groups...');
+    await deleteRajanGroupData(uid);
+
     tell('Deleting your messages...');
     const chats = await db.collection('chats').where('members', 'array-contains', uid).get({source: 'server'});
     await inRajanGroups(chats.docs, 5, chat => leaveRajanChat(chat, uid));

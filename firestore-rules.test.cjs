@@ -953,6 +953,163 @@ test('promotions: the owner asks, only a moderator starts and stops, and the pos
  await assertFails(updateDoc(at(mod),start(3)));
  await assertSucceeds(deleteDoc(at(mod)));
 });
+test('groups: everyone finds them, only people who joined write, and the total follows the members',async()=>{
+ const people=['gita','hugo','ivan','jana'];
+ const [gita,hugo,ivan,jana]=people.map(uid=>env.authenticatedContext(uid,{email_verified:true}).firestore());
+ const unverified=env.authenticatedContext('kim',{email_verified:false}).firestore();
+ const boss=env.authenticatedContext('groupmod',{email_verified:true}).firestore();
+ const admin=work=>env.withSecurityRulesDisabled(context=>work(context.firestore()));
+ await admin(async db=>{
+  for(const uid of people){await setDoc(doc(db,'users',uid),{uid,username:uid});await setDoc(doc(db,'usernames',uid),{uid,username:uid});}
+  await setDoc(doc(db,'moderators/groupmod'),{});
+ });
+ const G='G'.repeat(20),P='P'.repeat(20),Q='Q'.repeat(20);
+ const now=serverTimestamp;
+ const info=(extra={})=>({ownerId:'gita',name:'Chai lovers',nameKey:'chai lovers',about:'For everyone',topic:'food',language:'en',members:1,createdAt:now(),lastPostAt:now(),...extra});
+ const at=(db,id=G)=>doc(db,'groups',id), member=(db,uid,id=G)=>doc(db,'groupMembers',id+'_'+uid);
+ const entry=(uid,id=G)=>({groupId:id,uid,createdAt:now()});
+ // Writes several documents at once, with the count that addRajanCounted() keeps.
+ const commit=async(db,uid,writes,kind,path)=>{
+  if(kind)await admin(all=>deleteDoc(doc(all,'limits',uid)));
+  const batch=writeBatch(db);
+  for(const [how,...rest] of writes)batch[how](...rest);
+  if(kind)batch.set(doc(db,'limits',uid),{[kind]:{start:now(),count:1,last:path}},{merge:true});
+  return batch.commit();
+ };
+ const create=(db,uid,extra,id=G)=>commit(db,uid,[['set',at(db,id),info({ownerId:uid,...extra})],['set',member(db,uid,id),entry(uid,id)]],'groups','groups/'+id);
+ const join=(db,uid,extra={})=>commit(db,uid,[['set',member(db,uid),entry(uid)],['update',at(db),{members:increment(1),changed:uid,...extra}]]);
+ const leave=(db,uid,extra={})=>commit(db,uid,[['delete',member(db,uid)],['update',at(db),{members:increment(-1),changed:uid,...extra}]]);
+
+ for(const wrong of [{name:'ab'},{name:' spaces '},{name:'x'.repeat(41)},{topic:'betting'},{about:'x'.repeat(501)},{members:50},{language:'<b>'},{city:'x'.repeat(61)},{city:5},{ownerId:'hugo'},{extra:1}])await assertFails(create(gita,'gita',wrong));
+ await assertFails(setDoc(at(gita),info()));
+ await assertFails(create(unverified,'kim'));
+ await assertSucceeds(create(gita,'gita',{city:'Jaipur',cityKey:'jaipur'}));
+ await assertSucceeds(getDocs(query(collection(hugo,'groups'),where('cityKey','==','jaipur'),limit(100))));
+ await assertFails(getDoc(at(anon)));
+ await assertSucceeds(getDocs(query(collection(hugo,'groups'),orderBy('members','desc'),limit(50))));
+ await assertSucceeds(getDocs(query(collection(hugo,'groups'),where('topic','==','food'),where('language','==','en'),limit(100))));
+ await assertFails(getDocs(collection(hugo,'groups')));
+
+ // Joining and leaving: only oneself, and always together with the total.
+ await assertFails(setDoc(member(hugo,'hugo'),entry('hugo')));
+ await assertFails(updateDoc(at(hugo),{members:increment(1),changed:'hugo'}));
+ await assertFails(join(hugo,'ivan'));
+ await assertFails(join(hugo,'hugo',{members:increment(5)}));
+ await assertFails(join(hugo,'hugo',{ownerId:'hugo'}));
+ await assertSucceeds(join(hugo,'hugo'));
+ await assertFails(join(hugo,'hugo'));
+ await assertSucceeds(join(ivan,'ivan'));
+ assert.equal((await getDoc(at(gita))).data().members,3);
+ await assertSucceeds(getDocs(query(collection(jana,'groupMembers'),where('groupId','==',G),limit(100))));
+ await assertFails(leave(ivan,'hugo'));
+ await assertFails(leave(gita,'gita'));
+
+ // Posts, with and without a photo.
+ const post=(db,uid,id=P,extra={})=>[['set',doc(db,'groups',G,'posts',id),{userId:uid,username:uid,text:'Namaste',createdAt:now(),...extra}],['update',at(db),{lastPostAt:now()}]];
+ const send=(db,uid,id,extra)=>commit(db,uid,post(db,uid,id,extra),'groupPosts','groups/'+G+'/posts/'+id);
+ const photo=(db,uid,id,extra={})=>['set',doc(db,'groups',G,'photos',id),{userId:uid,mediaType:'image/jpeg',mediaData:jpeg+'/9j/2Q==',...extra}];
+ await assertFails(send(jana,'jana',P));
+ await assertFails(commit(hugo,'hugo',post(hugo,'hugo')));
+ for(const wrong of [{text:''},{text:'x'.repeat(2001)},{userId:'gita'},{username:'gita'},{ratio:1},{extra:1}])await assertFails(send(hugo,'hugo',P,wrong));
+ await assertSucceeds(send(hugo,'hugo',P));
+ await assertFails(commit(hugo,'hugo',[photo(hugo,'hugo',P)]));
+ await assertFails(commit(hugo,'hugo',[...post(hugo,'hugo',Q,{text:'',ratio:.75}),photo(hugo,'hugo',Q,{mediaType:'image/png'})],'groupPosts','groups/'+G+'/posts/'+Q));
+ await assertSucceeds(commit(hugo,'hugo',[...post(hugo,'hugo',Q,{text:'',ratio:.75}),photo(hugo,'hugo',Q)],'groupPosts','groups/'+G+'/posts/'+Q));
+ await assertFails(updateDoc(doc(hugo,'groups',G,'posts',P),{text:'changed'}));
+ await assertSucceeds(getDocs(query(collection(jana,'groups',G,'posts'),orderBy('createdAt','desc'),limit(20))));
+ await assertSucceeds(getDoc(doc(jana,'groups',G,'photos',Q)));
+ await assertFails(getDoc(doc(anon,'groups',G,'photos',Q)));
+ await assertFails(deleteDoc(doc(ivan,'groups',G,'posts',P)));
+
+ // Answers and hearts.
+ const reply=(db,uid,id,extra={})=>commit(db,uid,[['set',doc(db,'groups',G,'replies',id),{postId:P,userId:uid,username:uid,text:'Hi',createdAt:now(),...extra}]],'groupReplies','groups/'+G+'/replies/'+id);
+ const heart=(db,uid,extra={})=>setDoc(doc(db,'groups',G,'hearts',P+'_'+uid),{postId:P,uid,createdAt:now(),...extra});
+ await assertFails(reply(jana,'jana','r1'));
+ await assertFails(reply(ivan,'ivan','r1',{postId:'N'.repeat(20)}));
+ await assertFails(reply(ivan,'ivan','r1',{text:'x'.repeat(501)}));
+ await assertSucceeds(reply(ivan,'ivan','r1'));
+ await assertSucceeds(reply(gita,'gita','r2'));
+ await assertFails(heart(jana,'jana'));
+ await assertFails(heart(ivan,'ivan',{uid:'gita'}));
+ await assertSucceeds(heart(ivan,'ivan'));
+ await assertSucceeds(getDocs(query(collection(jana,'groups',G,'replies'),where('postId','==',P),limit(100))));
+ await assertFails(deleteDoc(doc(ivan,'groups',G,'replies','r2')));
+ await assertSucceeds(deleteDoc(doc(hugo,'groups',G,'replies','r2')));
+ // Someone who was blocked can no longer answer the one who blocked them.
+ await admin(db=>setDoc(doc(db,'blocks/hugo_ivan'),{ownerId:'hugo',blockedId:'ivan'}));
+ await assertFails(reply(ivan,'ivan','r3'));
+ await assertSucceeds(deleteDoc(doc(ivan,'groups',G,'hearts',P+'_ivan')));
+ await assertFails(heart(ivan,'ivan'));
+
+ // The live chat: only for people in the group. What is older than a day can be cleared away by any of them.
+ const say=(db,uid,id,extra={})=>commit(db,uid,[['set',doc(db,'groups',G,'live',id),{userId:uid,username:uid,text:'Live!',createdAt:now(),...extra}]],'groupLive','groups/'+G+'/live/'+id);
+ const live=db=>getDocs(query(collection(db,'groups',G,'live'),orderBy('createdAt','desc'),limit(50)));
+ await assertFails(say(jana,'jana','m1'));
+ for(const wrong of [{text:''},{text:'x'.repeat(501)},{username:'gita'},{userId:'gita'}])await assertFails(say(hugo,'hugo','m1',wrong));
+ await assertSucceeds(say(hugo,'hugo','m1'));
+ await assertSucceeds(live(ivan));
+ await assertFails(live(jana));
+ await assertSucceeds(getDocs(query(collection(jana,'groups',G,'live'),where('userId','==','jana'),limit(100))));
+ await assertFails(deleteDoc(doc(ivan,'groups',G,'live','m1')));
+ await admin(db=>setDoc(doc(db,'groups',G,'live','old'),{userId:'hugo',username:'hugo',text:'Yesterday',createdAt:new Date(Date.now()-25*36e5)}));
+ await assertFails(deleteDoc(doc(jana,'groups',G,'live','old')));
+ await assertSucceeds(deleteDoc(doc(ivan,'groups',G,'live','old')));
+ const here=(db,uid,at=now())=>setDoc(doc(db,'groups',G,'here',uid),{at});
+ await assertFails(here(jana,'jana'));
+ await assertFails(here(hugo,'ivan'));
+ await assertFails(here(hugo,'hugo',new Date(Date.now()+36e5)));
+ await assertSucceeds(here(hugo,'hugo'));
+ await assertSucceeds(getDocs(query(collection(ivan,'groups',G,'here'),where('at','>',new Date(0)),limit(100))));
+ await assertSucceeds(deleteDoc(doc(hugo,'groups',G,'here','hugo')));
+
+ // Reports name the group, a post or an answer, and its real author.
+ const report=(db,uid,path,ownerId)=>commit(db,uid,[['set',doc(db,'reports',uid+'~'+path.replaceAll('/','~')),{reporterId:uid,ownerId,path,reason:'spam',note:'',createdAt:now()}]],'reports','reports/'+uid+'~'+path.replaceAll('/','~'));
+ await assertFails(report(jana,'jana','groups/'+G,'hugo'));
+ await assertSucceeds(report(jana,'jana','groups/'+G,'gita'));
+ await assertFails(report(jana,'jana','groups/'+G+'/posts/'+P,'gita'));
+ await assertSucceeds(report(jana,'jana','groups/'+G+'/posts/'+P,'hugo'));
+ await assertSucceeds(report(jana,'jana','groups/'+G+'/replies/r1','ivan'));
+ await assertFails(report(jana,'jana','groups/'+G+'/photos/'+Q,'hugo'));
+ const liveReport=(text)=>commit(ivan,'ivan',[['set',doc(ivan,'reports','ivan~groups~'+G+'~live~m1'),{reporterId:'ivan',ownerId:'hugo',path:'groups/'+G+'/live/m1',reason:'abuse',note:'',createdAt:now(),...(text&&{text})}]],'reports','reports/ivan~groups~'+G+'~live~m1');
+ await assertFails(liveReport());
+ await assertFails(liveReport('Made up'));
+ await assertSucceeds(liveReport('Live!'));
+
+ // The owner edits, removes people and hands the group over.
+ await assertFails(updateDoc(at(hugo),{about:'mine now'}));
+ await assertSucceeds(updateDoc(at(gita),{about:'New text',topic:'other'}));
+ await assertFails(updateDoc(at(gita),{members:99}));
+ const ban=(db,uid)=>commit(db,'x',[['set',doc(db,'groups',G,'bans',uid),{createdAt:now()}],['delete',member(db,uid)],['update',at(db),{members:increment(-1),changed:uid}]]);
+ await assertFails(ban(hugo,'ivan'));
+ await assertFails(ban(gita,'gita'));
+ await assertSucceeds(ban(gita,'ivan'));
+ await assertFails(join(ivan,'ivan'));
+ await assertSucceeds(getDoc(doc(ivan,'groups',G,'bans','ivan')));
+ await assertFails(deleteDoc(doc(ivan,'groups',G,'bans','ivan')));
+ await assertFails(getDocs(query(collection(hugo,'groups',G,'bans'),limit(100))));
+ await assertSucceeds(getDocs(query(collection(gita,'groups',G,'bans'),limit(100))));
+ await assertSucceeds(deleteDoc(doc(gita,'groups',G,'bans','ivan')));
+ await assertSucceeds(join(ivan,'ivan'));
+ await assertSucceeds(leave(ivan,'ivan'));
+ await assertFails(leave(gita,'gita',{ownerId:'jana'}));
+ await assertSucceeds(leave(gita,'gita',{ownerId:'hugo'}));
+ await assertFails(updateDoc(at(hugo),{changed:deleteField()}));
+ await assertSucceeds(updateDoc(at(gita),{changed:deleteField()}));
+ assert.equal((await getDoc(at(hugo))).data().ownerId,'hugo');
+ // A group is closed to those whom its owner blocked.
+ await assertFails(join(ivan,'ivan'));
+ await assertSucceeds(join(jana,'jana'));
+
+ // Moderators remove a post or the whole group. What is left of a group can then be cleared away.
+ await assertFails(deleteDoc(doc(jana,'groups',G,'photos',Q)));
+ await assertSucceeds(deleteDoc(doc(boss,'groups',G,'photos',Q)));
+ await assertSucceeds(deleteDoc(doc(boss,'groups',G,'posts',Q)));
+ await assertFails(deleteDoc(at(jana)));
+ await assertSucceeds(deleteDoc(at(boss)));
+ await assertSucceeds(deleteDoc(member(jana,'hugo')));
+ await assertSucceeds(deleteDoc(member(jana,'jana')));
+ await assertSucceeds(deleteDoc(doc(jana,'groups',G,'posts',P)));
+});
 
 test('collabs: the owner of a Short invites, only the invited member accepts, and both can end it',async()=>{
  const pia=asMember('pia'),quin=asMember('quin'),rosa=asMember('rosa');
