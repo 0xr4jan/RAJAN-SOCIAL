@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V69**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V71**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -56,6 +56,7 @@ RAJAN-SOCIAL/
 │   │   ├── essentials.js
 │   │   ├── ai-caption.js
 │   │   ├── app.js
+│   │   ├── qr.js
 │   │   ├── premium.js
 │   │   ├── premium-more.js
 │   │   ├── short-editor.js
@@ -199,6 +200,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V65 | Premium and Premium Plus, paid by UPI and switched on by a moderator: crown or diamond next to the name, app colours, a longer bio, no ads in the Android app; with Plus also a coloured profile and three pinned photos. Needs the newest Firestore rules; until then it stays hidden. The UPI number and the prices are set in the app, not in the code |
 | V68 | More for Premium: chat themes, creator analytics, support questions and more story designs; for Premium Plus also frames and backgrounds on the profile, profile visits (totals, and names only of visitors who allow it) and a Shorts editor with clips, transitions, filters, text and speed. Support, visits, frames and backgrounds need the newest Firestore rules |
 | V69 | While no UPI number is saved, the Premium screen tells moderators so and opens the place to enter it |
+| V71 | The Premium payment step opens PhonePe, Paytm, Google Pay or Navi with the UPI ID copied, and hands a QR code with the amount to any UPI app (drawn on the phone by qr.js) |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

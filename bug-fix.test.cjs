@@ -578,3 +578,9 @@ test('a Short is kept only after the player has all of it',async()=>{
  p.keepRajanVideo(video,'v');run();await p.wait();assert.equal(p.asked.length,0);
  video.buffered.end=()=>10;run();run();await p.wait();assert.equal(p.asked.length,1);assert.ok(p.list().v);
 });
+test('QR codes stay as they were when a scanner read them (versions 1, 7 and 20)',()=>{
+ const rajanQr=new Function(require('node:fs').readFileSync('public/js/qr.js','utf8')+';return rajanQr')();
+ const print=text=>require('node:crypto').createHash('sha256').update(rajanQr(text).map(row=>row.map(Number).join('')).join()).digest('hex').slice(0,16);
+ assert.equal(['A','upi://pay?pa=test@bank&am=99.00&cu=INR'.padEnd(120,'x'),'y'.repeat(660)].map(print).join(),'080dfd8bc82e899a,28ca043f66603110,ba23c68ab1fc1b78');
+ assert.throws(()=>rajanQr('y'.repeat(700)),/too long/);
+});
