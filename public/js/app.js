@@ -2645,9 +2645,16 @@ async function openProfileMedia(kind, doc) {
             video.loop = true;
             video.src = src;
             video.onerror = () => {
-                if (view.open) video.replaceWith(element("p", "Video unavailable. Reopen to retry."));
+                if (view.open) frame.replaceWith(element("p", "Video unavailable. Reopen to retry."));
             };
-            status.replaceWith(video);
+            // Lies over the video, but leaves the browser's own controls at the bottom free.
+            const tap = element("button", null, "video-tap");
+            tap.type = "button";
+            tap.setAttribute("aria-label", "Play or pause");
+            tap.onclick = rajanTaps(view, () => { if (video.paused) video.play().catch(() => {}); else video.pause(); });
+            const frame = element("div", null, "video-frame");
+            frame.append(video, tap);
+            status.replaceWith(frame);
             video.play().catch(() => {});
         } catch {
             status.textContent = "Video unavailable. Reopen to retry.";

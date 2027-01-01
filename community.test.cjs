@@ -493,6 +493,10 @@ async function run() {
   check(b.d.querySelectorAll('#profileGrid .profile-grid-item').length === 2, 'tagged tab lists reels that tag the member');
   await b.el('#profileGrid .profile-grid-item').onclick();
   check(!!b.el('dialog[open] video'), 'tagged reel from another member opens');
+  const openShort = b.el('dialog[open]:has(.video-tap)');
+  for (const timeStamp of [1000, 1150]) openShort.querySelector('.video-tap').onclick({ detail: 1, timeStamp, clientX: 50, clientY: 90 });
+  check(openShort.querySelector('.like-burst') && b.find('Unlike', openShort), 'a double tap also likes a Short opened from a profile');
+  await wait(() => b.find('Unlike', openShort)?.textContent === '1');
   b.el('dialog[open]').close();
   b.api.showReels();
   await wait(() => b.el('.load-reel'));
