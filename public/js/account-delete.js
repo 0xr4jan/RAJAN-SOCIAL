@@ -119,7 +119,7 @@ async function deleteRajanData(user, tell) {
     const visits = db.collection('profileVisits').doc(uid);
     for (const [name, field] of [['days', 'day'], ['named', 'at']]) await deleteRajanFound(visits.collection(name).orderBy(field), 31)
         .catch(error => { if (error.code !== 'permission-denied') throw error; });
-    // The same goes for the badge, from before v73. The protected name goes first, because the mark says which one it is.
+    // The same goes for the badge, from before v77. The protected name goes first, because the mark says which one it is.
     try {
         const mark = (await db.collection('accountMarks').doc(uid).get({source: 'server'})).data();
         if (mark?.username) await db.collection('verifiedNames').doc(rajanNameShape(mark.username)).delete();

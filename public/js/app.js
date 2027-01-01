@@ -44,7 +44,7 @@ async function ensureRajanSignupProfile(user, displayName, username) {
   const uid = user.uid;
   const userRef = db.collection("users").doc(uid);
   const usernameRef = db.collection("usernames").doc(username);
-  // Rules from before v73 refuse this question, and then no name is protected.
+  // Rules from before v77 refuse this question, and then no name is protected.
   if (await rajanNameTooClose(username, uid).catch(() => false)) throw Error(RAJAN_TOO_CLOSE);
   return db.runTransaction(async tx => {
     const existing = await tx.get(userRef);
@@ -3917,6 +3917,7 @@ function rajanCreate() {
     cinemaActive?.pause();
     if (!document.getElementById('reelSheet') && !document.getElementById('createSheet')) showHome();
     (document.getElementById('reelSheet') || document.getElementById('createSheet')).showModal();
+    void offerRajanAssistant();
 }
 
 // ================= SHARED SCREEN PARTS =================
