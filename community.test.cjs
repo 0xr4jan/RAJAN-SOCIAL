@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,promos:()=>rajanPromos};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -1188,6 +1188,41 @@ async function run() {
   await c.find('Close report').onclick();
   check(c.el('dialog[open]').textContent.includes('No open reports.'), 'a moderator closes reports');
   closeAll();
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+
+  // Promotions: alpha asks for a company's ad, carol (a moderator) starts it, and it stands on carol's Home with its label.
+  const shared = (await a.db.collection('posts').where('userId', '==', a.uid).limit(1).get()).docs[0];
+  await wait(() => a.api.promos().on && c.api.promos().on);
+  await a.api.openRajanLink('post', shared.id);
+  await a.find('Promote', open(a)).onclick();
+  await wait(() => a.find('Send request', open(a)));
+  const requests = a.alerts.length;
+  const pick = (label) => [...open(a).querySelectorAll('.set-switch')].find((row) => row.textContent.startsWith(label)).querySelector('input');
+  await pick('An ad for a company').onchange();
+  await a.find('Send request', open(a)).onclick();
+  open(a).querySelector('input[maxlength="40"]').value = 'Acme Chai';
+  await a.find('Send request', open(a)).onclick();
+  check(a.alerts.length === requests + 2 && !(await shared.ref.firestore.doc('promotions/posts_' + shared.id).get()).exists, 'an ad needs the name of the company and a confirmation');
+  pick('What I wrote').checked = true;
+  await a.find('Send request', open(a)).onclick();
+  check(open(a).textContent.includes('Waiting for a moderator') && open(a).textContent.includes('Sponsored · Acme Chai'), 'a member asks for a promotion');
+  closeAll();
+  await a.api.showSettings();
+  check(!!settingsRow(a, 'Promotions') && !settingsRow(a, 'Promotion requests'), 'only a moderator sees the promotion requests');
+  await c.api.showSettings();
+  await wait(() => settingsRow(c, 'Promotion requests')?.textContent.endsWith('1'));
+  await settingsRow(c, 'Promotion requests').onclick();
+  await c.find('Approve').onclick();
+  check(c.el('dialog[open]').textContent.includes('Running') && c.el('dialog[open]').textContent.includes('Running until'), 'a moderator starts a promotion');
+  c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  c.api.showHome();
+  const label = () => [...c.d.querySelectorAll('#feed article')].filter((card) => card.dataset.id === shared.id && card.querySelector('.promo-label:not([hidden])')?.textContent === 'Sponsored · Acme Chai');
+  await wait(() => label().length);
+  check(label().length === 1 && [...c.d.querySelectorAll('#feed article')].indexOf(label()[0]) <= 2, 'the ad stands once near the top of Home and says so');
+  await c.api.showSettings();
+  await settingsRow(c, 'Promotion requests').onclick();
+  await c.find('Stop').onclick();
+  check(c.el('dialog[open]').textContent.includes('No requests.') && !c.api.promos().running.size, 'a moderator stops a promotion');
   c.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
 
   await b.api.showSettings();

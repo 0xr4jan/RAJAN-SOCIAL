@@ -776,3 +776,61 @@ test('a member changes their username only together with the public name',async(
  await assertSucceeds(updateDoc(profile(kim,'kim'),{leavingAt:serverTimestamp()}));
  await assertFails(change(kim,'kim','kim','kim_2'));
 });
+
+test('promotions: the owner asks, only a moderator starts and stops, and the post stays as it was',async()=>{
+ const nora=asMember('nora'),omar=asMember('omar'),mod=asMember('promomod');
+ await signup(nora,'nora','nora');await signup(omar,'omar','omar');
+ await admin(async db=>{
+  await setDoc(doc(db,'moderators/promomod'),{username:'promomod'});
+  for(const id of ['one','two'])await setDoc(doc(db,'posts/nora-'+id),{...photoPost('nora'),createdAt:new Date()});
+  await setDoc(doc(db,'reels/nora-short'),{...reel('nora'),createdAt:new Date()});
+ });
+ const ask=(extra={})=>({ownerId:'nora',kind:'posts',contentId:'nora-one',type:'promoted',brand:'',days:3,status:'waiting',createdAt:serverTimestamp(),...extra});
+ const at=(db,id='posts_nora-one')=>doc(db,'promotions',id);
+ const later=days=>new Date(Date.now()+days*86400000);
+ // Nobody starts one alone, asks for a post of somebody else, or hides that it is an ad.
+ for(const bad of [{status:'active'},{endsAt:later(3)},{days:365},{days:'3'},{type:'free'},{brand:'Acme'},{type:'sponsored'},{type:'sponsored',brand:'   '},{type:'sponsored',brand:'x'.repeat(41)},{createdAt:later(1)},{kind:'users'},{contentId:'missing'}])
+  await assertFails(setDoc(at(nora),ask(bad)));
+ await assertFails(setDoc(at(omar),ask({ownerId:'omar'})));
+ await assertFails(setDoc(at(omar),ask()));
+ await assertFails(setDoc(at(nora,'other'),ask()));
+ await assertFails(setDoc(at(env.authenticatedContext('nora',{email_verified:false}).firestore()),ask()));
+ await assertSucceeds(getDoc(at(nora)));
+ await assertSucceeds(setDoc(at(nora),ask()));
+ await assertSucceeds(setDoc(at(nora,'reels_nora-short'),ask({kind:'reels',contentId:'nora-short',type:'sponsored',brand:'Acme Tea',days:14})));
+ // While it waits, only the owner and moderators read it, and the caption is fixed.
+ const list=(db,...by)=>getDocs(query(collection(db,'promotions'),...by,limit(20)));
+ await assertFails(getDoc(at(omar)));await assertSucceeds(getDoc(at(mod)));
+ await assertSucceeds(list(nora,where('ownerId','==','nora')));await assertFails(list(omar,where('ownerId','==','nora')));
+ await assertSucceeds(list(mod,where('status','==','waiting')));await assertFails(list(omar,where('status','==','waiting')));
+ await assertFails(list(omar));
+ await assertFails(updateDoc(doc(nora,'posts/nora-one'),{caption:'buy this'}));
+ await assertSucceeds(updateDoc(doc(nora,'posts/nora-two'),{caption:'free to change'}));
+ const start=(days,extra={})=>({status:'active',startsAt:serverTimestamp(),endsAt:later(days),...extra});
+ await assertFails(updateDoc(at(nora),start(3)));
+ await assertFails(updateDoc(at(omar),start(3)));
+ await assertFails(updateDoc(at(mod),start(4)));
+ await assertFails(updateDoc(at(mod),start(-1)));
+ await assertFails(updateDoc(at(mod),start(3,{type:'sponsored'})));
+ await assertSucceeds(updateDoc(at(mod),start(3)));
+ // Everyone sees it now. The owner cannot make it longer.
+ await assertSucceeds(getDoc(at(omar)));
+ const running=await assertSucceeds(list(omar,where('endsAt','>',new Date()),orderBy('endsAt','desc')));
+ assert.deepEqual(running.docs.map(item=>item.id),['posts_nora-one']);
+ await assertFails(list(anon,where('endsAt','>',new Date())));
+ await assertFails(updateDoc(at(nora),{endsAt:later(30)}));
+ await assertFails(updateDoc(at(mod),{endsAt:later(30)}));
+ await assertFails(updateDoc(doc(nora,'posts/nora-one'),{caption:'buy this'}));
+ await assertFails(updateDoc(at(nora),{status:'stopped',endsAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(at(mod),{status:'stopped',endsAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(doc(nora,'posts/nora-one'),{caption:'free again'}));
+ await assertSucceeds(updateDoc(at(mod,'reels_nora-short'),{status:'refused'}));
+ await assertFails(updateDoc(at(mod,'reels_nora-short'),start(14)));
+ await assertFails(deleteDoc(at(omar)));
+ await assertSucceeds(deleteDoc(at(nora)));
+ await assertSucceeds(setDoc(at(nora),ask()));
+ // A deleted post cannot be started.
+ await admin(db=>deleteDoc(doc(db,'posts/nora-one')));
+ await assertFails(updateDoc(at(mod),start(3)));
+ await assertSucceeds(deleteDoc(at(mod)));
+});

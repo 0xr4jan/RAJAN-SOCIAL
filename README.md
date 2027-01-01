@@ -97,6 +97,8 @@ cd android-build
 
 This makes `android-build/build/outputs/apk/debug/`, a test app that installs next to the real one. The app takes its pages straight from `public/`; the older copy in `android-build/assets/` is no longer used. Raise `versionCode` in `build.gradle.kts` for each version you hand out. `assembleRelease` makes an unsigned APK, which has to be signed with the release key outside the repository.
 
+Sponsored and Promoted posts (`public/js/promote.js`) are photos or Shorts shown higher on Home for 1, 3, 7 or 14 days. The owner of the post asks with **Promote** in its menu, and a moderator approves, refuses or stops it under Settings > Promotion requests. A company's ad always carries "Sponsored" and the company's name, a member's own post "Promoted". The app takes no payment for it. Everything stays hidden until the Firestore rules with `promotions` are published.
+
 Ads (Google AdMob) appear only in the Android app: a native ad in the home feed and a banner in search. `public/js/ads.js` keeps the space free and `AdSpaces.java` draws the ad there. The test app always shows Google's test ads. A release shows none until the three `admob.*` ids are in `android-build/gradle.properties`.
 
 The app updates its pages by itself: `SitePages.java` downloads a newer version from the website (the number and the files named in `public/sw.js`), keeps it on the phone and opens it the next time the page loads, also without a connection. Only changes to the Android code need a new APK.
