@@ -105,7 +105,7 @@ function blockedPanel() {
         list.replaceChildren(...ids.map((uid, i) => {
             const row = element('div', null, 'rs-row');
             const person = element('span', null, 'person');
-            person.append(rajanAvatar(names[i], uid), element('strong', '@' + (names[i] || 'unknown')));
+            person.append(rajanAvatar(names[i], uid), rajanName(uid, names[i] || 'unknown', '@'));
             row.append(person, rajanSocialButton('Unblock', async () => { await unblockRajanMember(uid); await draw(); }));
             return row;
         }));
@@ -298,7 +298,7 @@ function drawRajanReport(card, path, docs, done) {
     card.append(title, element('small', [...reasons].map(([label, count]) => label + (count > 1 ? ' ×' + count : '')).join(', ')
         + ' · ' + rajanAgo(rajanTimeValue(docs[0].data().createdAt)), 'muted'));
     let name = 'unknown';
-    handleFor(ownerId).then(found => { name = found || name; title.textContent = title.textContent.replace('...', '@' + name); }).catch(() => {});
+    handleFor(ownerId, true).then(found => { name = found || name; title.textContent = title.textContent.replace('...', '@' + name); }).catch(() => {});
     const words = element('blockquote', text);
     words.hidden = text == null;
     card.append(words);

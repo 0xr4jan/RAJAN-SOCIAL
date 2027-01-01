@@ -90,7 +90,7 @@ async function signup() {
     }
     const profile = await ensureRajanSignupProfile(user, displayName, username);
     saved = true;
-    if (profile.legacy) alert("Existing account mil gaya. Purana profile surakshit hai; username ke liye support se sampark karein.");
+    if (profile.legacy) alert("Existing account mil gaya. Purana profile surakshit hai; username Settings > Account mein chunein.");
     else if (profile.existing && user.emailVerified) alert("Account pehle se bana hai. Login ho raha hai.");
     await continueRajanAccount(user, profile.existing ? "Account mil gaya! " : "Account ban gaya! ");
   } catch (error) {
@@ -753,7 +753,7 @@ function addRajanActivity(card, kind, contentId, data) {
             const entry = comment.data();
             const line = element('div', null, 'comment');
             const content = document.createElement('p');
-            content.append(element('strong', '@' + entry.username), ': ' + entry.text);
+            content.append(rajanName(entry.userId, entry.username, '@'), ': ' + entry.text);
             line.appendChild(content);
             if (entry.userId === user.uid || data.userId === user.uid) {
                 line.appendChild(rajanSocialButton('Delete', async () => {
@@ -763,7 +763,7 @@ function addRajanActivity(card, kind, contentId, data) {
                 }));
             }
             if (entry.userId !== user.uid && rajanSafety.on) {
-                const more = rajanSocialButton('', () => rajanSafetyMenu(comment.ref.path, entry.userId, '@' + entry.username));
+                const more = rajanSocialButton('', () => rajanSafetyMenu(comment.ref.path, entry.userId, '@' + rajanShownName(entry.userId, entry.username)));
                 more.innerHTML = rajanIcon('more');
                 more.setAttribute('aria-label', 'Comment options');
                 line.appendChild(more);
@@ -806,7 +806,7 @@ function addRajanActivity(card, kind, contentId, data) {
     section.className = "social-actions";
     bar.append(like, toggle, repost.button, views, save);
     const share = rajanSocialButton('', () => kind === 'reels' ? shareRajanReel(contentId, data)
-        : shareRajanLink('Photo by ' + (data.username || data.displayName || 'User'), RAJAN_SITE + '#post=' + contentId));
+        : shareRajanLink('Photo by ' + rajanShownName(data.userId, data.username || data.displayName), RAJAN_SITE + '#post=' + contentId));
     share.innerHTML = rajanIcon('send');
     share.setAttribute('aria-label', 'Share');
     save.before(share);
@@ -846,6 +846,7 @@ function addRajanFollow(container, targetUid, onCard) {
             else tx.delete(ref);
         });
         rajanFollowing.set(ref.id, Promise.resolve(want));
+        rajanMyFollows = null;
         paint(want);
         // Other cards of the same member show it too.
         for (const other of document.querySelectorAll('button.follow')) if (other.dataset.uid === targetUid) other.paintFollow(want);
@@ -920,7 +921,7 @@ function rajanPostCard(doc) {
 
     const description = document.createElement("p");
     description.className = "post-caption";
-    description.append(element("strong", data.username || data.displayName || "User"), " " + (data.caption || ""));
+    description.append(rajanName(data.userId, data.username || data.displayName), " " + (data.caption || ""));
 
     // A long caption is cut in the feed. A tap shows all of it.
     description.onclick = () => description.classList.toggle("open");
@@ -1187,7 +1188,7 @@ function rajanHomeShort(doc) {
     const text = [data.caption, data.hashtags, data.aiLabel ? "AI-generated label" : ""].filter(Boolean).join(" ");
     if (text) {
         const description = element("p", null, "post-caption");
-        description.append(element("strong", data.username || data.displayName || "User"), " " + text);
+        description.append(rajanName(data.userId, data.username || data.displayName), " " + text);
         description.onclick = () => description.classList.toggle("open");
         card.append(description);
     }
@@ -2143,7 +2144,7 @@ function loadRajanFriendsPages(list, friends) {
 const RAJAN_SITE = "https://0xr4jan.github.io/RAJAN-SOCIAL/";
 
 function shareRajanReel(reelId, data) {
-    return shareRajanLink("Short by " + (data.username || data.displayName || "User"), RAJAN_SITE + "#reel=" + reelId);
+    return shareRajanLink("Short by " + rajanShownName(data.userId, data.username || data.displayName), RAJAN_SITE + "#reel=" + reelId);
 }
 
 async function shareRajanLink(title, url) {
@@ -2329,7 +2330,7 @@ async function showProfile(then) {
     document.body.innerHTML = `
       <header class="top-bar">
         <button type="button" aria-label="Create" onclick="rajanCreate()">${rajanIcon('plus')}</button>
-        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()">${rajanEscapeProfileText(username || user)}${rajanIcon('down')}</button></h1>
+        <h1><button type="button" id="profileUsername" onclick="rajanProfileMenu()"><span data-name-of="${currentUser.uid}">${rajanEscapeProfileText(username || user)}</span>${rajanIcon('down')}</button></h1>
         <button type="button" aria-label="Settings" onclick="showSettings()">${rajanIcon('gear')}</button>
       </header>
 
@@ -2337,7 +2338,7 @@ async function showProfile(then) {
         <div class="profile-main">
           <div class="profile-avatar-wrap">
             <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
-            <span class="story-ring none">${rajanMyAvatar()}</span>
+            <button type="button" class="story-ring none" aria-label="Your story" disabled>${rajanMyAvatar()}</button>
             <label class="plus-badge" for="profilePhotoInput" aria-label="Change profile photo">+</label>
             <input id="profilePhotoInput" type="file" accept="image/*"
               onchange="changeRajanProfilePhoto(this)" hidden>
@@ -2367,14 +2368,15 @@ async function showProfile(then) {
           <label for="rajanEditDisplayName">Name</label>
           <input id="rajanEditDisplayName" maxlength="30"
             value="${rajanEscapeProfileText(user)}">
-          <label for="rajanEditUsername">Username (cannot be changed here)</label>
-          <input id="rajanEditUsername" value="@${rajanEscapeProfileText(username)}" disabled>
+          <label for="rajanEditUsername">Username</label>
+          <button type="button" id="rajanEditUsername" onclick="changeUsernamePanel()"><span data-name-of="${currentUser.uid}" data-name-before="@">${username ? '@' + rajanEscapeProfileText(username) : 'Not set'}</span><span>Change</span></button>
           <label for="rajanEditBio">Bio</label>
           <textarea id="rajanEditBio" maxlength="150"
             placeholder="Apne baare mein likhein">${rajanEscapeProfileText(data.bio)}</textarea>
           <label for="rajanEditWebsite">Link</label>
           <input id="rajanEditWebsite" type="url" maxlength="200" placeholder="https://example.com"
             value="${rajanEscapeProfileText(website)}">
+          <p class="muted note-hint">After you save, other members can see your name, bio and link on your profile.</p>
           <button class="primary" onclick="saveRajanProfile()">Save</button>
           <button onclick="openRajanProfileEditor()">Cancel</button>
         </div>
@@ -2476,6 +2478,7 @@ async function saveRajanProfile() {
 
         localStorage.setItem("rajan_user", displayName);
         if (rajanMe?.uid === user.uid) Object.assign(rajanMe.data, change);
+        await shareRajanProfileText(user.uid, {displayName, bio, website});
         alert("Profile Firebase mein save ho gayi!");
         // On a slow connection the member may have moved on to something else.
         if (nameInput.isConnected) await showProfile();
@@ -2603,7 +2606,7 @@ async function openProfileMedia(kind, doc) {
     }
     if (data.caption) view.append(element("p", data.caption));
     addRajanActivity(view, kind, doc.id, data);
-    view.append(rajanReportButton(doc.ref.path, data.userId, data.username || data.displayName || "User"));
+    view.append(rajanReportButton(doc.ref.path, data.userId, rajanShownName(data.userId, data.username || data.displayName)));
 }
 
 // The list of the member's own photos and its first page, until one is added or deleted.
@@ -2621,7 +2624,7 @@ async function renderRajanProfileGrid(kind) {
     const reposts = kind === "reposts";
     // Tags are saved as text and cannot be queried, so scan the newest reels in larger pages.
     const pageSize = tagged ? 50 : 12;
-    let handle = "";
+    let me = null;
     const more = rajanSocialButton("Show more", loadPage);
     more.className = "profile-more";
     grid.replaceChildren(more);
@@ -2636,7 +2639,7 @@ async function renderRajanProfileGrid(kind) {
         try {
             let page, hasMore;
             if (tagged) {
-                if (!handle) handle = await handleFor(uid);
+                if (!me) me = await loadRajanMe();
                 let query = db.collection("reels").orderBy("createdAt", "desc").limit(pageSize + 1);
                 if (cursor) query = query.startAfter(cursor);
                 // Without a connection a normal read answers with an empty page, which would look like the end.
@@ -2690,7 +2693,7 @@ async function renderRajanProfileGrid(kind) {
                 more.before(...tiles);
             } else if (!spaces) for (const doc of page) {
                 const data = doc.data();
-                if (tagged ? !handle || !rajanTagsMember(data.taggedPeople, handle) : data.userId !== uid) continue;
+                if (tagged ? !rajanTagsMe(data, me) : data.userId !== uid) continue;
                 const tile = rajanMediaTile(photos ? "posts" : "reels", doc);
                 if (!tile) continue;
                 grid.insertBefore(tile, more);
@@ -2956,14 +2959,23 @@ async function ensureRajanChat(otherUid, otherUsername) {
     const uid = rajanSocialUser().uid;
     if (rajanBlocked(otherUid)) throw new Error("You can't message this account.");
     const chatRef = db.collection("chats").doc(rajanMakeChatId(uid, otherUid));
-    await chatRef.set({
+    const save = (own, other) => chatRef.set({
         members: [uid, otherUid].sort(),
         usernames: {
-            [uid]: localStorage.getItem("rajan_username") || "You",
-            [otherUid]: otherUsername || "User"
+            [uid]: own || "You",
+            [otherUid]: other || "User"
         },
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
+    const names = [localStorage.getItem("rajan_username") || "", rajanShownName(otherUid, otherUsername)];
+    try { await save(...names); }
+    catch (error) {
+        if (error.code !== "permission-denied") throw error;
+        // The rules accept only current usernames. One of the two may have changed since it was loaded.
+        const now = await Promise.all([uid, otherUid].map(id => handleFor(id, true)));
+        if (now.every((name, i) => name === names[i])) throw error;
+        await save(...now);
+    }
     return chatRef;
 }
 
@@ -3039,7 +3051,7 @@ function showMessages() {
     document.body.innerHTML = `
       <header class="top-bar">
         <span></span>
-        <h1>${rajanEscapeProfileText(localStorage.getItem('rajan_username') || 'Chats')}</h1>
+        <h1 data-name-of="${current.uid}">${rajanEscapeProfileText(localStorage.getItem('rajan_username') || 'Chats')}</h1>
         <button type="button" aria-label="New message" onclick="showSearch();document.getElementById('searchInput').focus()">${rajanIcon('compose')}</button>
       </header>
       <label class="search-pill">${rajanIcon('search')}
@@ -3103,7 +3115,7 @@ function showMessages() {
             const otherUid = (data.members || []).find(id => id !== current.uid);
             if (!otherUid) return;
 
-            const username = (data.usernames && data.usernames[otherUid]) || "User";
+            const username = rajanShownName(otherUid, data.usernames && data.usernames[otherUid]);
             const readAt = rajanTimeValue(data.lastReadAt && data.lastReadAt[current.uid]);
             const messageAt = rajanTimeValue(data.lastMessageAt);
             const unread = data.lastMessage && data.lastSenderId && data.lastSenderId !== current.uid &&
@@ -3111,7 +3123,6 @@ function showMessages() {
 
             const row = rajanSocialButton('', () => showChat(doc.id, username, doc));
             row.className = "chat-row" + (unread ? " unread" : "");
-            row.dataset.name = username.toLowerCase();
 
             const preview = element('span', null, 'preview');
             preview.append(element('span', data.lastMessage
@@ -3120,7 +3131,7 @@ function showMessages() {
             if (messageAt) preview.append(' · ' + rajanAgo(messageAt));
 
             const text = element('span', null, 'chat-text');
-            text.append(element('span', username), preview);
+            text.append(rajanName(otherUid, data.usernames?.[otherUid], '', 'span'), preview);
             row.append(rajanAvatar(username, otherUid), text);
             if (unread) {
                 const dot = element('i', null, 'unread-dot');
@@ -3196,7 +3207,7 @@ async function showChat(chatId, otherUsername, known) {
         if (rajanActiveChatId !== chatId || !document.getElementById("chatTitle")) return;
         const otherId = chatSnap.data().members.find(id => id !== current.uid);
         document.getElementById("chatTitle").append(
-            rajanAvatar(otherUsername || "User", otherId), otherUsername || "User");
+            rajanAvatar(otherUsername || "User", otherId), rajanName(otherId, otherUsername, "", "span"));
 
         document.getElementById("chatMenu").onclick = rajanSocialButton("", () => rajanChatMenu(chatId, otherId, otherUsername || "User")).onclick;
 
@@ -3500,79 +3511,6 @@ function panel(title) {
     d.showModal();
     return d;
 }
-// A username never changes, so each one is looked up once.
-const rajanHandles=new Map();
-async function handleFor(uid,fresh) {
-    if(!fresh&&rajanHandles.has(uid)) return rajanHandles.get(uid);
-    const found=await db.collection('usernames').where('uid','==',uid).limit(1).get();
-    const name=found.docs[0]?.id || '';
-    if(name&&rajanHandles.get(uid)!==name){rajanHandles.set(uid,name);keepRajanKnown()}
-    if(!name) rajanHandles.delete(uid);
-    return name;
-}
-async function publicCard(uid) {
-    const known=rajanHandles.get(uid);
-    // The profile opens with the tap and fills in as the answers arrive.
-    const d=panel(known?'@'+known:'Loading...');
-    let name;
-    try{
-        name=known||await handleFor(uid);
-        if(!name) throw Error('Profile is unavailable.');
-        await rajanSafety.ready;
-        if(rajanBlocked(uid)&&!rajanBlockedByMe(uid)) throw Error('Profile is unavailable.');
-    }catch(error){d.close();throw error}
-    // Closed, or the member is on another screen by now.
-    if(!d.open||!d.isConnected) return;
-    d.querySelector('h2').textContent='@'+name;
-    // The account may have been deleted since its name was saved.
-    if(known) handleFor(uid,true).then(now=>{if(!now&&d.open&&d.isConnected){d.close();alert('Profile is unavailable.')}}).catch(()=>{});
-    const photo=rajanAvatar(name,uid);
-    photo.classList.add('large');
-    d.append(photo);
-    if(rajanBlockedByMe(uid)) return blockedCard(d,uid,'@'+name);
-    addRajanFollow(d,uid);
-    if(uid!==auth.currentUser.uid) d.append(rajanSocialButton('Message',()=>{document.querySelectorAll('dialog').forEach(x=>x.close());return openChatWithUser(uid,name)}));
-    d.append(rajanSocialButton('Followers',()=>peopleList(uid,'followingId')),rajanSocialButton('Following',()=>peopleList(uid,'followerId')),rajanSocialButton('Reposts',()=>repostsPanel(uid,name)));
-    d.append(rajanSocialButton('Share profile',()=>shareRajanLink('@'+name+' on Social',RAJAN_SITE+'#profile='+name)));
-    if(uid!==auth.currentUser.uid) d.append(rajanSocialButton(rajanIsMuted(uid)?'Unmute':'Mute',async button=>{await toggleRajanMute(uid,name);button.textContent=rajanIsMuted(uid)?'Unmute':'Mute'}));
-    addRajanSafetyOptions((label,action)=>{const button=rajanSocialButton(label,action);button.classList.add('danger');d.append(button)},'users/'+uid,uid,'@'+name);
-    const highlights=element('div',null,'stories highlights');
-    highlights.hidden=true;
-    d.append(highlights);
-    rajanHighlightItems(uid).then(sets=>{highlights.append(...sets);highlights.hidden=!sets.length}).catch(()=>{});
-    d.append(element('h3','Photos'));
-    const grid=element('div',null,'rs-grid');
-    const more=rajanSocialButton('Show more',load);
-    more.hidden=true;
-    d.append(grid,more);
-    const items=await rajanOwnItems('posts',uid);
-    let shown=0;
-    async function load(){
-        const page=items.slice(shown,shown+12);
-        // Each photo appears as soon as it is here. An empty tile keeps its place.
-        const drawn=[],spaces=page.map(()=>{const space=rajanSocialButton('',()=>{});space.className='space';return space});
-        grid.append(...spaces);
-        more.hidden=true;
-        try{await Promise.all(page.map(async(item,i)=>{
-            const p=item.doc||await rajanPhotoDoc(item.id);
-            const data=p.exists?p.data():{};
-            if(!/^data:image\/jpeg;base64,/.test(data.mediaData)) return spaces[i].remove();
-            const img=element('img');
-            img.src=data.mediaData;
-            img.alt=data.caption||'Photo by @'+name;
-            const b=rajanSocialButton('',()=>{const view=panel('@'+name);view.append(img.cloneNode(),element('p',data.caption));addRajanActivity(view,'posts',p.id,data);view.append(rajanReportButton(p.ref.path,uid,'@'+name))});
-            b.append(img);spaces[i].replaceWith(b);drawn.push(b);
-        }))}catch(error){
-            more.hidden=false;
-            for(const tile of [...spaces,...drawn]) tile.remove();
-            throw error;
-        }
-        shown+=12;
-        more.hidden=shown>=items.length;
-    }
-    await load();
-    if(!items.length) grid.textContent='No photos yet.';
-}
 async function peopleList(uid,field) {
     const inbound=field==='followingId';
     const d=panel(inbound?'Followers':'Following');
@@ -3591,7 +3529,7 @@ async function peopleList(uid,field) {
             const row=element('div',null,'rs-row');
             const person=rajanSocialButton('',()=>publicCard(id));
             person.className='person';
-            person.append(rajanAvatar(names[i],id),element('strong','@'+(names[i]||'unknown')));
+            person.append(rajanAvatar(names[i],id),rajanName(id,names[i]||'unknown','@'));
             row.append(person);
             addRajanFollow(row,id);
             rows.append(row);
@@ -3621,6 +3559,7 @@ async function activityInbox(){
         (await rajanAllFollows('followingId',uid)).forEach(f=>add(f.data().followerId,'followed you',f.data()));
         await Promise.all(['posts','reels'].map(async kind=>{
             const feed=await rajanNewestAuthors(kind,20);
+            for(const item of feed) if(item.time>rajanSettings().bells?.[item.userId]) add(item.userId,kind==='posts'?'shared a new photo':'shared a new short',{createdAt:{toMillis:()=>item.time}});
             const mine=feed.filter(item=>item.userId===uid).slice(0,5).map(item=>({id:item.id,ref:db.collection(kind).doc(item.id)}));
             await Promise.all(mine.map(async doc=>{
                 const label=kind==='posts'?'photo':'short';
@@ -3634,14 +3573,14 @@ async function activityInbox(){
         }));
         if(!d.isConnected||auth.currentUser?.uid!==uid)return;
         const recent=events.sort((a,b)=>b.time-a.time).slice(0,20);
-        status.textContent=recent.length?'Recent follows and activity on your latest posts in the feed.':'No recent activity.';
+        status.textContent=recent.length?'Recent follows, activity on your latest posts, and new posts from members whose bell is on.':'No recent activity.';
         const names=new Map();
         for(const e of recent){
             if(!d.isConnected)return;
-            if(!names.has(e.actor)) names.set(e.actor,await handleFor(e.actor));
-            const item=rajanSocialButton('@'+(names.get(e.actor)||'unknown')+' '+e.label,()=>publicCard(e.actor));
+            if(!names.has(e.actor)) names.set(e.actor,await handleFor(e.actor)||'unknown');
+            const item=rajanSocialButton('',()=>publicCard(e.actor));
             item.className='rs-event';
-            item.append(element('small',new Date(e.time).toLocaleString()));
+            item.append(rajanName(e.actor,names.get(e.actor),'@','span'),' '+e.label,element('small',new Date(e.time).toLocaleString()));
             d.append(item);
         }
     }catch(err){status.textContent=rajanLoadError('Notifications',err)}
@@ -3659,7 +3598,7 @@ async function askRajanDay(query){
 // Adds a story for 24 hours. The document under the member's id is a copy of the newest one,
 // so lists need one read per member. Returns false when the caption and music could not be kept.
 async function saveStory(photo,reelId,{caption,music,audio,video,close,onProgress}={}){
-    const user=rajanSocialUser(),username=await handleFor(user.uid);
+    const user=rajanSocialUser(),username=await handleFor(user.uid,true);
     if(!username)throw Error('Set up a username first.');
     const createdAt=firebase.firestore.FieldValue.serverTimestamp();
     const plain={username,photo,reelId,createdAt};
@@ -3742,7 +3681,7 @@ async function renderRajanStories(){
                 list.querySelector('#addStoryButton').after(mine);
                 continue;
             }
-            item.append(element('small','@'+data.username));
+            item.append(rajanName(doc.id,data.username,'@','small'));
             list.append(markRajanContent(item,doc.id,data.caption));
         }
     };
@@ -3960,6 +3899,7 @@ async function loadRajanMe(fresh) {
         // The copy from the last visit may be out of date.
         if (!entry.saved && !entry.failed) {
             shareRajanAvatar(uid, entry.data);
+            keepRajanName(uid, entry.data.username || '');
             // A new name or photo also shows in the list of accounts.
             if (rajanAccounts().some(item => item.uid === uid)) keepRajanAccount(uid, entry.data);
         }
@@ -4071,12 +4011,13 @@ const rajanFollowing = new Map();
 // Header laid over the top of a photo or reel.
 function rajanCardHead(kind, doc, subtitle, remove) {
     const data = doc.data();
-    const name = data.username || data.displayName || 'User';
+    const saved = data.username || data.displayName;
+    const name = rajanShownName(data.userId, saved);
     const head = element('header', null, 'card-head');
     const person = rajanSocialButton('', () => publicCard(data.userId));
     person.className = 'person';
     const text = element('span', null, 'person-text');
-    text.append(element('strong', name), element('small', subtitle));
+    text.append(rajanName(data.userId, saved), element('small', subtitle));
     person.append(rajanAvatar(name, data.userId), text);
     head.append(person);
     addRajanFollow(head, data.userId, true);
@@ -4227,7 +4168,7 @@ function queueRajanSearch() {
 
 function filterRajanChats() {
     const q = document.getElementById('chatSearch')?.value.trim().toLowerCase().replace(/^@/, '') || '';
-    document.querySelectorAll('.chat-row').forEach(row => { row.hidden = !row.dataset.name.includes(q); });
+    document.querySelectorAll('.chat-row').forEach(row => { row.hidden = !row.querySelector('.chat-text > span').textContent.toLowerCase().includes(q); });
 }
 
 // ================= VIEWS AND REPOSTS =================
@@ -4312,11 +4253,12 @@ async function rajanRepostGroups(kind) {
     snap.forEach(entry => {
         const data = entry.data();
         if (data.kind !== kind || data.userId === uid || rajanBlocked(data.userId)) return;
-        const group = found.get(data.contentId) || {id: data.contentId, names: [], time: rajanTimeValue(data.createdAt)};
-        group.names.push(data.username);
+        const group = found.get(data.contentId) || {id: data.contentId, members: [], time: rajanTimeValue(data.createdAt)};
+        group.members.push([data.userId, data.username]);
         found.set(data.contentId, group);
     });
-    return [...found.values()];
+    return Promise.all([...found.values()].map(async ({members, ...group}) =>
+        ({...group, names: await Promise.all(members.map(([id, name]) => handleFor(id).catch(() => '').then(now => now || name)))})));
 }
 function labelRajanRepost(card, names) {
     if (card.querySelector('.repost-label')) return;
@@ -4360,18 +4302,6 @@ async function rajanRepostTiles(docs) {
         return doc.exists && rajanMediaTile(kind, doc);
     }));
     return tiles.filter(Boolean);
-}
-
-async function repostsPanel(uid, name) {
-    const view = panel('Reposts by @' + name);
-    const grid = element('div', null, 'profile-grid');
-    view.append(grid);
-    grid.append(element('p', 'Loading...', 'empty'));
-    try {
-        const newest = (await rajanOwnItems('reposts', uid)).slice(0, 48);
-        grid.replaceChildren(...await rajanRepostTiles(await rajanItemDocs('reposts', newest)));
-        if (!grid.children.length) grid.append(element('p', 'No reposts yet.', 'empty'));
-    } catch { grid.replaceChildren(element('p', 'Reposts could not be loaded.', 'empty')); }
 }
 
 async function savedPanel() {
@@ -4572,7 +4502,7 @@ function openRajanNote(text, onChange) {
     const share = rajanSocialButton('Share', async () => {
         const note = input.value.trim();
         if (!note) throw new Error('Pehle note likhein.');
-        const username = await handleFor(ref.id);
+        const username = await handleFor(ref.id, true);
         if (!username) throw new Error('Set up a username first.');
         await ref.set({username, text: note, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
         await done();
@@ -4585,12 +4515,13 @@ function openRajanNote(text, onChange) {
 
 function viewRajanNote(doc, story) {
     const data = doc.data();
-    const view = panel(data.username);
-    const photo = rajanAvatar(data.username, doc.id);
+    const name = rajanShownName(doc.id, data.username);
+    const view = panel(name);
+    const photo = rajanAvatar(name, doc.id);
     photo.classList.add('large');
     view.append(photo, element('p', data.text, 'note-text'),
         element('p', rajanAgo(data.createdAt.toMillis()), 'muted note-hint'));
-    view.append(rajanSocialButton('Message', () => { view.close(); return openChatWithUser(doc.id, data.username); }));
+    view.append(rajanSocialButton('Message', () => { view.close(); return openChatWithUser(doc.id, name); }));
     if (story) view.append(rajanSocialButton('View story', () => { view.close(); return viewRajanStory(story.ref); }));
 }
 
@@ -4620,7 +4551,7 @@ async function renderRajanNotes() {
         if (stories.some(story => story.id === doc.id)) item.dataset.story = doc.id;
         const bubble = element('span', null, 'bubble filled');
         bubble.append(element('span', data.text));
-        item.append(bubble, rajanAvatar(data.username, doc.id), element('span', data.username));
+        item.append(bubble, rajanAvatar(rajanShownName(doc.id, data.username), doc.id), rajanName(doc.id, data.username, '', 'span'));
         list.append(markRajanContent(item, doc.id, data.text));
     }
     for (const doc of stories) {
@@ -4628,7 +4559,7 @@ async function renderRajanNotes() {
         const item = rajanStoryItem(doc);
         item.classList.replace('story', 'note');
         item.prepend(element('span', doc.data().photo ? 'New story' : 'New short', 'bubble'));
-        item.append(element('span', doc.data().username));
+        item.append(rajanName(doc.id, doc.data().username, '', 'span'));
         list.append(markRajanContent(item, doc.id, doc.data().caption));
     }
 }
@@ -4657,6 +4588,13 @@ async function renderRajanHighlight(uid) {
             data: () => ({itemId: story.item && story.id, ...story.data})});
         item.append(element('span', 'Story'));
         list.append(item);
+        // The profile photo opens the story too.
+        const photo = document.querySelector('.profile-avatar-wrap .story-ring');
+        if (photo && uid === auth.currentUser?.uid) {
+            photo.disabled = false;
+            photo.classList.remove('none');
+            photo.onclick = () => item.onclick();
+        }
     } catch { /* The rules also refuse a story that has expired or never existed. */ }
     const sets = await rajanHighlightItems(uid).catch(() => []);
     if (list.isConnected) list.append(...sets);

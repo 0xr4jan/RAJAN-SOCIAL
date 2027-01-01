@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -17,27 +19,20 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.net.Uri;
 import java.io.InputStream;
-import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 
 public class MainActivity extends Activity {
 
     private static final int FILE_REQUEST = 1;
+    private static final long LOOK_EVERY = 10 * 60 * 1000;
 
     private WebView webView;
     private AdSpaces ads;
+    private SitePages pages;
+    private long looked;
+    private boolean looking;
     private ValueCallback<Uri[]> fileCallback;
-
-    private String readIndex() throws Exception {
-        InputStream in = getAssets().open("index.html");
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int n;
-        while ((n = in.read(buffer)) != -1) {
-            out.write(buffer, 0, n);
-        }
-        in.close();
-        return out.toString("UTF-8");
-    }
 
     private String mimeType(String path) {
         if (path.endsWith(".html")) return "text/html";
@@ -80,6 +75,12 @@ public class MainActivity extends Activity {
         super.onCreate(state);
 
         setDarkBars(true);
+
+        try {
+            pages = new SitePages(getAssets()::open, new File(getNoBackupFilesDir(), "pages"), BuildConfig.SITE);
+        } catch (IOException error) {
+            throw new IllegalStateException("The app's own pages are missing", error);
+        }
 
         // Lets check-ads.mjs open the screens of the test app.
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
@@ -136,8 +137,10 @@ public class MainActivity extends Activity {
                 }
 
                 try {
-                    String asset = path.substring("/assets/".length());
-                    InputStream stream = getAssets().open(asset);
+                    String name = path.substring("/assets/".length());
+                    // Opened, or loaded again by the page after an update.
+                    if (request.isForMainFrame() && name.equals("index.html")) pages.openNewest();
+                    InputStream stream = pages.file(name);
                     return new WebResourceResponse(
                         mimeType(path), "UTF-8", stream
                     );
@@ -180,6 +183,37 @@ public class MainActivity extends Activity {
         webView.loadUrl(
             "https://appassets.androidplatform.net/assets/index.html"
         );
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        lookForUpdate();
+    }
+
+    // Brings a new version of the pages to the phone. The open page chooses a good moment to load it
+    // (public/js/update.js); otherwise it opens with the next start.
+    private void lookForUpdate() {
+        long now = SystemClock.elapsedRealtime();
+        if (looking || looked != 0 && now - looked < LOOK_EVERY) return;
+        looked = now;
+        looking = true;
+        new Thread(() -> {
+            int version = 0;
+            try {
+                version = pages.download();
+            } catch (IOException error) {
+                // No connection, or the site is being updated. It is tried again later.
+                Log.w("SocialPages", "Update: " + error);
+            }
+            int ready = version;
+            runOnUiThread(() -> {
+                looking = false;
+                if (ready == 0 || isDestroyed()) return;
+                Log.i("SocialPages", "Version " + ready + " is ready");
+                webView.evaluateJavascript("window.rajanAndroidUpdate?.('v" + ready + "')", null);
+            });
+        }).start();
     }
 
     @Override

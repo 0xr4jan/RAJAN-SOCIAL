@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -259,13 +259,54 @@ async function run() {
   check(b.el('#searchResults').textContent.includes('@alpha'), 'username lookup with mixed case');
   await b.find('Follow').onclick();
   check(!!b.find('Following'), 'follow from search');
+  const carolId = 'mutualMember';
+  const ownerWrites = (writes) => fetch('http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents:commit', {
+    method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ writes }),
+  });
+  const docName = (path) => 'projects/' + projectId + '/databases/(default)/documents/' + path;
+  const seed = (path, data) => ownerWrites([{ update: { name: docName(path), fields: Object.fromEntries(Object.entries(data).map(([key, stringValue]) => [key, { stringValue }])) } }]);
+  const unseed = (path) => ownerWrites([{ delete: docName(path) }]);
+  await seed('follows/' + b.uid + '_' + carolId, { followerId: b.uid, followingId: carolId });
+  await seed('follows/' + carolId + '_' + a.uid, { followerId: carolId, followingId: a.uid });
   await b.api.publicCard(a.uid);
   check(
     b.el('dialog[open] h2').textContent === '@alpha' &&
-      !!b.el('.rs-grid img') &&
+      !!b.el('dialog[open] .profile-grid img') &&
       !b.el('dialog[open]').textContent.includes('@example.test'),
     'member profile shows author photo without private email',
   );
+  await wait(() => b.el('.member-page .profile-stats button strong').textContent === '2');
+  check(!b.el('.member-page .profile-bio').textContent, 'bio and link stay private until their owner saves them');
+  await a.api.showProfile();
+  a.el('#rajanEditBio').value = 'Safar aur chai';
+  a.el('#rajanEditWebsite').value = 'example.com';
+  await a.api.saveRajanProfile();
+  b.el('dialog[open]').close();
+  await b.api.publicCard(a.uid);
+  await wait(() => b.el('.member-page .profile-bio').textContent.includes('example.com'));
+  check(b.el('.member-page .profile-bio').textContent.includes('Safar aur chai'), 'saved bio and link show on the profile');
+  check(b.el('.member-page .profile-summary > strong').textContent === 'alpha test', 'the profile shows the full name');
+  await wait(() => !b.el('.followed-by').hidden);
+  check(b.el('.followed-by').textContent.includes('Followed by unknown'), 'accounts I follow that also follow the member are named');
+  await unseed('follows/' + b.uid + '_' + carolId);
+  await unseed('follows/' + carolId + '_' + a.uid);
+  await b.find('Following', b.el('.member-page')).onclick();
+  check(!!b.find('Unfollow') && !!b.find('Mute', b.d.querySelectorAll('dialog[open]')[1]), 'Following opens a menu first');
+  await b.find('Unfollow').onclick();
+  await wait(() => b.find('Follow', b.el('.member-page')));
+  await b.find('Follow', b.el('.member-page')).onclick();
+  await b.find('New posts: off').onclick();
+  await b.find('Turn on').onclick();
+  check(!!b.find('New posts: on'), 'the bell remembers this member');
+  await b.api.saveRajanSettings({ bells: { [a.uid]: 1 } });
+  await b.api.activityInbox();
+  check([...b.d.querySelectorAll('.rs-event')].some((row) => row.textContent.includes('alpha') && row.textContent.includes('shared a new photo')), 'their new photos show in Notifications');
+  [...b.d.querySelectorAll('dialog')].at(-1).close();
+  await b.find('New posts: on').onclick();
+  await b.find('Turn off').onclick();
+  check(!!b.find('New posts: off'), 'and forgets them again');
+  await b.find('Tagged shorts', b.el('.member-page')).onclick();
+  check(b.el('.profile-none').textContent === 'No tagged shorts yet', 'an empty tab says so');
   b.el('dialog[open]').close();
   await a.api.activityInbox();
   const alerts = a.el('dialog[open]').textContent;
@@ -497,9 +538,18 @@ async function run() {
   check(b.el('#chatText').value === '', 'Enter on an Android keyboard sends it');
   await wait(() => a.el('#chatMessages').textContent.includes('Namaste ji') && !b.el('#sendChatBtn').disabled);
   // Seen only once the member is looking at the app again.
-  const seenByA = async () => (await b.db.collection('chats').doc(chatId).get({ source: 'server' })).data();
-  const readByA = async () => (await seenByA()).lastReadAt[a.uid].toMillis();
-  await wait(async () => (await readByA()) >= (await seenByA()).lastMessageAt.toMillis());
+  // Asked past Firebase's library: for a chat that is open on a screen, the library answers with what that screen has,
+  // which can be older than the server's.
+  const chatTimes = async () => {
+    const url = 'http://' + dbHost + '/v1/projects/' + projectId + '/databases/(default)/documents/chats/' + chatId;
+    const ask = () => fetch(url, { headers: { Authorization: 'Bearer owner' } });
+    const { fields } = await (await ask().catch(ask)).json();
+    return { read: fields.lastReadAt.mapValue.fields[a.uid].timestampValue, message: fields.lastMessageAt.timestampValue };
+  };
+  const readByA = async () => Date.parse((await chatTimes()).read);
+  await wait(async () => { const { read, message } = await chatTimes(); return Date.parse(read) >= Date.parse(message); });
+  // Alpha sends one receipt per message. The first can satisfy the line above while the second is still on its way.
+  await a.db.waitForPendingWrites();
   const readBefore = await readByA();
   Object.defineProperty(a.d, 'hidden', { value: true, configurable: true });
   b.el('#chatText').value = 'Kahan ho?';
@@ -630,6 +680,20 @@ async function run() {
   await b.find('Delete selected').onclick();
   await a.api.renderRajanStories();
   check(!a.el('#storiesList .story:nth-child(2)'), 'deleting the last public story clears the circle for others');
+  // A story saved by a version from before view counts has no entry of its own to count on.
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  const oldStory = b.db.collection('stories').doc(b.uid);
+  await oldStory.set({ username: 'bravo', photo, reelId: null, createdAt: stamp() });
+  await b.api.showProfile();
+  await wait(() => b.el('.profile-avatar-wrap .story-ring:not(.none)'));
+  await b.el('.profile-avatar-wrap .story-ring').onclick();
+  check(!!b.el('.story-view') && b.el('.story-views').textContent === '–', 'the profile photo opens the own story, and an old story shows the eye too');
+  await b.el('.story-bar button').onclick();
+  check(b.el('.activity-rows').textContent.includes('before Social counted views'), 'an old story explains why it has no count');
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await oldStory.delete();
+  await b.api.showHome();
+  await wait(() => b.find('Comments'));
   await b.find('Comments').onclick();
   await b.find('Delete').onclick();
   // This card has not heard yet that the member likes the photo.
@@ -678,9 +742,9 @@ async function run() {
   check(numbers(a, '#profileGrid') === newest(1) && !a.find('Show more'), 'the last page goes on in order');
   b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   await b.api.publicCard(a.uid);
-  check(numbers(b, 'dialog[open] .rs-grid') === newest(3), 'others see the newest photos first');
+  check(numbers(b, 'dialog[open] .profile-grid') === newest(3), 'others see the newest photos first');
   await b.find('Show more', b.el('dialog[open]')).onclick();
-  check(numbers(b, 'dialog[open] .rs-grid') === newest(1) && b.find('Show more', b.el('dialog[open]')).hidden, 'and can go on to the oldest');
+  check(numbers(b, 'dialog[open] .profile-grid') === newest(1) && b.find('Show more', b.el('dialog[open]')).hidden, 'and can go on to the oldest');
   b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   await a.api.switchRajanProfileTab('reels', a.el('.profile-tabs button:nth-child(2)'));
   check(a.el('#profilePostCount').textContent === '14', 'reels never overwrite photo count');
@@ -905,7 +969,7 @@ async function run() {
   b.el('dialog[open] textarea').value = 'Newer 30, NEWER 29, newer 30';
   await b.find('Save', b.el('dialog[open]')).onclick();
   check(
-    JSON.stringify(await saved()) === JSON.stringify({ notifyOff: ['liked'], hideCounts: true, hiddenWords: ['newer 30', 'newer 29'] }) &&
+    JSON.stringify({ ...(await saved()), bells: undefined }) === JSON.stringify({ notifyOff: ['liked'], hideCounts: true, hiddenWords: ['newer 30', 'newer 29'] }) &&
       row('Hidden Words').querySelector('.set-value').textContent === '2' &&
       b.d.documentElement.classList.contains('hide-counts'),
     'choices are saved to the private profile and shown in the list',
@@ -1064,6 +1128,7 @@ async function run() {
 
   await a.db.collection('follows').doc(a.uid + '_' + b.uid).set({ followerId: a.uid, followingId: b.uid, createdAt: stamp() });
   await b.api.publicCard(a.uid);
+  await b.find('More', open(b)).onclick();
   await b.find('Block', open(b)).onclick();
   a.el('#chatText').value = 'Mana kiya hua message';
   await a.api.sendChatMessage(chatId);
@@ -1116,6 +1181,49 @@ async function run() {
   closeAll();
   await b.api.showChat(chatId, 'alpha');
   check(!!b.el('#chatText'), 'after that the chat opens again');
+
+  // A changed username shows everywhere, also on what was made before.
+  const rename = async (member, name) => {
+    await member.api.changeUsernamePanel();
+    const input = member.el('.username-form input');
+    input.value = name;
+    input.oninput();
+    await wait(() => /available|taken|characters/.test(member.el('.username-form .note-hint').textContent));
+    await member.el('.username-form').onsubmit({ preventDefault() {} });
+  };
+  const named = a.db.collection('posts').doc();
+  await resetLimit(a.uid);
+  await a.api.addRajanCounted('posts', named, { userId: a.uid, displayName: 'alpha test', username: 'alpha', caption: 'Before the change', mediaData: photo, mediaType: 'image/jpeg', createdAt: stamp() });
+  await b.api.addRajanCounted('comments', b.db.collection(named.path + '/comments').doc(), { userId: b.uid, username: 'bravo', text: 'Hi', createdAt: stamp() });
+  await a.api.saveStory(photo, null);
+  await a.api.showProfile();
+  await rename(a, 'bravo');
+  check(a.el('.username-form .note-hint').textContent.includes('taken') && a.w.localStorage.getItem('rajan_username') === 'alpha', 'a username of someone else is refused');
+  closeAll();
+  a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  await rename(a, 'Alpha_New');
+  const renamed = (await a.db.collection('users').doc(a.uid).get()).data();
+  check(renamed.username === 'alpha_new' && renamed.pastUsernames[0].name === 'alpha' && !(await a.db.doc('usernames/alpha').get()).exists
+    && !a.el('.username-form') && a.w.localStorage.getItem('rajan_username') === 'alpha_new', 'the username changes and the old one is free ' + a.alerts.at(-1));
+  check(a.el('#profileUsername').textContent === 'alpha_new' && a.el('#rajanEditUsername').textContent.startsWith('@alpha_new'), 'the open profile shows it at once');
+  // Bravo still has the old name in memory, and may open the chat and a story with it.
+  const errorsBefore = b.errors.length;
+  await b.api.openChatWithUser(a.uid, 'alpha');
+  check(b.errors.length === errorsBefore && b.el('#chatTitle').textContent.endsWith('alpha_new'), 'a chat opens with the old name and shows the new one ' + b.el('#chatTitle')?.textContent);
+  check((await b.db.doc('chats/' + chatId).get()).data().usernames[a.uid] === 'alpha_new', 'the chat keeps the new name');
+  b.api.showHome();
+  await wait(() => [...b.d.querySelectorAll('#feed article')].some((card) => card.textContent.includes('Before the change')));
+  const old = [...b.d.querySelectorAll('#feed article')].find((card) => card.textContent.includes('Before the change'));
+  check(old.querySelector('.person strong').textContent === 'alpha_new' && old.querySelector('.post-caption').textContent.startsWith('alpha_new '), 'an older photo shows the new name');
+  await a.api.saveStory(photo, null);
+  const [, latest] = (await a.api.loadRajanStories(a.uid)).slice(-2);
+  await a.api.removeRajanStory(latest);
+  check((await a.db.doc('stories/' + a.uid).get()).data().username === 'alpha_new', 'a story from before the change can become the newest again');
+  await a.api.changeRajanUsername('alpha');
+  check((await b.api.handleFor(a.uid, true)) === 'alpha', 'a free old name can be taken back');
+  await named.delete();
+  a.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  b.d.querySelectorAll('dialog').forEach((dialog) => dialog.close());
 
   // Account deletion, watched with the emulator's owner access, which no rule limits.
   const everything = async () => {

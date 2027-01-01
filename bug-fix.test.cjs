@@ -214,6 +214,17 @@ test('feed ads keep their place behind the same photo and leave when Google has 
  f.w.document.getElementById('feed').append(...second);f.w.rajanAdFailed(first[3].dataset.adId);
  assert.equal(first[3].isConnected,false);assert.equal(place(list).filter(node=>node.dataset.ad).length,1);
 });
+test('the Android app can read the version and the files of an update from sw.js',()=>{
+ // The same patterns as in android-build/src/com/rajan/social/SitePages.java.
+ const read=name=>fs.readFileSync(__dirname+'/public/'+name,'utf8'),worker=read('sw.js');
+ const version=/CACHE_NAME = "[a-z-]*v(\d{1,6})"/.exec(worker)[1],list=/APP_FILES = \[(.*?)\]/s.exec(worker)[1];
+ const files=[...list.matchAll(/"\.\/([A-Za-z0-9_.\/-]+)(\?[A-Za-z0-9=._-]*)?"/g)].map(found=>found[1]);
+ assert.equal(files.length,list.match(/"/g).length/2-1);
+ for(const file of files)assert(fs.existsSync(__dirname+'/public/'+file),file);
+ const index=read('index.html');for(const [,script] of index.matchAll(/src="(js\/[^"?]+)/g))assert(files.includes(script),script);
+ assert(files.includes('js/settings.js'));assert(index.includes('js/app.js?v=social-v'+version+'"'));
+ assert(index.includes('js/ads.js'));assert(read('js/settings.js').includes("RAJAN_VERSION = 'v"+version+"'"));
+});
 test('ads count photos only and leave the Shorts between them in place',()=>{
  const f=adsFixture({adHeight:()=>300,placeAds(){}}),photos=f.cards(5),short=f.w.document.createElement('article');short.id='short';
  const all=[photos[0],photos[1],short,photos[2],photos[3],photos[4]];
@@ -287,7 +298,7 @@ test('followers that come after a page of blocked accounts are found',async()=>{
  const {document}=new JSDOM('').window,node=(tag,text)=>{const made=document.createElement(tag);made.textContent=text??'';return made};
  const follows=[...Array.from({length:15},(_,i)=>'blocked'+i),'friend'].map(followerId=>({data:()=>({followerId})}));
  const from=start=>({limit:n=>({get:async()=>{const docs=follows.slice(start,start+n);return {docs,size:docs.length}},startAfter:last=>from(follows.indexOf(last)+1).limit(n)})});
- const env={db:{collection:()=>({where:()=>from(0)})},panel:()=>document.body,element:node,rajanSocialButton:text=>node('button',text),rajanAvatar:()=>node('span'),handleFor:async id=>id,rajanBlocked:id=>id.startsWith('blocked'),publicCard(){},addRajanFollow(){}};
+ const env={db:{collection:()=>({where:()=>from(0)})},panel:()=>document.body,element:node,rajanSocialButton:text=>node('button',text),rajanAvatar:()=>node('span'),handleFor:async id=>id,rajanName:(uid,name,before)=>node('strong',before+name),rajanBlocked:id=>id.startsWith('blocked'),publicCard(){},addRajanFollow(){}};
  await run(snippet('async function peopleList(','// Read existing activity'),env,'peopleList')('a','followingId');
  assert.match(document.body.textContent,/@friend/);assert.doesNotMatch(document.body.textContent,/No accounts yet/);
 });
@@ -329,8 +340,8 @@ test('reposts by blocked members are left out once the block list is here',async
  const blocked=new Set();let ready;
  const entry=(userId,contentId)=>({data:()=>({userId,username:userId,kind:'posts',contentId,createdAt:null})});
  const db={collection:()=>({orderBy:()=>({limit:()=>({get:async()=>[entry('carol','p1'),entry('dave','p2')]})})})};
- const asked=run(snippet('async function rajanRepostGroups(','function labelRajanRepost('),{auth:{currentUser:{uid:'a'}},db,rajanSafety:{ready:new Promise(resolve=>ready=resolve)},rajanBlocked:uid=>blocked.has(uid),rajanTimeValue:()=>0},'rajanRepostGroups')('posts');
- blocked.add('carol');ready();assert.deepEqual((await asked).map(group=>group.id),['p2']);
+ const asked=run(snippet('async function rajanRepostGroups(','function labelRajanRepost('),{auth:{currentUser:{uid:'a'}},db,rajanSafety:{ready:new Promise(resolve=>ready=resolve)},rajanBlocked:uid=>blocked.has(uid),handleFor:async id=>id==='dave'?'dave2':'',rajanTimeValue:()=>0},'rajanRepostGroups')('posts');
+ blocked.add('carol');ready();assert.deepEqual((await asked).map(group=>[group.id,group.names]),[['p2',['dave2']]]);
 });
 test('the device list keeps a newer request to log out',async()=>{
  const essentials=fs.readFileSync(__dirname+'/public/js/essentials.js','utf8'),at=essentials.indexOf('let rajanDeviceChecked');
@@ -474,4 +485,11 @@ test('an ended login leaves the list but does not silently open another account'
  p.open(null).leaveRajanAccount(false);
  assert.equal(p.localStorage.getItem('rajan_user'),null);assert.equal(p.localStorage.getItem('rajan_slot'),'account-1');
  assert.deepEqual(p.open(null).rajanAccounts().map(x=>x.name),['alpha']);
+});
+test('a tag belongs to the member who had that username when the Short was shared',()=>{
+ const names=fs.readFileSync(__dirname+'/public/js/username.js','utf8');
+ const tags=run(names.slice(names.indexOf('function rajanTagsMe('))+snippet('function rajanTagsMember('),{rajanTimeValue:v=>v},'rajanTagsMe');
+ const me={username:'newname',usernameAt:200,pastUsernames:[{name:'oldname',from:100,until:200}]};
+ assert.deepEqual([['@oldname',150],['@oldname',250],['@oldname',50],['@newname',250],['@newname',150]].map(([taggedPeople,createdAt])=>tags({taggedPeople,createdAt},me)),[true,false,false,true,false]);
+ assert.equal(tags({taggedPeople:'@first',createdAt:5},{username:'first'}),true);
 });

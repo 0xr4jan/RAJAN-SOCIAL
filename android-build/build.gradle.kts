@@ -12,6 +12,8 @@ val testAds = listOf(
 val realAds = listOf("admob.app", "admob.banner", "admob.native")
     .map { providers.gradleProperty(it).getOrElse("") }
 
+val site = providers.gradleProperty("site").getOrElse("https://0xr4jan.github.io/RAJAN-SOCIAL/")
+
 fun com.android.build.api.dsl.ApplicationBuildType.ads(ids: List<String>) {
     val on = ids.all { it.isNotBlank() }
     buildConfigField("boolean", "ADS", "$on")
@@ -34,9 +36,12 @@ android {
         // Unchanged from the hand-made build. Google Play needs 36, which also changes how
         // the status bar and the Back button work, so raise it together with those.
         targetSdk = 28
-        versionCode = 20
-        versionName = "56"
+        versionCode = 21
+        versionName = "60"
         manifestPlaceholders["appLabel"] = "Social"
+        // New versions of the pages come from here. check-update.mjs uses a site of its own.
+        buildConfigField("String", "SITE", "\"$site\"")
+        manifestPlaceholders["cleartext"] = "${site.startsWith("http://127.0.0.1:")}"
     }
 
     buildTypes {
