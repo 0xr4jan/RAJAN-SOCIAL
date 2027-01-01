@@ -187,7 +187,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v73');
+            const worker = new Worker('js/docs-worker.js?v=social-v72');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
