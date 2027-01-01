@@ -60,6 +60,6 @@ test('delete owned private reel and metadata',async()=>{
     let exists=true;
     const db={collection:()=>({doc:()=>({get:async()=>({exists,data:()=>({userId:'me',storagePath:path})}),delete:async()=>{events.push('doc');exists=false}})})};
     const fetch=async(url,opt)=>{assert.equal(JSON.parse(opt.body).path,path);events.push('storage');return {ok:true,json:async()=>({success:true})}};
-    await Function('auth','fetch','db','confirm','alert','document','forgetRajanShort',code+';return deleteRajanReel("reel",{})')(auth,fetch,db,()=>true,assert.fail,{querySelectorAll:()=>[]},()=>{});
+    await Function('auth','fetch','db','confirm','alert','document','forgetRajanShort','dropRajanPromo',code+';return deleteRajanReel("reel",{})')(auth,fetch,db,()=>true,assert.fail,{querySelectorAll:()=>[]},()=>{},()=>{});
     assert.deepEqual(events,['doc','storage']);
 });

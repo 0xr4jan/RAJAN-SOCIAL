@@ -149,7 +149,7 @@ async function premiumPanel() {
         ['Gold crown', 'Next to your name, wherever members see it'],
         ['Your own colour', 'Choose from six colours for your app'],
         ['Longer bio', RAJAN_PREMIUM.bio + ' letters instead of ' + RAJAN_FREE_BIO],
-        ['No ads', 'In the Android app. The website has no ads for anyone']
+        ['No ads', 'No Google ads in the Android app, and no Sponsored or Promoted posts placed on your Home']
     ]], ['Premium Plus: all of this, and', [
         ['Diamond', 'Next to your name instead of the crown'],
         ['Coloured profile', 'Everyone who opens your profile sees your colour'],
