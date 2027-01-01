@@ -99,6 +99,8 @@ This makes `android-build/build/outputs/apk/debug/`, a test app that installs ne
 
 Ads (Google AdMob) appear only in the Android app: a native ad in the home feed and a banner in search. `public/js/ads.js` keeps the space free and `AdSpaces.java` draws the ad there. The test app always shows Google's test ads. A release shows none until the three `admob.*` ids are in `android-build/gradle.properties`.
 
+For Google Play, `./gradlew bundleRelease` makes an unsigned `build/outputs/bundle/release/social-release.aab`. `node scripts/sign-android-release.mjs` signs it on your own phone (Termux) or computer, with an upload key that it makes the first time and that stays there. Raise `versionCode` for each upload.
+
 The app updates its pages by itself: `SitePages.java` downloads a newer version from the website (the number and the files named in `public/sw.js`), keeps it on the phone and opens it the next time the page loads, also without a connection. Only changes to the Android code need a new APK.
 
 Pull requests that change the Android directory build the app and open it once on an emulator, with the test ads. The test APK and a screenshot are attached to the run.

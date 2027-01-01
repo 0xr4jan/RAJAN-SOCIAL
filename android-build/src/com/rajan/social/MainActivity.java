@@ -5,10 +5,14 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
+import android.window.OnBackInvokedDispatcher;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -19,6 +23,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.net.Uri;
 import java.io.InputStream;
+import android.graphics.Insets;
 import java.io.File;
 import java.io.IOException;
 
@@ -28,6 +33,7 @@ public class MainActivity extends Activity {
     private static final long LOOK_EVERY = 10 * 60 * 1000;
     private static final long LOOK_AGAIN = 60 * 1000;
 
+    private FrameLayout screen;
     private WebView webView;
     private AdSpaces ads;
     private SitePages pages;
@@ -51,10 +57,24 @@ public class MainActivity extends Activity {
 
     // The page asks for dark bars; light ones stay possible for a light design.
     private void setDarkBars(boolean dark) {
+        // From Android 15 the bars are see-through and show the screen's own colour.
+        screen.setBackgroundColor(dark ? Color.BLACK : Color.WHITE);
         getWindow().setStatusBarColor(dark ? Color.BLACK : Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(
             dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
         );
+    }
+
+    // Since Android 15 an app fills the whole screen, also behind the bars, the camera and the keyboard.
+    private void keepClearOfBars() {
+        if (Build.VERSION.SDK_INT < 35) return;
+        getWindow().setNavigationBarContrastEnforced(false);
+        screen.setOnApplyWindowInsetsListener((view, all) -> {
+            Insets taken = all.getInsets(WindowInsets.Type.systemBars()
+                | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            view.setPadding(taken.left, taken.top, taken.right, taken.bottom);
+            return WindowInsets.CONSUMED;
+        });
     }
 
     private class PageBridge extends AdSpaces.Bridge {
@@ -77,7 +97,14 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
 
+        screen = new FrameLayout(this);
         setDarkBars(true);
+        keepClearOfBars();
+        // Newer Android versions no longer call onBackPressed.
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+        }
 
         try {
             pages = new SitePages(getAssets()::open, new File(getNoBackupFilesDir(), "pages"), BuildConfig.SITE);
@@ -181,7 +208,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        setContentView(webView);
+        screen.addView(webView);
+        setContentView(screen);
 
         webView.loadUrl(
             "https://appassets.androidplatform.net/assets/index.html"
@@ -252,23 +280,18 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    // The page's screens are not in the browser history, so the page is asked to go back first.
-    // It answers false on its first screen.
     @Override
     public void onBackPressed() {
-        webView.evaluateJavascript(
-            "typeof rajanBack === 'function' && rajanBack()",
-            new ValueCallback<String>() {
-                @Override
-                public void onReceiveValue(String handled) {
-                    if ("true".equals(handled)) return;
-                    if (webView.canGoBack()) {
-                        webView.goBack();
-                    } else {
-                        MainActivity.super.onBackPressed();
-                    }
-                }
-            }
-        );
+        goBack();
+    }
+
+    // The page's screens are not in the browser history, so the page is asked to go back first.
+    // It answers false on its first screen.
+    private void goBack() {
+        webView.evaluateJavascript("typeof rajanBack === 'function' && rajanBack()", handled -> {
+            if ("true".equals(handled)) return;
+            if (webView.canGoBack()) webView.goBack();
+            else MainActivity.super.onBackPressed();
+        });
     }
 }
