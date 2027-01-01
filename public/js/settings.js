@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v71';
+const RAJAN_VERSION = 'v72';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -345,6 +345,7 @@ function privacyPanel() {
             ['A block', 'You, and the app of the account you blocked'],
             ['A report you send', 'Only the people who run Social'],
             ['Story music search', 'Your search words go to Wikimedia Commons'],
+            ['Your last searches', 'Only you, on this phone'],
             ['Email, bio and link', 'Only you'],
             ['Saved items and these settings', 'Only you']
         ]));

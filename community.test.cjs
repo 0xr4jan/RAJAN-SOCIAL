@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/search.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,promos:()=>rajanPromos};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,savedRajanWords,words:()=>rajanWords,trend:()=>rajanTrend,promos:()=>rajanPromos};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -1090,9 +1090,25 @@ async function run() {
   b.api.filterRajanSearch(b.find('Shorts'));
   const onlyShorts = shown().length === 2 && shown().every((tile) => tile.dataset.kind === 'Shorts');
   b.api.filterRajanSearch(b.find('All'));
-  b.el('#searchInput').value = '#DEMO';
-  await b.api.searchUsers();
-  check(onlyShorts && shown().length === 2, 'search filters by kind and finds hashtags');
+  const typed = async (text) => { b.el('#searchInput').value = text; await b.api.searchUsers(); };
+  const found = () => [...b.d.querySelectorAll('#foundGrid .profile-grid-item')];
+  await typed('#DEMO');
+  check(onlyShorts && found().length === 2 && b.el('#exploreGrid').hidden, 'search filters by kind and finds hashtags');
+  await wait(() => b.api.trend()?.at);
+  check(b.api.trend().list.every((entry) => entry.id && !('mediaData' in entry)), 'trending asks for totals and keeps no pictures');
+  check((await b.api.savedRajanWords()).lists.reels.ended && !('mediaData' in (b.api.words().lists.posts.entries[0] || {})), 'the search list is complete and has no pictures');
+  await typed('अल्फा');
+  check(b.el('#searchResults').textContent.includes('@alpha') && found().length > 0, 'a name in Hindi finds the member and what they posted');
+  await typed('');
+  check(!b.el('#exploreGrid').hidden && b.el('#foundGrid').hidden && !!b.find('#demo'), 'an empty search shows the newest again, and hashtags');
+  await typed('alpha');
+  await b.el('#searchInput').onkeydown({ key: 'Enter' });
+  await typed('');
+  check(!!b.find('Remove alpha'), 'a search is remembered on this phone');
+  await b.find('Clear all').onclick();
+  check(!b.find('Remove alpha'), 'last searches can be removed');
+  await typed('qqqqzz');
+  check(b.el('#searchState').textContent.includes('Kuch nahi mila'), 'a search without results says so');
   await a.api.showSettings();
   await [...a.d.querySelectorAll('.set-row')].find((node) => node.textContent.startsWith('Your activity')).onclick();
   await a.find('Photos', a.el('dialog[open]')).onclick();
