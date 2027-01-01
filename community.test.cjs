@@ -500,6 +500,8 @@ async function run() {
   const seenByA = async () => (await b.db.collection('chats').doc(chatId).get({ source: 'server' })).data();
   const readByA = async () => (await seenByA()).lastReadAt[a.uid].toMillis();
   await wait(async () => (await readByA()) >= (await seenByA()).lastMessageAt.toMillis());
+  // Alpha sends one receipt per message. The first can satisfy the line above while the second is still on its way.
+  await a.db.waitForPendingWrites();
   const readBefore = await readByA();
   Object.defineProperty(a.d, 'hidden', { value: true, configurable: true });
   b.el('#chatText').value = 'Kahan ho?';
