@@ -760,7 +760,7 @@ test('a member changes their username only together with the public name',async(
  const kim=env.authenticatedContext('kim',{email_verified:true}).firestore();
  await assertSucceeds(setDoc(profile(kim,'kim'),{uid:'kim',displayName:'Kim'}));
  await assertSucceeds(change(kim,'kim','','kim'));
- await assertSucceeds(getDoc(doc(kim,'release/v56')));
+ await assertSucceeds(getDoc(doc(kim,'release/v57')));
  await assertSucceeds(updateDoc(profile(kim,'kim'),{leavingAt:serverTimestamp()}));
  await assertFails(change(kim,'kim','kim','kim_2'));
 });

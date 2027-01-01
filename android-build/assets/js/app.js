@@ -2337,7 +2337,7 @@ async function showProfile(then) {
         <div class="profile-main">
           <div class="profile-avatar-wrap">
             <button type="button" id="profileNote" class="bubble" onclick="pickRajanStory()">Share a story...</button>
-            <span class="story-ring none">${rajanMyAvatar()}</span>
+            <button type="button" class="story-ring none" aria-label="Your story" disabled>${rajanMyAvatar()}</button>
             <label class="plus-badge" for="profilePhotoInput" aria-label="Change profile photo">+</label>
             <input id="profilePhotoInput" type="file" accept="image/*"
               onchange="changeRajanProfilePhoto(this)" hidden>
@@ -4659,6 +4659,13 @@ async function renderRajanHighlight(uid) {
             data: () => ({itemId: story.item && story.id, ...story.data})});
         item.append(element('span', 'Story'));
         list.append(item);
+        // The profile photo opens the story too.
+        const photo = document.querySelector('.profile-avatar-wrap .story-ring');
+        if (photo && uid === auth.currentUser?.uid) {
+            photo.disabled = false;
+            photo.classList.remove('none');
+            photo.onclick = () => item.onclick();
+        }
     } catch { /* The rules also refuse a story that has expired or never existed. */ }
     const sets = await rajanHighlightItems(uid).catch(() => []);
     if (list.isConnected) list.append(...sets);

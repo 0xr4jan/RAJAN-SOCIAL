@@ -101,8 +101,8 @@ async function changeUsernamePanel() {
     const view = panel('Change username');
     const wait = element('p', 'Loading...', 'empty');
     view.append(wait);
-    // The published Firestore rules may still be from before v56.
-    try { await db.collection('release').doc('v56').get({source: 'server'}); }
+    // The published Firestore rules may still be from before v57.
+    try { await db.collection('release').doc('v57').get({source: 'server'}); }
     catch (error) {
         wait.textContent = error.code === 'permission-denied'
             ? 'This is not switched on yet. Please try again later.' : 'Could not load. Check your connection.';

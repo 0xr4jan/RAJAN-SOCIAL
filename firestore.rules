@@ -48,7 +48,7 @@ service cloud.firestore {
     match /release/v35 {
       allow get: if signedIn();
     }
-    match /release/v56 {
+    match /release/v57 {
       allow get: if signedIn();
     }
 
