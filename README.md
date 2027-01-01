@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V78**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V80**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -15,6 +15,7 @@ RAJAN SOCIAL is a mobile-first social networking web application built with HTML
 | Photo posts | Photo upload, captions, real-time feed, likes, comments, reposts, views and owner deletion |
 | Shorts (stored as reels) | Gallery MP4/WebM upload (maximum 50 MiB), videos sent from the Share list of an Android phone to the installed app, direct HTTPS video links, signed playback, captions, hashtags, location, polls, AI-generated label, sharing, Friends feed, and Shorts between the photos on Home |
 | Messaging | Private two-member chats, message requests, live read receipts and older-message pagination |
+| Groups | Public groups by topic, language or city: create, find, join and leave, posts with photos, answers, likes, a live chat for the people in the group, invite links; the owner edits the group, deletes posts and removes people |
 | Stories | 24-hour stories, editor, caption, stickers, drawing, audio, Close Friends, multiple stories, video stories and highlights |
 | Safety | Report posts, Shorts, stories, comments, chat messages and accounts; block members; moderators' report list; [privacy policy](public/privacy.html) |
 | Mobile experience | Responsive web interface, installable progressive web app (PWA) and service-worker caching |
@@ -64,6 +65,7 @@ RAJAN-SOCIAL/
 │   │   ├── settings.js
 │   │   ├── accounts.js
 │   │   ├── safety.js
+│   │   ├── groups.js
 │   │   ├── account-delete.js
 │   │   ├── stories.js
 │   │   ├── story-editor.js
@@ -178,6 +180,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 - Reports are readable only by moderators, who are listed in the `moderators` collection. Only the project owner can add one: `node scripts/add-moderator.mjs USERNAME` (add `--remove` to undo). Moderators can delete reported content but cannot read chats; a report carries the exact messages that the reporter chose. Accounts are closed in the Firebase console. When a moderator deletes a gallery Short, its video file stays in the private bucket.
 - Members delete their own account under Settings > Account (`public/js/account-delete.js`). The app does this itself, so a new kind of member data must be added there and to its test. It sets `leavingAt` on the profile first; `firestore.rules` allows the wider deletes only after that, and it cannot be undone. The option explains itself but stays off until the V35 rules are published.
 - A username can change (`public/js/username.js`), but documents keep the one from when they were made. Show a name with `rajanName(uid, saved)`, never the saved copy alone. The option stays off until the V57 rules are published. Deploy the site before publishing these rules, because older app versions show the earlier name.
+- Groups (`public/js/groups.js`) are open: every member can read them, only people who joined can write, and only they read the live chat. The city for Nearby is written by the member and never comes from the phone's location. Groups stay hidden until the Firestore rules with `groups` are published.
 - Update `public/privacy.html` whenever the app stores something new or uses a new service.
 - Never commit Firebase Admin service-account keys, Supabase service-role keys, email app passwords, access tokens or signed playback URLs. Keep secrets on the server.
 - Report security issues privately to the repository owner; do not post credentials or private user data in a public issue.
@@ -202,7 +205,8 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V68 | More for Premium: chat themes, creator analytics, support questions and more story designs; for Premium Plus also frames and backgrounds on the profile, profile visits (totals, and names only of visitors who allow it) and a Shorts editor with clips, transitions, filters, text and speed. Support, visits, frames and backgrounds need the newest Firestore rules |
 | V69 | While no UPI number is saved, the Premium screen tells moderators so and opens the place to enter it |
 | V71 | The Premium payment step opens PhonePe, Paytm, Google Pay or Navi with the UPI ID copied, and hands a QR code with the amount to any UPI app (drawn on the phone by qr.js) |
-| V78 | Smart profile: a card with the profile's progress and next step, up to 5 interests (shared ones are pointed out) and 3 more links. Others see them after the Firestore rules are published |
+| V78 | Groups: public groups by topic and language, groups of one city under Nearby, posts with photos, answers and likes, and a live chat for the people in a group. Needs the newest Firestore rules; until then it stays hidden |
+| V80 | Smart profile: a card with the profile's progress and next step, up to 5 interests (shared ones are pointed out) and 3 more links. Others see them after the Firestore rules are published |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
