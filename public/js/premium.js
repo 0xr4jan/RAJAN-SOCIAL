@@ -48,6 +48,7 @@ function markRajanPremium(node, uid) {
 function paintRajanPremium() {
     document.querySelectorAll('[data-name-of]').forEach(node => markRajanPremium(node, node.dataset.nameOf));
     document.documentElement.dataset.accent = (rajanIsPremium() && rajanSettings().accent) || '';
+    paintRajanChatTheme();
     if (rajanIsPremium()) document.querySelectorAll('.ad-space').forEach(space => rajanAdFailed(space.dataset.adId));
 }
 
@@ -84,27 +85,31 @@ async function loadRajanPremium(fresh) {
 }
 
 // ================= PROFILE OF A PREMIUM PLUS MEMBER =================
-// premiumLooks/{uid} has a colour for the profile and up to three pinned photos. Everyone who opens the profile sees them.
+// premiumLooks/{uid} has a colour, a frame and a background for the profile and up to three pinned photos. Everyone who opens the profile sees them.
 
 const rajanLooks = new Map();
 async function loadRajanLook(uid) {
     if (!rajanIsPlus(uid)) return null;
     try {
-        const {theme = '', pins = []} = (await db.collection('premiumLooks').doc(uid).get({source: 'server'})).data() || {};
-        rajanLooks.set(uid, {theme, pins});
+        const {theme = '', frame = '', back = '', pins = []} = (await db.collection('premiumLooks').doc(uid).get({source: 'server'})).data() || {};
+        rajanLooks.set(uid, {theme, frame, back, pins});
     } catch (error) { console.warn('Profile look:', error); }
     return rajanLooks.get(uid) || null;
 }
 async function saveRajanLook(change) {
     const {uid} = rajanSocialUser();
     const ref = db.collection('premiumLooks').doc(uid);
-    const {theme = '', pins = []} = (await ref.get({source: 'server'})).data() || {};
-    const look = {theme, pins, ...(typeof change === 'function' ? change(pins) : change)};
-    await ref.set({...look, updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
+    const {theme = '', frame = '', back = '', pins = []} = (await ref.get({source: 'server'})).data() || {};
+    const look = {theme, frame, back, pins, ...(typeof change === 'function' ? change(pins) : change)};
+    // Rules from before v68 refuse the two newer fields, so they are left out while they are not used.
+    const {frame: ring, back: pattern, ...rest} = look;
+    await ref.set({...rest, ...(ring && {frame: ring}), ...(pattern && {back: pattern}), updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
     rajanLooks.set(uid, look);
 }
 function paintRajanLook(node, look) {
     node.dataset.look = look?.theme || '';
+    node.dataset.frame = look?.frame || '';
+    node.dataset.back = look?.back || '';
 }
 function rajanPinsFirst(items, look) {
     if (!look?.pins.length) return items;
@@ -148,12 +153,18 @@ async function premiumPanel() {
     for (const [title, items] of [['Premium', [
         ['Gold crown', 'Next to your name, wherever members see it'],
         ['Your own colour', 'Choose from six colours for your app'],
+        ['Chat themes', 'Seven looks for your chats'],
+        ['Creator analytics', 'Views, reach and engagement of your posts'],
+        ['Advanced stories', 'More effects, letters, backgrounds and frames'],
+        ['Priority support', 'Ask in the app and get an answer first'],
         ['Longer bio', RAJAN_PREMIUM.bio + ' letters instead of ' + RAJAN_FREE_BIO],
         ['No ads', 'No Google ads in the Android app, and no Sponsored or Promoted posts placed on your Home']
     ]], ['Premium Plus: all of this, and', [
         ['Diamond', 'Next to your name instead of the crown'],
-        ['Coloured profile', 'Everyone who opens your profile sees your colour'],
+        ['Profile themes', 'Colours, frames and backgrounds that everyone sees on your profile'],
         ['Pinned photos', 'Keep up to ' + RAJAN_PREMIUM.pins + ' photos at the top of your profile'],
+        ['Shorts editor', 'Join clips with transitions, filters, text, speed and trimming'],
+        ['Profile visits', 'How many members opened your profile, day by day'],
         ['Even longer bio', RAJAN_PREMIUM.plusBio + ' letters']
     ]]]) {
         const list = element('ul', null, 'premium-list');
@@ -164,17 +175,11 @@ async function premiumPanel() {
         }
         lists.push(element('h3', title), list);
     }
-    view.append(top, ...lists);
+    view.append(top);
+    if (active) view.append(rajanPremiumTools(plus));
+    view.append(...lists);
     if (active) view.append(element('h3', 'Colour of your app'), rajanChoices('Colour of your app', RAJAN_ACCENTS, rajanSettings().accent || '',
         accent => saveRajanSettings({accent})));
-    if (plus) {
-        const look = await loadRajanLook(uid);
-        view.append(element('h3', 'Colour of your profile'), rajanChoices('Colour of your profile',
-            [['', 'None'], ['aqua', 'Aqua'], ...RAJAN_ACCENTS.slice(1)], look?.theme || '', async theme => {
-                await saveRajanLook({theme});
-                document.querySelectorAll('.member-profile').forEach(node => paintRajanLook(node, {theme}));
-            }), element('p', 'To pin a photo, open it from your profile, tap the three dots and then Pin to profile.', 'muted note-hint'));
-    }
     const pay = element('div');
     view.append(pay);
     // Google Play has its own rules for prices and payments inside an app.
