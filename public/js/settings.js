@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v76';
+const RAJAN_VERSION = 'v78';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -486,6 +486,7 @@ async function showSettings() {
             ['send', 'Message requests', () => { showMessages(); document.getElementById('requestsButton').click(); }],
             ['tagged', 'Tags and mentions', () => showProfile(() =>
                 switchRajanProfileTab('tagged', document.querySelector('[aria-label="Tagged shorts"]')))],
+            ...(rajanGroups.on ? [['groups', 'Groups', showGroups, () => String(rajanGroups.mine.size), 'community communities join people world']] : []),
             ['words', 'Hidden Words', hiddenWordsPanel, () => count(rajanSettings().hiddenWords?.length), 'comments filter'],
             ['addPerson', 'Follow and invite friends', invitePanel, null, 'share']
         ]],

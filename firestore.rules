@@ -448,9 +448,11 @@ service cloud.firestore {
     match /limits/{uid} {
       allow get: if ownUser(uid);
       allow create, update: if verified() && ownUser(uid)
-        && request.resource.data.keys().hasOnly(['posts', 'reels', 'comments', 'reports'])
+        && request.resource.data.keys().hasOnly(['posts', 'reels', 'comments', 'reports', 'groups', 'groupPosts', 'groupReplies', 'groupLive'])
         && validCount('posts', 30) && validCount('reels', 30) && validCount('comments', 300)
-        && validCount('reports', 30);
+        && validCount('reports', 30) && validCount('groups', 3)
+        && validCount('groupPosts', 30) && validCount('groupReplies', 300)
+        && validCount('groupLive', 500);
       allow list: if false;
       allow delete: if ownUser(uid) && !existsAfter(/databases/$(database)/documents/users/$(uid));
     }
@@ -794,6 +796,222 @@ service cloud.firestore {
       allow delete: if verified() && (resource.data.ownerId == request.auth.uid || moderator());
     }
 
+    // Groups that every member can find, read and join. Only people who joined can write in one.
+    // Who is in a group stands in groupMembers, so that a member can list their own groups.
+    function groupPath(groupId) {
+      return /databases/$(database)/documents/groups/$(groupId);
+    }
+    function groupMemberPath(groupId, uid) {
+      return /databases/$(database)/documents/groupMembers/$(groupId + '_' + uid);
+    }
+    function groupOwner(groupId) {
+      return get(groupPath(groupId)).data.ownerId == request.auth.uid;
+    }
+
+    match /groups/{groupId} {
+      function validGroup(data) {
+        return data.name is string && data.name.size() >= 3 && data.name.size() <= 40
+          && data.name.matches('[^ ].*[^ ]')
+          && data.nameKey is string && data.nameKey.size() <= 80
+          && data.about is string && data.about.size() <= 500
+          && data.topic in ['friends', 'study', 'work', 'music', 'sport', 'games', 'tech', 'art', 'food', 'travel', 'news', 'other']
+          // A city that the owner writes, for groups of people who live near each other.
+          && data.get('city', '') is string && data.get('city', '').size() <= 60
+          && data.get('cityKey', '') is string && data.get('cityKey', '').size() <= 80
+          && data.language is string && data.language.matches('[a-z]{2,3}');
+      }
+      // The same commit must add or remove exactly the member named in changed, so the total stays right.
+      function countsMember(before, after) {
+        let member = groupMemberPath(groupId, after.changed);
+        return validUid(after.changed)
+          && ((after.members == before.members + 1 && !exists(member) && existsAfter(member))
+            || (after.members == before.members - 1 && exists(member) && !existsAfter(member)));
+      }
+      function validGroupChange(before, after) {
+        let keys = after.diff(before).affectedKeys();
+        return (keys.hasOnly(['name', 'nameKey', 'about', 'topic', 'language', 'city', 'cityKey'])
+            && before.ownerId == request.auth.uid && validGroup(after))
+          || (keys.hasOnly(['lastPostAt']) && after.lastPostAt == request.time
+            && exists(groupMemberPath(groupId, request.auth.uid)))
+          || (keys.hasOnly(['members', 'changed']) && countsMember(before, after))
+          // An owner who leaves hands the group to somebody in it.
+          || (keys.hasOnly(['members', 'changed', 'ownerId']) && countsMember(before, after)
+            && before.ownerId == request.auth.uid && after.changed == request.auth.uid
+            && after.ownerId is string && after.ownerId != request.auth.uid
+            && existsAfter(groupMemberPath(groupId, after.ownerId)))
+          // Takes the id of someone who left out again, when they delete their account.
+          || (keys.hasOnly(['changed']) && before.changed == request.auth.uid && !('changed' in after));
+      }
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 100;
+      allow create: if verified()
+        && groupId.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.keys().hasOnly(['ownerId', 'name', 'nameKey', 'about', 'topic', 'language', 'city', 'cityKey', 'members', 'createdAt', 'lastPostAt'])
+        && request.resource.data.ownerId == request.auth.uid
+        && validGroup(request.resource.data)
+        && request.resource.data.members == 1
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastPostAt == request.time
+        && existsAfter(groupMemberPath(groupId, request.auth.uid))
+        && counted('groups', 'groups/' + groupId);
+      allow update: if verified() && validGroupChange(resource.data, request.resource.data);
+      allow delete: if verified() && (resource.data.ownerId == request.auth.uid || moderator());
+
+      // Whoever looks after the group, or anyone once it is gone: nobody can open what is left then.
+      function caresForGroup() {
+        return !exists(groupPath(groupId)) || groupOwner(groupId) || moderator();
+      }
+      function inGroup() {
+        return exists(groupMemberPath(groupId, request.auth.uid));
+      }
+      function ownGroupName(name) {
+        return name == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('username', 'User');
+      }
+      function postAuthor(postId) {
+        return get(/databases/$(database)/documents/groups/$(groupId)/posts/$(postId)).data.userId;
+      }
+      // Answers and hearts also go with their post.
+      function caresForPost(postId) {
+        return !exists(/databases/$(database)/documents/groups/$(groupId)/posts/$(postId))
+          || postAuthor(postId) == request.auth.uid || caresForGroup();
+      }
+
+      // ratio is the height of the photo divided by its width. Without it the post has no photo.
+      match /posts/{postId} {
+        allow get: if verified();
+        allow list: if verified() && request.query.limit <= 100;
+        allow create: if verified() && inGroup()
+          && request.resource.data.keys().hasOnly(['userId', 'username', 'text', 'ratio', 'createdAt'])
+          && request.resource.data.userId == request.auth.uid
+          && ownGroupName(request.resource.data.username)
+          && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+          && ('ratio' in request.resource.data
+            ? request.resource.data.ratio is number && request.resource.data.ratio > 0 && request.resource.data.ratio < 100
+              && existsAfter(/databases/$(database)/documents/groups/$(groupId)/photos/$(postId))
+            : request.resource.data.text.size() > 0)
+          && request.resource.data.createdAt == request.time
+          && counted('groupPosts', 'groups/' + groupId + '/posts/' + postId);
+        allow update: if false;
+        allow delete: if verified() && (resource.data.userId == request.auth.uid || caresForGroup());
+      }
+
+      // The photo of a post has a document of its own, so that a list of posts stays small.
+      match /photos/{postId} {
+        allow get: if verified();
+        allow list: if false;
+        allow create: if verified()
+          && request.resource.data.keys().hasOnly(['userId', 'mediaType', 'mediaData'])
+          && request.resource.data.userId == request.auth.uid
+          && validPostPhoto(request.resource.data)
+          && !exists(/databases/$(database)/documents/groups/$(groupId)/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/groups/$(groupId)/posts/$(postId)).data.userId == request.auth.uid;
+        allow update: if false;
+        allow delete: if verified() && (resource.data.userId == request.auth.uid || caresForGroup());
+      }
+
+      match /replies/{replyId} {
+        allow get: if verified();
+        allow list: if verified() && request.query.limit <= 101;
+        allow create: if verified() && inGroup()
+          && request.resource.data.keys().hasOnly(['postId', 'userId', 'username', 'text', 'createdAt'])
+          && request.resource.data.postId is string && request.resource.data.postId.matches('[A-Za-z0-9]{20}')
+          && notBlockedBy(postAuthor(request.resource.data.postId))
+          && request.resource.data.userId == request.auth.uid
+          && ownGroupName(request.resource.data.username)
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500
+          && request.resource.data.createdAt == request.time
+          && counted('groupReplies', 'groups/' + groupId + '/replies/' + replyId);
+        allow update: if false;
+        allow delete: if verified() && (resource.data.userId == request.auth.uid || caresForPost(resource.data.postId));
+      }
+
+      match /hearts/{heartId} {
+        allow get: if verified();
+        allow list: if verified() && request.query.limit <= 101;
+        allow create: if verified() && inGroup()
+          && request.resource.data.keys().hasOnly(['postId', 'uid', 'createdAt'])
+          && request.resource.data.postId is string && request.resource.data.postId.matches('[A-Za-z0-9]{20}')
+          && request.resource.data.uid == request.auth.uid
+          && heartId == request.resource.data.postId + '_' + request.auth.uid
+          && notBlockedBy(postAuthor(request.resource.data.postId))
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if verified() && (resource.data.uid == request.auth.uid || caresForPost(resource.data.postId));
+      }
+
+      // The live chat of a group, for the people in it. Anyone there clears away what is older than a day.
+      match /live/{messageId} {
+        function old() {
+          return resource.data.createdAt < request.time - duration.value(24, 'h');
+        }
+        allow get: if verified() && (inGroup() || caresForGroup());
+        allow list: if verified() && request.query.limit <= 100
+          && (resource.data.userId == request.auth.uid || inGroup() || caresForGroup());
+        allow create: if verified() && inGroup()
+          && request.resource.data.keys().hasOnly(['userId', 'username', 'text', 'createdAt'])
+          && request.resource.data.userId == request.auth.uid
+          && ownGroupName(request.resource.data.username)
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 500
+          && request.resource.data.createdAt == request.time
+          && counted('groupLive', 'groups/' + groupId + '/live/' + messageId);
+        allow update: if false;
+        allow delete: if verified() && (resource.data.userId == request.auth.uid || (inGroup() && old()) || caresForGroup());
+      }
+
+      // Who has the live chat open. The app renews the time while it is on screen.
+      match /here/{uid} {
+        allow get, list: if verified() && (request.method == 'get' || request.query.limit <= 100);
+        allow create, update: if verified() && ownUser(uid) && inGroup()
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+        allow delete: if verified() && (ownUser(uid) || caresForGroup());
+      }
+
+      // People whom the owner removed. They cannot join again until the owner lets them.
+      match /bans/{uid} {
+        allow get: if verified() && (ownUser(uid) || groupOwner(groupId));
+        allow list: if verified() && request.query.limit <= 100 && caresForGroup();
+        allow create: if verified() && groupOwner(groupId) && validUid(uid) && !ownUser(uid)
+          && request.resource.data.keys().hasOnly(['createdAt'])
+          && request.resource.data.createdAt == request.time
+          && !existsAfter(groupMemberPath(groupId, uid));
+        allow update: if false;
+        allow delete: if verified() && (caresForGroup() || (ownUser(uid) && leaving()));
+      }
+    }
+
+    match /groupMembers/{memberId} {
+      function joinsGroup(groupId, uid) {
+        return exists(groupPath(groupId))
+          ? !exists(/databases/$(database)/documents/groups/$(groupId)/bans/$(uid))
+            && notBlockedBy(get(groupPath(groupId)).data.ownerId)
+            && getAfter(groupPath(groupId)).data.changed == uid
+            && getAfter(groupPath(groupId)).data.members == get(groupPath(groupId)).data.members + 1
+          : getAfter(groupPath(groupId)).data.ownerId == uid;
+      }
+      function leavesGroup(groupId, uid) {
+        return (uid == request.auth.uid || groupOwner(groupId))
+          && getAfter(groupPath(groupId)).data.ownerId != uid
+          && getAfter(groupPath(groupId)).data.changed == uid
+          && getAfter(groupPath(groupId)).data.members == get(groupPath(groupId)).data.members - 1;
+      }
+      allow get: if verified();
+      allow list: if verified() && request.query.limit <= 101;
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['groupId', 'uid', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.groupId is string && request.resource.data.groupId.matches('[A-Za-z0-9]{20}')
+        && memberId == request.resource.data.groupId + '_' + request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && joinsGroup(request.resource.data.groupId, request.auth.uid);
+      allow update: if false;
+      // Of a deleted group anyone may clear away what is left.
+      allow delete: if verified()
+        && (!exists(groupPath(resource.data.groupId)) || leavesGroup(resource.data.groupId, resource.data.uid));
+    }
+
     match /moderators/{uid} {
       allow get: if verified() && ownUser(uid);
       allow list, write: if false;
@@ -807,10 +1025,18 @@ service cloud.firestore {
         return p.size() == 2
           ? (p[0] == 'users'
             ? p[1] == data.ownerId && exists(/databases/$(database)/documents/users/$(p[1]))
-            : p[0] in ['posts', 'reels'] && get(/databases/$(database)/documents/$(p[0])/$(p[1])).data.userId == data.ownerId)
+            : p[0] == 'groups'
+              ? get(/databases/$(database)/documents/groups/$(p[1])).data.ownerId == data.ownerId
+              : p[0] in ['posts', 'reels'] && get(/databases/$(database)/documents/$(p[0])/$(p[1])).data.userId == data.ownerId)
           : p.size() == 4 && (
             (p[0] in ['posts', 'reels'] && p[2] == 'comments'
               && get(/databases/$(database)/documents/$(p[0])/$(p[1])/comments/$(p[3])).data.userId == data.ownerId)
+            || (p[0] == 'groups' && p[2] in ['posts', 'replies']
+              && get(/databases/$(database)/documents/groups/$(p[1])/$(p[2])/$(p[3])).data.userId == data.ownerId)
+            // Live messages are gone after a day, so the report carries the words.
+            || (p[0] == 'groups' && p[2] == 'live'
+              && get(/databases/$(database)/documents/groups/$(p[1])/live/$(p[3])).data.userId == data.ownerId
+              && get(/databases/$(database)/documents/groups/$(p[1])/live/$(p[3])).data.text == data.text)
             || (p[0] in ['stories', 'closeStories'] && p[2] == 'items' && p[1] == data.ownerId
               && (p[0] == 'stories' || closeListed(p[1]))
               && exists(/databases/$(database)/documents/$(p[0])/$(p[1])/items/$(p[3])))
@@ -832,7 +1058,8 @@ service cloud.firestore {
         && reportId == request.auth.uid + '~' + request.resource.data.path.replace('/', '~')
         && request.resource.data.reason in ['spam', 'abuse', 'nudity', 'violence', 'child', 'selfharm', 'fake', 'other']
         && request.resource.data.note is string && request.resource.data.note.size() <= 500
-        && (('text' in request.resource.data) == (request.resource.data.path.split('/')[0] == 'chats'))
+        && (('text' in request.resource.data) == (request.resource.data.path.split('/')[0] == 'chats'
+          || request.resource.data.path.matches('groups/[^/]+/live/[^/]+')))
         && request.resource.data.createdAt == request.time
         && aboutOwner(request.resource.data, request.resource.data.path.split('/'))
         && counted('reports', 'reports/' + reportId);
