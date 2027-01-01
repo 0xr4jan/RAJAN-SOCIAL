@@ -36,7 +36,7 @@ android {
         // Google Play asks for 36 since 31 August 2026.
         targetSdk = 36
         versionCode = 28
-        versionName = "73"
+        versionName = "75"
         manifestPlaceholders["appLabel"] = "Social"
         // New versions of the pages come from here. check-update.mjs uses a site of its own.
         buildConfigField("String", "SITE", "\"$site\"")
