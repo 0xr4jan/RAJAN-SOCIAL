@@ -79,7 +79,7 @@ const setup = async (handle, withCode) => {
   const fakeFetch = async (url, opts) => {
     if (!opts.body) throw Error('no single reads in test');
     const body = JSON.parse(opts.body);
-    if (url.startsWith('https://firestore.googleapis.com/') && /:run(Aggregation)?Query$/.test(url)) {
+    if (url.startsWith('https://firestore.googleapis.com/') && /:(run(Aggregation)?Query|batchGet)$/.test(url)) {
       // Asked twice at most, as a browser does when the emulator has closed the connection it kept open.
       const send = (...args) => fetch(...args).catch(() => fetch(...args));
       const answer = await send(url.replace('https://firestore.googleapis.com', 'http://' + dbHost).replace('rajan-social-73292', projectId), {
@@ -805,6 +805,13 @@ async function run() {
   b.el('#reelsList video').dispatchEvent(new b.w.Event('playing'));
   await wait(() => views(b, '#reelsList') === '1');
   check(beforePlay === '0', 'a reel counts a view only when it plays');
+  const ownerId = (await b.db.collection('reels').doc(b.el('#reelsList .reel-card').dataset.id).get()).data().userId;
+  const author = clients.find((c) => c.auth.currentUser?.uid === ownerId);
+  author.api.showProfile();
+  await wait(() => author.el('#creatorEarnings .earning-total'));
+  author.el('#creatorEarnings header button').onclick();
+  await wait(() => author.el('#creatorEarnings .earning-total')?.textContent.startsWith('1 /'));
+  check(author.el('.earning-status').textContent === '999 more views to become eligible', 'Creator Earnings adds up the views of the own Shorts');
 
   // Shorts stand between the photos on Home. A video is asked for only while it is on screen.
   b.api.showHome();
@@ -1383,7 +1390,8 @@ async function run() {
   const after = all.filter(({ path }) => !/\/comments\//.test(path) || all.some((item) => item.path === path.split('/').slice(0, 3).join('/')));
   const kept = left(after, gone).filter((path) => !/^\/(chats|limits|blocks|reports)\/[^/]+$/.test(path) || path === '/limits/ME')
     // An accepted payment stays, so that its number never counts twice. privacy.html says so.
-    .filter((path) => path !== '/premiumPaid/123456789012');
+    // Both are kept on purpose and named in the privacy policy.
+    .filter((path) => path !== '/premiumPaid/123456789012' && !/^\/profileVisits\/[^/]+\/seen\//.test(path));
   check(videos.length > 0 && videos.every((path) => removedVideos.includes(path)), 'the video files of its shorts are deleted');
   check(!kept.length, 'only bare ids of alpha are left, in the records of others ' + kept.join(' '));
   check(!after.some(({ path }) => path === '/usernames/alpha') && !after.some(({ text }) => /"alpha"|alpha@example/.test(text)), 'the username and email are gone');

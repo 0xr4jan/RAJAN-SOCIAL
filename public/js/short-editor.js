@@ -203,6 +203,8 @@ async function openRajanShortEditor() {
             paintText(context);
             recorder.start(1000);
             await play(context, videos, run, done => { status.textContent = 'Making your video ' + Math.round(done * 100) + '%. Keep Social open.'; });
+            // The last pictures are still on their way to the recorder.
+            await new Promise(resolve => setTimeout(resolve, 200));
             recorder.stop();
             await stopped;
             const kind = type.split(';')[0];
@@ -341,7 +343,9 @@ async function openRajanShortEditor() {
     });
     const done = rajanSocialButton('Make the video', make);
     done.className = 'primary';
-    view.append(canvas, sources, preview, add, input, sum, list,
+    const screen = element('div', null, 'short-view');
+    screen.append(canvas);
+    view.append(screen, sources, preview, add, input, sum, list,
         row('Transition', RAJAN_SHORT_MOVES, choice.move, name => { choice.move = name; }),
         ...(filters ? [row('Filter', effects, effects[0], name => { choice.effect = effects.indexOf(name); paintColors(); })] : []),
         row('Speed', ['0.5x', '1x', '1.5x', '2x'], '1x', name => { choice.speed = parseFloat(name); paintSum(); }),

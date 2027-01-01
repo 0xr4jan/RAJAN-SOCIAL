@@ -49,7 +49,7 @@ async function loadRajanNumbers() {
         const [views, likes, comments] = await Promise.all([
             db.doc(path + '/stats/views').get({source: 'server'}).then(doc => doc.data()?.count || 0),
             rajanCount(path, 'likes'),
-            // Rules from before v66 allow only 30 comments in one answer.
+            // Rules from before v67 allow only 30 comments in one answer.
             rajanCount(path, 'comments').catch(() => rajanCount(path, 'comments', [], 30))
         ]);
         return {...post, views, likes, comments};

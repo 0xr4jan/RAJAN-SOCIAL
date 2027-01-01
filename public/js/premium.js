@@ -101,7 +101,7 @@ async function saveRajanLook(change) {
     const ref = db.collection('premiumLooks').doc(uid);
     const {theme = '', frame = '', back = '', pins = []} = (await ref.get({source: 'server'})).data() || {};
     const look = {theme, frame, back, pins, ...(typeof change === 'function' ? change(pins) : change)};
-    // Rules from before v66 refuse the two newer fields, so they are left out while they are not used.
+    // Rules from before v67 refuse the two newer fields, so they are left out while they are not used.
     const {frame: ring, back: pattern, ...rest} = look;
     await ref.set({...rest, ...(ring && {frame: ring}), ...(pattern && {back: pattern}), updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
     rajanLooks.set(uid, look);
