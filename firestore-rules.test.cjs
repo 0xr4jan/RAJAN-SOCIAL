@@ -387,6 +387,18 @@ test('reposts: own name, existing content, fixed id, owner removal',async()=>{
  await assertFails(deleteDoc(ref(alice)));
  await assertSucceeds(deleteDoc(ref(bob)));
 });
+test('public profile: only the owner writes name, bio and link, verified members read one',async()=>{
+ const ref=db=>doc(db,'profiles','alice'), data={name:'Alice',bio:'Hi',website:'https://example.com/',updatedAt:serverTimestamp()};
+ await assertSucceeds(setDoc(ref(alice),data));
+ await assertSucceeds(setDoc(ref(alice),{...data,website:''}));
+ await assertSucceeds(getDoc(ref(bob)));
+ await assertFails(getDoc(ref(anon)));
+ await assertFails(setDoc(ref(bob),data));
+ for(const bad of [{email:'x'},{name:'a'.repeat(31)},{bio:'a'.repeat(151)},{website:'javascript:alert(1)'},{website:'http://example.com'},{updatedAt:new Date(0)}])await assertFails(setDoc(ref(alice),{...data,...bad}));
+ await assertFails(getDocs(query(collection(bob,'profiles'),limit(5))));
+ await assertFails(deleteDoc(ref(bob)));
+ await assertSucceeds(deleteDoc(ref(alice)));
+});
 test('avatars: only the owner writes a small JPEG, verified members read it',async()=>{
  const ref=db=>doc(db,'avatars','alice'), data={photo:jpeg+'/9j/2Q==',updatedAt:serverTimestamp()};
  await assertSucceeds(getDoc(ref(bob)));
