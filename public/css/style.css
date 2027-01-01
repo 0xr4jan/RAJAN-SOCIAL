@@ -489,10 +489,11 @@ button.follow:not(.following):not(.card-head *) { background: var(--aqua); color
 .profile-grid-item { position: relative; aspect-ratio: 3 / 4; overflow: hidden; background: var(--fill); }
 .profile-grid-item img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .reel-tile { background: linear-gradient(160deg, #0e7490, #000000); color: white; }
-.reel-tile small { position: absolute; inset: auto 0 0; padding: 8px; font-size: 13px; text-align: left; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.reel-tile img + .reel-badge + small { text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+.reel-tile small { position: absolute; inset: auto 8px 8px; font-size: 13px; text-align: left; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .profile-grid-item .views { position: absolute; left: 6px; bottom: 6px; gap: 4px; padding: 1px 6px 1px 4px; border-radius: 9px; background: #0007; color: white; font-size: 13px; }
 .profile-grid-item .views .icon { width: 16px; height: 16px; }
-.reel-tile:has(.views:not([hidden])) small { bottom: 26px; }
+.reel-tile:has(.views:not([hidden])) small { bottom: 32px; }
 .reel-badge { position: absolute; top: 7px; right: 7px; }
 .reel-badge .icon { width: 22px; height: 22px; }
 .profile-more { grid-column: 1 / -1; min-height: 48px; font-weight: 600; color: var(--aqua); }
