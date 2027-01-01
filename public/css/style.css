@@ -489,6 +489,20 @@ button.follow:not(.following):not(.card-head *) { background: var(--aqua); color
 .highlights { padding: 10px 8px 18px; }
 .highlights .story-ring { width: 76px; }
 .new-story { display: grid; place-items: center; width: 76px; aspect-ratio: 1; border: 1px solid var(--ink); border-radius: 50%; }
+.creator-earnings { display: grid; gap: 8px; margin: 4px 12px 12px; padding: 12px 14px; border-radius: 18px; background: var(--surface); }
+.creator-earnings header { display: flex; align-items: center; justify-content: space-between; }
+.creator-earnings h2 { font-size: 17px; }
+.creator-earnings header button { min-height: 44px; margin: -8px -6px -8px 0; padding: 0 6px; font-weight: 600; color: var(--aqua); }
+.creator-earnings .earning-total strong { font-size: 24px; line-height: 1.2; }
+.creator-earnings progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--line); }
+.creator-earnings progress::-webkit-progress-bar { background: var(--line); }
+.creator-earnings progress::-webkit-progress-value { background: var(--aqua); }
+.creator-earnings progress::-moz-progress-bar { background: var(--aqua); }
+.creator-earnings .earning-status { font-weight: 600; }
+.creator-earnings .eligible { justify-self: start; padding: 2px 12px; border-radius: 12px; background: var(--aqua); color: var(--on-aqua); }
+.creator-earnings .muted, .creator-earnings details { font-size: 13px; }
+.creator-earnings summary { padding: 6px 0; font-weight: 600; cursor: pointer; }
+.creator-earnings details p { padding-bottom: 6px; color: var(--muted); }
 .profile-tabs { display: grid; grid-template-columns: repeat(4, 1fr); }
 .profile-tabs button { position: relative; display: grid; place-items: center; height: 48px; color: var(--muted); }
 .profile-tabs button.active { color: var(--ink); }
@@ -612,7 +626,7 @@ body.settings-page { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 .hide-counts .action-bar button span { display: none; }
 [data-text=large] { --text: 1.15; }
 [data-text=larger] { --text: 1.3; }
-:is(.post-caption, .reel-caption, .reel-details, .comments, .chat-text, #chatMessages p, .set-text, .set-switch, .set-facts, .set-help, .menu-list, .profile-bio, .person) { zoom: var(--text, 1); }
+:is(.post-caption, .reel-caption, .reel-details, .comments, .chat-text, #chatMessages p, .set-text, .set-switch, .set-facts, .set-help, .menu-list, .profile-bio, .creator-earnings, .person) { zoom: var(--text, 1); }
 
 /* Sheets */
 .rs-panel { width: min(100%, 600px); max-width: none; max-height: 90dvh; margin: auto auto 0; padding: 0 var(--pad) calc(20px + env(safe-area-inset-bottom)); border: 0; border-radius: 32px 32px 0 0; color: var(--ink); background: var(--surface); overflow: auto; overflow-wrap: anywhere; }
