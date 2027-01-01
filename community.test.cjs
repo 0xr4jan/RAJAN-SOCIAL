@@ -1230,6 +1230,7 @@ async function run() {
   const ends = (await a.db.doc('premium/' + a.uid).get()).data().until.toMillis();
   check(Math.abs(ends - Date.now() - 365 * 86400000) < 600000, 'a yearly payment gives a year');
   check((await premiumText(a)).includes('You are a Premium Plus member') && !!a.find('Close'), 'the member has Premium');
+  check(a.el('.gold-card').textContent.includes('@'), 'the membership card is gold and shows the name');
   await a.d.querySelectorAll('dialog[open] input[type=radio]')[1].onchange();
   check(a.d.documentElement.dataset.accent === 'gold', 'a Premium member chooses a colour');
   const mine = (await a.db.collection('posts').where('userId', '==', a.uid).orderBy('__name__').get()).docs.map((doc) => doc.id);

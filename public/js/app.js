@@ -2501,6 +2501,7 @@ async function showProfile(then) {
 
       ${rajanNav('You')}
     `;
+    document.getElementById('profileDisplayName').after(rajanGoldBadge(currentUser.uid));
 
     const screen = document.querySelector(".member-profile");
     paintRajanLook(screen, rajanIsPlus() && rajanLooks.get(currentUser.uid));
@@ -4037,7 +4038,7 @@ async function loadRajanMe(fresh) {
     return entry.data;
 }
 function rajanMyAvatar() {
-    return '<span class="avatar" data-my-avatar>' + rajanMyAvatarContent() + '</span>';
+    return '<span class="avatar' + (rajanIsPremium() ? ' gold-avatar' : '') + '" data-my-avatar>' + rajanMyAvatarContent() + '</span>';
 }
 function rajanMyAvatarContent() {
     const photo = rajanMe?.uid === auth.currentUser?.uid ? rajanMe?.data.photoData : '';
@@ -4100,6 +4101,7 @@ function rajanAvatarPhoto(uid) {
 // Members without a shared photo get a coloured initial.
 function rajanAvatar(name, uid) {
     const node = element('span', [...(name || 'U')][0].toUpperCase(), 'avatar');
+    if (uid) { node.dataset.avatarOf = uid; goldRajanAvatar(node, uid); }
     if (uid && uid === auth.currentUser?.uid) {
         node.dataset.myAvatar = '';
         node.innerHTML = rajanMyAvatarContent();

@@ -5,7 +5,8 @@
 // A moderator looks for it in their bank app and then gives the days. The app itself never sees any money.
 
 Object.assign(RAJAN_ICONS, {
-    premium: '<path d="m3 7.500 4.500 3.500L12 4l4.500 7L21 7.500 19 19H5Z"/>'
+    premium: '<path d="m3 7.500 4.500 3.500L12 4l4.500 7L21 7.500 19 19H5Z"/>',
+    diamond: '<path d="M6.500 3h11L23 9.500 12 22 1 9.500Z"/>'
 });
 
 const RAJAN_PREMIUM = {bio: 300, plusBio: 500, pins: 3};
@@ -44,8 +45,30 @@ function markRajanPremium(node, uid) {
     node.classList.toggle('plus-name', rajanIsPlus(uid));
 }
 
+// The gold ring around the photo of a member.
+function goldRajanAvatar(node, uid) {
+    node.classList.toggle('gold-avatar', rajanIsPremium(uid));
+}
+// The gold badge under the name on a profile. It tells every visitor what Premium is.
+function paintRajanBadge(badge) {
+    const uid = badge.dataset.badgeOf, plus = rajanIsPlus(uid);
+    badge.hidden = !rajanIsPremium(uid);
+    badge.innerHTML = rajanIcon(plus ? 'diamond' : 'premium');
+    badge.append(plus ? 'Premium Plus' : 'Premium member');
+}
+function rajanGoldBadge(uid) {
+    const badge = rajanSocialButton('', () => premiumPanel());
+    badge.className = 'gold-badge';
+    badge.dataset.badgeOf = uid;
+    paintRajanBadge(badge);
+    return badge;
+}
+
 // Everything on screen that depends on a membership.
 function paintRajanPremium() {
+    document.querySelectorAll('[data-avatar-of]').forEach(node => goldRajanAvatar(node, node.dataset.avatarOf));
+    document.querySelectorAll('[data-my-avatar]').forEach(node => goldRajanAvatar(node));
+    document.querySelectorAll('[data-badge-of]').forEach(paintRajanBadge);
     document.querySelectorAll('[data-name-of]').forEach(node => markRajanPremium(node, node.dataset.nameOf));
     document.documentElement.dataset.accent = (rajanIsPremium() && rajanSettings().accent) || '';
     paintRajanChatTheme();
@@ -143,15 +166,20 @@ async function premiumPanel() {
     const {uid} = rajanSocialUser();
     const view = panel('Premium');
     const top = element('div', null, 'premium-top');
-    top.innerHTML = rajanIcon('premium');
+    top.innerHTML = rajanIcon(rajanIsPlus(uid) ? 'diamond' : 'premium');
     const active = rajanIsPremium(uid);
     const plus = rajanIsPlus(uid);
     top.classList.toggle('plus', plus);
     top.append(element('strong', active ? 'You are a ' + (plus ? 'Premium Plus' : 'Premium') + ' member' : 'Social Premium'));
-    if (active) top.append(element('p', 'Until ' + rajanPremiumDate(uid, plus)));
+    if (active) {
+        // A membership card in gold, with the name that members see.
+        top.classList.add('gold-card');
+        top.append(rajanName(uid, '', '@'), element('p', 'Until ' + rajanPremiumDate(uid, plus)));
+    }
     const lists = [];
     for (const [title, items] of [['Premium', [
         ['Gold crown', 'Next to your name, wherever members see it'],
+        ['Golden look', 'A gold ring around your photo and a gold badge on your profile'],
         ['Your own colour', 'Choose from six colours for your app'],
         ['Chat themes', 'Seven looks for your chats'],
         ['Creator analytics', 'Views, reach and engagement of your posts'],

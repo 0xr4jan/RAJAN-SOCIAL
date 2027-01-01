@@ -139,7 +139,7 @@ async function publicCard(uid) {
     const posts = stat('posts');
     const followers = stat('followers', () => peopleList(uid, 'followingId'));
     const following = stat('following', () => peopleList(uid, 'followerId'));
-    summary.append(fullName, stats);
+    summary.append(fullName, rajanGoldBadge(uid), stats);
     main.append(summary);
     // What this phone saw at the last visit is shown until the server answers.
     const facts = {}, copy = 'member-' + uid;
