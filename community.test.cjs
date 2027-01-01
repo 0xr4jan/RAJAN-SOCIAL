@@ -20,6 +20,9 @@ const f = require('firebase/compat/app');
 require('firebase/compat/auth');
 require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
+// The emulators close a connection that was idle, sometimes just as the next request goes out on it.
+// Such a request never arrived, so it is sent once more on a new connection.
+const fetch = (...args) => globalThis.fetch(...args).catch(() => globalThis.fetch(...args));
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
   js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
