@@ -1,65 +1,80 @@
-// A video sent to Social from another app's Share list, such as the phone's gallery. Only the app that
-// Chrome installs on Android is in that list. sw.js receives the video and opens the page with one of
-// these addresses: #shared-video, or #shared-video=big, =type or =failed when it could not be kept.
-
+// The service worker redirects the gallery POST to #shared-video=<id>.
+// A pre-v45 worker may still send #shared-video without an id during an update.
 const RAJAN_SHARED_CACHE = 'social-shared-video', RAJAN_SHARED_FILE = './share-video';
-// Someone who has to log in first gets this long. An older video is not opened by surprise.
 const RAJAN_SHARED_MS = 3600000;
 
-// Drawing any screen changes the address, so it is read now.
-const rajanSharedState = /^#shared-video(?:=(big|type|failed))?$/.exec(window.location.hash);
-if (rajanSharedState) window.history.replaceState(null, '', window.location.pathname);
+// Keep a pending handoff in this history entry across login retries. Normal launches never claim a file.
+const rajanSharedState = /^#shared-video(?:=(big|type|failed|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}))?$/
+    .exec(window.location.hash || window.history.state?.galleryShare || '');
+const rajanShareProblem = {
+    big: 'Video 50 MiB se badi hai. Gallery mein use chhota (trim) karke dobara share karein.',
+    type: 'Social par sirf MP4 ya WebM video post hoti hai.',
+    failed: 'Video nahi khuli. Phone mein jagah check karke dobara share karein.'
+}[rajanSharedState?.[1]];
+let rajanPendingShare = rajanSharedState && !rajanShareProblem ? rajanSharedState[0] : null;
 
-async function forgetRajanSharedVideo() {
-    try { await window.caches?.delete(RAJAN_SHARED_CACHE); } catch { /* There was nothing to remove. */ }
+if (rajanSharedState) {
+    window.history.replaceState(rajanPendingShare ? {galleryShare: rajanPendingShare} : null, '', window.location.pathname);
+    if (rajanShareProblem) {
+        window.addEventListener('load', () => setTimeout(alert, 500, rajanShareProblem));
+    } else {
+        const note = element('p', 'Aapki video taiyar hai. Login karte hi Short post karne ki screen khulegi.', 'shared-note');
+        note.setAttribute('role', 'status');
+        document.querySelector('.login-form')?.prepend(note);
+    }
 }
 
-async function takeRajanSharedVideo() {
-    try {
-        const saved = await (await window.caches?.open(RAJAN_SHARED_CACHE))?.match(RAJAN_SHARED_FILE);
-        if (!saved) return null;
-        const age = Date.now() - Number(saved.headers.get('X-Time'));
-        const type = saved.headers.get('Content-Type');
-        const file = new File([await saved.blob()], decodeURIComponent(saved.headers.get('X-Name')), {type});
-        await forgetRajanSharedVideo();
-        return age >= 0 && age < RAJAN_SHARED_MS ? {file, more: saved.headers.get('X-More') === '1'} : null;
-    } catch (error) {
-        console.warn('Shared video:', error);
-        return null;
-    }
+async function forgetRajanSharedVideo() {
+    rajanPendingShare = null;
+    try { await window.caches?.delete(RAJAN_SHARED_CACHE); } catch { /* Nothing to remove. */ }
+}
+
+async function takeRajanSharedVideo(id) {
+    const cache = await window.caches?.open(RAJAN_SHARED_CACHE);
+    const key = RAJAN_SHARED_FILE + (id ? '?share=' + id : '');
+    const saved = await cache?.match(key);
+    // Only the page that successfully removes this particular entry may display it.
+    if (!saved || !await cache.delete(key)) return null;
+    const age = Date.now() - Number(saved.headers.get('X-Time'));
+    const type = saved.headers.get('Content-Type');
+    if (!(age >= 0 && age < RAJAN_SHARED_MS) || !['video/mp4', 'video/webm'].includes(type)) return null;
+    const blob = await saved.blob();
+    if (!blob.size || blob.size > 50 * 1024 * 1024) return null;
+    const file = new File([blob], decodeURIComponent(saved.headers.get('X-Name')), {type});
+    return {file, more: saved.headers.get('X-More') === '1'};
 }
 
 // Called with the first screen after login. Returns true when it opened the new Short screen.
 async function openRajanSharedVideo() {
-    const user = auth.currentUser?.uid, shared = await takeRajanSharedVideo();
+    const user = auth.currentUser?.uid;
+    if (!user || !rajanPendingShare) return false;
+    rajanPendingShare = null;
+    if (window.history.state?.galleryShare) window.history.replaceState(null, '', window.location.pathname);
+    const screen = document.body.firstElementChild;
+    let shared;
+    try { shared = await takeRajanSharedVideo(rajanSharedState[1]); }
+    catch (error) { console.warn('Shared video:', error); }
+    if (auth.currentUser?.uid !== user || screen !== document.body.firstElementChild) return false;
     if (!shared) {
-        if (rajanSharedState && !rajanSharedState[1]) alert('Video nahi mili. Gallery se dobara share karein.');
+        alert('Video nahi mili. Gallery se dobara share karein.');
         return false;
     }
-    if (!user || auth.currentUser?.uid !== user) return false;
-    showReels();
+    showReels(undefined, true);
     rajanCreate();
-    const input = document.getElementById('rajanReelFile'), files = new DataTransfer();
-    files.items.add(shared.file);
-    input.files = files.files;
-    // A link left in the draft would stop the video from being posted.
-    document.getElementById('rajanReelUrl').value = '';
-    // As if it had been picked here: the preview and the AI caption buttons listen for this.
-    input.dispatchEvent(new Event('change', {bubbles: true}));
+    const input = document.getElementById('rajanReelFile');
+    try {
+        const files = new DataTransfer();
+        files.items.add(shared.file);
+        input.files = files.files;
+        if (!input.files?.length) throw new Error('No file selected');
+        // Run the existing preview and AI caption listeners just like the picker.
+        input.dispatchEvent(new window.Event('change', {bubbles: true}));
+    } catch (error) {
+        console.warn('Gallery preview:', error);
+        input.value = '';
+        alert('Video apne aap nahi khuli. Choose file se Gallery ki video chunein.');
+        return true;
+    }
     if (shared.more) alert('Ek baar mein ek hi video post hoti hai. Pehli video khuli hai.');
     return true;
-}
-
-if (rajanSharedState?.[1]) {
-    const problem = {
-        big: 'Video 50 MiB se badi hai. Gallery mein use chhota (trim) karke dobara share karein.',
-        type: 'Social par sirf MP4 ya WebM video post hoti hai.',
-        failed: 'Video nahi khuli. Phone mein jagah check karke dobara share karein.'
-    }[rajanSharedState[1]];
-    window.addEventListener('load', () => setTimeout(alert, 500, problem));
-} else if (rajanSharedState) {
-    // Seen only by someone who has to log in; for others the logo or the first screen is in its place.
-    const note = element('p', 'Aapki video taiyar hai. Login karte hi Short post karne ki screen khulegi.', 'shared-note');
-    note.setAttribute('role', 'status');
-    document.querySelector('.login-form')?.prepend(note);
 }

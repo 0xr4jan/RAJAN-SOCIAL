@@ -181,6 +181,7 @@ async function publicCard(uid) {
         if (data.bio) bio.append(element('p', data.bio));
         const website = rajanWebsite(data.website);
         const smart = rajanSmartBio(data, own ? [] : rajanInterests(rajanMe?.data.interests));
+        globalThis.rajanDiscover?.shopLink(bio, uid, data);
         if (!website) return bio.append(...smart);
         const link = element('a');
         link.href = website;

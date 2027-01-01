@@ -381,26 +381,146 @@ test('the device list keeps a newer request to log out',async()=>{
   assert.equal('devices.d1' in change,false);assert.equal(change['devices.d1.name'],'Phone');assert.equal('devices.d1.out' in change,cleared);
  }
 });
-test('a shared video is kept for the page; other files and big videos are refused',async()=>{
+function galleryWorker() {
  const store=new Map(), handlers={}, site='https://example.test/RAJAN-SOCIAL/';
- const caches={delete:async name=>store.delete(name),open:async name=>({put:async(key,response)=>store.set(name,response)})};
- const Answer=Object.assign(function(...args){return new Response(...args)},{redirect:(to,status)=>({to,status})});
- Function('self','caches','Response',fs.readFileSync(__dirname+'/public/sw.js','utf8'))({location:new URL(site+'sw.js'),addEventListener:(name,fn)=>handlers[name]=fn},caches,Answer);
- const share=async(...files)=>{
-  const body=new FormData();files.forEach(file=>body.append('video',file));let answer;
-  handlers.fetch({request:new Request(site+'share-video',{method:'POST',body}),respondWith:value=>answer=value});
-  const {to,status}=await answer;assert.equal(status,303);return to;
+ const url=key=>new URL(key.url || key,site).href;
+ const cache={
+  put:async(key,response)=>store.set(url(key),response),
+  match:async key=>store.get(url(key))?.clone(),
+  keys:async()=>[...store.keys()].map(key=>new Request(key)),
+  delete:async key=>store.delete(url(key))
  };
- const kept=()=>store.get('social-shared-video');
- assert.equal(await share(new File(['abc'],'मेरा.mp4',{type:'video/mp4'})),'./#shared-video');
- assert.equal(decodeURIComponent(kept().headers.get('X-Name')),'मेरा.mp4');assert.equal(await kept().text(),'abc');
- assert.equal(await share(new File(['a'],'a.WEBM')),'./#shared-video');assert.equal(kept().headers.get('Content-Type'),'video/webm');
- assert.equal(await share(new File(['a'],'a.mov',{type:'video/quicktime'})),'./#shared-video=type');assert.equal(kept(),undefined);
- assert.equal(await share(new File([new Uint8Array(50*1024*1024+1)],'a.mp4',{type:'video/mp4'})),'./#shared-video=big');assert.equal(kept(),undefined);
- assert.equal(await share(),'./#shared-video=failed');
- const other={request:new Request(site+'elsewhere',{method:'POST'}),respondWith:assert.fail};handlers.fetch(other);
+ const caches={
+  delete:async()=>store.clear(), open:async()=>cache,
+  match:async(key,opts)=>opts?.cacheName?.startsWith('rajan-social-') ? undefined : cache.match(key)
+ };
+ const Answer=Object.assign(function(...args){return new Response(...args)},{redirect:(to,status)=>({to,status})});
+ const self={location:new URL(site+'sw.js'),crypto,addEventListener:(name,fn)=>handlers[name]=fn};
+ const network=async()=>new Response('network',{status:404});
+ Function('self','caches','Response','fetch',fs.readFileSync(__dirname+'/public/sw.js','utf8'))(self,caches,Answer,network);
+ const send=request=>{
+  let answer;
+  handlers.fetch({request,respondWith:value=>answer=value});
+  return answer;
+ };
+ const share=async(...files)=>{
+  const body=new FormData();files.forEach(file=>body.append('video',file));
+  const {to,status}=await send(new Request(site+'share-video',{method:'POST',body}));
+  assert.equal(status,303);return new URL(to,site).hash;
+ };
+ return {site,store,cache,caches,send,share};
+}
+const clip=name=>new File([name],name,{type:'video/mp4'});
+function galleryPage(worker,hash='',supported=true) {
+ const {window}=new JSDOM('<div class="login-form"></div>',{url:worker.site+hash});
+ const {document,localStorage}=window,alerts=[],posts=[],auth={currentUser:{uid:'a'}};
+ window.caches=worker.caches;
+ const noop=()=>{};
+ class Transfer {
+  files=[];
+  items={add:f=>this.files.push(f)};
+ }
+ const env={window,document,auth,localStorage,firebase,alert:m=>alerts.push(m),console:quiet,
+  element:tag=>document.createElement(tag),DataTransfer:supported?Transfer:undefined,
+  rajanIsPlus:()=>false,rajanAiCaption:()=>'',myRajanCollabs:()=>({on:false}),
+  paintRajanInvites:noop,loadRajanCollabs:noop,rajanAt:noop,stopRajanReelsListener:noop,rajanReelsTab:'',showHome:noop,rajanNav:noop,rajanIcon:noop,
+  loadRajanMe:noop,paintRajanFriends:noop,loadRajanReels:noop,previewRajanLocalReel:noop,
+  rajanCreate:()=>Object.defineProperty(document.querySelector('#rajanReelFile'),'files',{writable:true,value:[]}),
+  startRajanSaving:()=>noop,uploadGalleryVideo:async()=>path,
+  db:{collection:()=>({doc:()=>({id:'r1',get:async()=>({exists:false})})})},
+  addRajanCounted:async(kind,ref,data)=>posts.push(data)
+ };
+ const code=snippet('function saveRajanReelDraft(', 'const RAJAN_STORAGE_ORIGIN')+
+  snippet('function rajanReelCleanupKey(','// Sound choice')+
+  snippet('function showReels(', 'function rajanEscapeProfileText(')+
+  fs.readFileSync(__dirname+'/public/js/share-video.js','utf8');
+ const api=run(code,env,'{openRajanSharedVideo,showReels,saveRajanReelDraft,uploadRajanReel}');
+ return {api,alerts,posts,auth,window,localStorage,el:id=>document.getElementById('rajanReel'+id)};
+}
+test('gallery accepts MP4 and WebM, rejects bad types and oversized or missing files',async()=>{
+ const w=galleryWorker();
+ const hash=await w.share(clip('मेरा.mp4'));
+ assert.match(hash,/^#shared-video=[0-9a-f-]{36}$/);
+ const kept=[...w.store.values()][0];
+ assert.equal(decodeURIComponent(kept.headers.get('X-Name')),'मेरा.mp4');
+ assert.equal(await kept.clone().text(),'मेरा.mp4');
+ const second=await w.share(new File(['a'],'a.WEBM'));
+ assert.notEqual(hash,second);
+ assert.equal([...w.store.values()].at(-1).headers.get('Content-Type'),'video/webm');
+ for(const type of ['video/quicktime','video/mp4-extra'])
+  assert.equal(await w.share(new File(['a'],'a.mp4',{type})),'#shared-video=type');
+ assert.equal(await w.share(new File([new Uint8Array(50*1024*1024+1)],'a.mp4',{type:'video/mp4'})),'#shared-video=big');
+ assert.equal(await w.share(),'#shared-video=failed');
+ assert.equal(w.store.size,2);
+ assert.equal(w.send(new Request(w.site+'elsewhere',{method:'POST'})),undefined);
 });
-
+test('ordinary launches and rejected shares never take another tab’s video',async()=>{
+ const w=galleryWorker();
+ await w.share(clip('first.mp4'));
+ for(const hash of ['', '#shared-video=failed', '#shared-video=type', '#shared-video=unknown']) {
+  assert.equal(await galleryPage(w,hash).api.openRajanSharedVideo(),false);
+ }
+ assert.equal(w.store.size,1);
+});
+test('two shares opened in reverse order stay separate and are consumed once',async()=>{
+ const w=galleryWorker();
+ const first=await w.share(clip('one.mp4')), second=await w.share(clip('two.mp4'));
+ for(const [hash,name] of [[second,'two.mp4'],[first,'one.mp4']]){
+  const p=galleryPage(w,hash);
+  assert.equal(await p.api.openRajanSharedVideo(),true);
+  assert.equal(p.el('File').files[0].name,name);
+  assert.equal(await p.api.openRajanSharedVideo(),false);
+ }
+ assert.equal(w.store.size,0);
+});
+test('an app GET cannot serve a private cached gallery response',async()=>{
+ const w=galleryWorker();
+ await w.share(clip('private.mp4'));
+ const result=await w.send(new Request([...w.store.keys()][0]));
+ assert.notEqual(result?.status,200);
+});
+test('gallery form and publish are isolated from a regular Short draft',async()=>{
+ const w=galleryWorker(),p=galleryPage(w,await w.share(clip('new.mp4')));
+ const key='rajan_reel_draft:a';
+ const draft=JSON.stringify({rajanReelCaption:'old',rajanReelLocation:'private',rajanReelStory:true,
+  rajanReelAI:true,rajanReelPollQuestion:'poll',rajanReelUrl:'https://example.test/old.mp4',rajanReelPeople:'@friend'});
+ p.localStorage.setItem(key,draft);
+ assert.equal(await p.api.openRajanSharedVideo(),true);
+ for(const id of ['Caption','Location','PollQuestion','Url','People'])assert.equal(p.el(id).value,'',id);
+ for(const id of ['AI','Story'])assert.equal(p.el(id).checked,false,id);
+ p.el('Caption').value='new';p.api.saveRajanReelDraft();
+ assert.equal(p.localStorage.getItem(key),draft);
+ await p.api.uploadRajanReel();
+ assert.equal(p.posts[0].caption,'new');
+ assert.equal(p.posts[0].storyRequested,false);
+ assert.equal(p.posts[0].location,'');
+ assert.equal(p.localStorage.getItem(key),draft);
+ p.api.showReels();assert.equal(p.el('Caption').value,'old');
+});
+test('publishing a regular Short only clears its own unmodified draft',async()=>{
+ for(const edited of [true,false]){
+  const p=galleryPage(galleryWorker());
+  p.api.showReels();
+  p.el('Caption').value='sending';p.el('Url').value='https://example.test/clip.mp4';p.api.saveRajanReelDraft();
+  const pending=p.api.uploadRajanReel();
+  if(edited){p.el('Caption').value='next';p.api.saveRajanReelDraft();}
+  await pending;
+  assert.equal(p.posts[0].caption,'sending');
+  assert.equal(p.el('Caption').value,edited?'next':'');
+ }
+});
+test('unsupported transfer gives the member a manual file picker',async()=>{
+ const w=galleryWorker(), p=galleryPage(w,await w.share(clip('one.mp4')),false);
+ assert.equal(await p.api.openRajanSharedVideo(),true);
+ assert.ok(p.el('File'));assert.match(p.alerts.at(-1),/Gallery/i);
+});
+test('an expired legacy share is discarded without opening the composer',async()=>{
+ const w=galleryWorker();
+ await w.cache.put('./share-video',new Response('old',{headers:{'X-Time':String(Date.now()-3601000),'Content-Type':'video/mp4','X-Name':'old.mp4'}}));
+ const p=galleryPage(w,'#shared-video');
+ assert.equal(await p.api.openRajanSharedVideo(),false);
+ assert.equal(w.store.size,0);assert.equal(p.el('File'),null);
+});
 test('OTP verification prevents a competing resend or link request', async () => {
  const replies=[{wait:0},{error:'wrong',left:4},{wait:0}];
  const f=otpFixture(replies);
@@ -593,4 +713,169 @@ test('interests and links wait for the newest Firestore rules and do not hold ba
  await api.shareRajanProfileText('a',data);assert.equal(saved.bio,'Hi');assert.equal(saved.interests,undefined);
  old=false;await api.shareRajanSmartLater('a',data);assert.deepEqual(saved.interests,['music']);assert.deepEqual(saved.links,[]);
  saved=null;await api.shareRajanSmartLater('a',data);assert.equal(saved,null);
+});
+
+// Exercise the actual discovery panels with the app's DOM helpers and isolated storage.
+function discovery(){
+ const {window:w}=new JSDOM('<main id="feed"></main><dialog id="createSheet"><input id="media"><textarea id="caption"></textarea></dialog>',{url:'https://example.org/',runScripts:'outside-only'});
+ const read=name=>fs.readFileSync(__dirname+'/public/js/'+name+'.js','utf8');
+ const d=w.document, auth={currentUser:{uid:'a'}}, errors=[], opened=[], writes=[];
+ w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+ w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
+ Object.assign(w,{
+  auth, firebase,showRajanActionError:e=>errors.push(e),confirm:()=>true,
+  rajanDay:n=>'d'+(n||0),rajanBlocked:uid=>uid==='blocked',rajanFake:uid=>uid==='fake',
+  rajanMayFind:e=>e.uid!=='blocked',rajanVerified:()=>null,rajanSafety:{on:false,mine:new Set()},
+  rajanSettings:()=>({}),rajanSwitch:()=>d.createElement('label'),
+  rajanIsPlus:()=>false,rajanPremium:{on:false},rajanMarks:{on:false},rajanPromos:{on:false},
+  rajanName:(id,name)=>Object.assign(d.createElement('b'),{textContent:name}),
+  markRajanContent:node=>node,rajanDraftKey:()=> 'photo',rajanCreate:()=>d.querySelector('#createSheet').showModal(),
+  loadRajanSafety:async()=>{},loadRajanWords:async()=>{},loadRajanMe:async()=>({interests:['music']}),
+  rajanWords:null,rajanSearchable:()=>({entries:[]}),open:(...args)=>opened.push(args),
+  addRajanCounted:async(kind,ref,data)=>writes.push(data),
+  db:{collection:()=>({doc:()=>({get:async()=>({exists:true,data:()=>({username:'alice'})})})})}
+ });
+ const search=read('search'),smart=read('smart-profile');
+ w.eval(snippet('function element(','async function peopleList(')+
+  snippet('function rajanSocialButton(', '\n}')+'\n}\n'+
+  search.slice(search.indexOf('function rajanPlain('),search.indexOf('function rajanLatin('))+
+  smart.slice(0,smart.indexOf('function rajanLinks('))+
+  read('discover').replace(/const generator = async [^;]+;/,'const generator = async () => window.testTotp;')
+   .replace('return {home,settings,nav,','return {show,change,state,streak,learn,rank,listing,streamLink,calendar,translate,languagePanel,compose,reviews,privacy,home,settings,nav,'));
+ const press=async text=>{
+  const b=[...d.querySelectorAll('button')].find(b=>b.textContent===text);
+  assert.ok(b,'Button '+text);
+  await b.onclick();
+  if(errors.length)throw errors[0];
+ };
+ return {w,d,auth,opened,writes,press,api:w.rajanDiscover};
+}
+const entryFor=(id,caption,uid='other')=>({kind:'posts',id,uid,user:uid,caption,tags:'',time:12345});
+test('For you learns from feedback and resets for the right account',()=>{
+ const {api,auth}=discovery(),track=entryFor('m','song guitar'),other=entryFor('p','garden flower');
+ assert.equal(api.rank([other,track],['music'],{})[0].entry.id,'m');
+ api.learn(track,true);
+ assert.equal(api.rank([other,track],[],api.state())[0].entry.id,'m');
+ api.learn(track,false);
+ assert.equal(api.rank([track],[],api.state()).length,0);
+ auth.currentUser.uid='b';
+ assert.equal(api.rank([track],[],api.state()).length,1);
+});
+test('discovery respects block, moderation, repetitive content filter and plain text',async()=>{
+ const {api,d,w,press}=discovery();
+ w.rajanSearchable=()=>({entries:[entryFor('1','blocked post','blocked'),entryFor('2','fake post','fake'),
+   entryFor('3','offer offer offer offer offer'),entryFor('4','<svg onload=bad> Music')]});
+ api.home();api.home();
+ assert.equal(d.querySelectorAll('#discoverBar').length,1);
+ await press('For you');
+ assert.equal(d.querySelectorAll('.discover-item').length,1);
+ assert.equal(d.querySelector('svg'),null);
+ await press('Less like this');assert.equal(d.querySelectorAll('.discover-item').length,0);
+});
+test('challenge streaks count consecutive local dates and stop on a gap or account change',()=>{
+ const {api,auth}=discovery();
+ const days={d1:['reels'],d2:['likes'],d4:['posts']};
+ assert.equal(api.streak(days),2);
+ api.record('a','posts');api.record('a','posts');api.record('a','reports');
+ assert.equal(api.state().days.d0.length,1);
+ auth.currentUser.uid='b';api.record('a','comments');assert.equal(api.state().days,undefined);
+ assert.equal(api.streak({d2:['likes']}),0);
+});
+test('language preferences and calendar invitation stay local and correctly escaped',async()=>{
+ const {api,d,press}=discovery();api.languagePanel();
+ d.querySelector('select').value='hi';await press('Save');
+ assert.equal(d.querySelector('.discover-bar button').textContent,'आपके लिए');
+ assert.equal(api.nav('Home'),'होम');
+ const item=api.listing('#SocialEvent\nMusic, dance; club\n2030-10-02T10:00:00.000Z\nPark');
+ const calendar=api.calendar(item,'abc');
+ assert.match(calendar,/DTSTART:20301002T100000Z/);assert.ok(calendar.includes('Music\\, dance\\; club'));
+ assert.equal(api.listing('#Live\nTitle\n2029-02-29T00:00:00.000Z'),null);
+});
+test('live links only point to the chosen public video or channel',()=>{
+ const {api}=discovery();
+ for(const url of ['https://youtube.com.example.test/watch?v=aaaaaaaaaaa','http://twitch.tv/channel','javascript:alert(1)','https://name@twitch.tv/channel','https://youtu.be/secret'])assert.equal(api.streamLink(url),'');
+ assert.equal(api.streamLink('https://youtu.be/abcdefghijk?unused=x'),'https://www.youtube.com/watch?v=abcdefghijk');
+ assert.equal(api.streamLink('https://twitch.tv/channel?key=unused'),'https://www.twitch.tv/channel');
+});
+test('caption translation uses the device and never sends to Google without confirmation',async()=>{
+ const {api,w,d,opened,press}=discovery();
+ let cleaned=0;
+ w.Translator={create:async()=>({translate:async()=> 'नमस्ते',destroy:()=>cleaned++})};
+ api.translate('Hello');
+ await press('Translate');assert.equal(d.querySelector('.discover-result').textContent,'नमस्ते');
+ assert.equal(cleaned,1);
+ w.confirm=()=>false;await press('Send this caption to Google Translate ↗');assert.equal(opened.length,0);
+});
+test('product creation protects an existing photo draft and requires a separate share',async()=>{
+ const {api,w,d,press,writes}=discovery();api.compose('shop');
+ const [name,price]=d.querySelectorAll('.discover-field input');name.value='Chai';price.value='₹25';
+ const caption=d.querySelector('#caption');caption.value='existing';w.confirm=()=>false;
+ await press('Continue to photo');assert.equal(caption.value,'existing');
+ w.confirm=()=>true;await press('Continue to photo');
+ assert.equal(api.listing(caption.value).name,'Chai');assert.equal(d.querySelector('#createSheet').open,true);
+ assert.equal(writes.length,0);
+});
+test('reviews count only the latest rating per visible non-owner and use standard comments',async()=>{
+ const {api,d,press,writes}=discovery();
+ const docs=[['b',4],['b',1],['blocked',2],['shop',5],['c',2]].map(([userId,n])=>({data:()=>({userId,username:userId,text:'★'+n+'/5 review'})}));
+ const collection={orderBy:()=>({limit:()=>({get:async()=>({docs})})}),doc:()=>({})};
+ const post={data:()=>({userId:'shop'}),ref:{collection:()=>collection}};
+ await api.reviews(post);
+ assert.match(d.body.textContent,/3.0\/5 · 2 ratings/);
+ d.querySelector('select').value='5';d.querySelector('.discover-field input').value='Useful';
+ await press('Post review');assert.equal(writes[0].text,'★5/5 Useful');assert.equal(writes[0].userId,'a');
+});
+test('authenticator cancellation rejects sign-in instead of continuing without a challenge',async()=>{
+ const {api,d}=discovery();
+ const pending=api.resolveSignIn({code:'auth/multi-factor-auth-required',resolver:{hints:[{factorId:'totp',uid:'auth1'}]}});
+ d.querySelector('dialog[open]').close();
+ await assert.rejects(pending,/cancelled/);
+});
+test('a switched account cannot finish a gallery handoff',async()=>{
+ const worker=galleryWorker(), page=galleryPage(worker,await worker.share(clip('hi.mp4')));
+ const pending=page.api.openRajanSharedVideo();
+ page.auth.currentUser.uid='other';
+ assert.equal(await pending,false);assert.equal(page.el('File'),null);
+});
+
+test('a live event waits for explicit consent before loading its YouTube player',async()=>{
+ const {api,d,press}=discovery();
+ api.content(d.body,'posts',{id:'show1',data:()=>({caption:'#Live\nMusic\n2030-10-02T10:00:00.000Z\nhttps://youtu.be/abcdefghijk?extra=x'})});
+ await press('Watch here');
+ assert.equal(d.querySelector('iframe'),null);
+ await press('Load YouTube player');
+ const player=d.querySelector('iframe');
+ assert.equal(player.src,'https://www.youtube-nocookie.com/embed/abcdefghijk');
+ d.querySelector('dialog[open]').close();
+ assert.equal(d.querySelector('iframe'),null);
+});
+test('authenticator sign-in finishes only after Firebase accepts a complete code',async()=>{
+ const {api,d,w,press}=discovery(), attempts=[];
+ w.testTotp={assertionForSignIn:(uid,code)=>({uid,code})};
+ const pending=api.resolveSignIn({code:'auth/multi-factor-auth-required',resolver:{
+  hints:[{factorId:'totp',uid:'chosen'}],
+  resolveSignIn:async proof=>{
+   attempts.push(proof);
+   if(proof.code!=='102938')throw Error('Rejected');
+   return {user:{uid:'demo'}};
+  }
+ }});
+ const code=d.querySelector('dialog[open] input');
+ code.value='1';await press('Verify');assert.equal(attempts.length,0);
+ code.value='123456';await press('Verify');assert.equal(attempts.length,1);
+ assert.equal(code.value,'');assert.ok(d.querySelector('dialog[open]'));
+ code.value='102938';await press('Verify');assert.equal(attempts[1].uid,'chosen');
+ assert.equal((await pending).user.uid,'demo');assert.equal(d.querySelector('dialog[open]'),null);
+});
+
+test('pausing feedback prevents new learning and a stale panel cannot update another member',async()=>{
+ const {api,auth,w,d,press}=discovery(), photo=entryFor('p','tea garden');
+ api.change(data=>{data.pauseFeedback=true;});
+ assert.equal(api.learn(photo,true),false);
+ w.rajanSearchable=()=>({entries:[photo]});
+ api.home();await press('For you');
+ assert.match(d.body.textContent,/tea garden/);
+ assert.doesNotMatch(d.body.textContent,/More like this/);
+ auth.currentUser.uid='b';assert.equal(api.learn(photo,true,'a'),false);
+ assert.equal(api.state().weights,undefined);
 });

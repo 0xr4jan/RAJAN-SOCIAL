@@ -141,7 +141,7 @@ function forgetRajanAccountHere(uid) {
 }
 
 async function deleteRajanAccount(user, password, tell) {
-    const confirmPassword = () => user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, password));
+    const confirmPassword = () => globalThis.rajanDiscover ? globalThis.rajanDiscover.reauthenticate(user, password) : user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, password));
     tell('Checking your password...');
     await confirmPassword();
     const profile = db.collection('users').doc(user.uid);
