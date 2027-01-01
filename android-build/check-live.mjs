@@ -4,7 +4,8 @@ import { APP, adb, sleep, appProcess, openPage } from './emulator.mjs';
 
 for (const name of ['CAMERA', 'RECORD_AUDIO']) adb('shell', 'pm', 'grant', APP, 'android.permission.' + name);
 const run = await openPage(appProcess());
-if (await run('rajanLiveCamera()') !== true) throw new Error('The page does not know that this app has a camera');
+// The app may have replaced its pages with a newer version from the website, so nothing of the page's own code is used.
+if (await run('typeof window.SocialAndroid.keepScreenOn') !== 'function') throw new Error('The page cannot tell that this app has a camera');
 await run(`window.liveCheck = '';
     navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then(stream => {
         window.liveCheck = stream.getTracks().map(track => track.kind + ' ' + track.readyState).sort().join();
