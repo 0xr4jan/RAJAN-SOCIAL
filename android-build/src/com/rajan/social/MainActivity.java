@@ -3,8 +3,11 @@ package com.rajan.social;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -16,26 +19,23 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.net.Uri;
 import java.io.InputStream;
-import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 
 public class MainActivity extends Activity {
 
     private static final int FILE_REQUEST = 1;
+    private static final long LOOK_EVERY = 10 * 60 * 1000;
+    private static final long LOOK_AGAIN = 60 * 1000;
 
     private WebView webView;
+    private AdSpaces ads;
+    private SitePages pages;
+    private final Runnable look = this::lookForUpdate;
+    private long nextLook;
+    private boolean looking;
+    private boolean inFront;
     private ValueCallback<Uri[]> fileCallback;
-
-    private String readIndex() throws Exception {
-        InputStream in = getAssets().open("index.html");
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int n;
-        while ((n = in.read(buffer)) != -1) {
-            out.write(buffer, 0, n);
-        }
-        in.close();
-        return out.toString("UTF-8");
-    }
 
     private String mimeType(String path) {
         if (path.endsWith(".html")) return "text/html";
@@ -57,7 +57,11 @@ public class MainActivity extends Activity {
         );
     }
 
-    private class PageBridge {
+    private class PageBridge extends AdSpaces.Bridge {
+        PageBridge(AdSpaces ads) {
+            ads.super();
+        }
+
         @JavascriptInterface
         public void setDarkBars(final boolean dark) {
             runOnUiThread(new Runnable() {
@@ -75,6 +79,14 @@ public class MainActivity extends Activity {
 
         setDarkBars(true);
 
+        try {
+            pages = new SitePages(getAssets()::open, new File(getNoBackupFilesDir(), "pages"), BuildConfig.SITE);
+        } catch (IOException error) {
+            throw new IllegalStateException("The app's own pages are missing", error);
+        }
+
+        // Lets check-ads.mjs open the screens of the test app.
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         webView = new WebView(this);
 
         WebSettings settings = webView.getSettings();
@@ -89,7 +101,8 @@ public class MainActivity extends Activity {
             WebSettings.MIXED_CONTENT_NEVER_ALLOW
         );
 
-        webView.addJavascriptInterface(new PageBridge(), "SocialAndroid");
+        ads = new AdSpaces(this, webView);
+        webView.addJavascriptInterface(new PageBridge(ads), "SocialAndroid");
 
         webView.setWebViewClient(new WebViewClient() {
             // Email addresses and other websites open in their own app. A WebView cannot open mailto: itself.
@@ -103,6 +116,11 @@ public class MainActivity extends Activity {
                     // No app can open it, so the page stays as it is.
                 }
                 return true;
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap icon) {
+                ads.clear();
             }
 
             @Override
@@ -122,8 +140,10 @@ public class MainActivity extends Activity {
                 }
 
                 try {
-                    String asset = path.substring("/assets/".length());
-                    InputStream stream = getAssets().open(asset);
+                    String name = path.substring("/assets/".length());
+                    // Opened, or loaded again by the page after an update.
+                    if (request.isForMainFrame() && name.equals("index.html")) pages.openNewest();
+                    InputStream stream = pages.file(name);
                     return new WebResourceResponse(
                         mimeType(path), "UTF-8", stream
                     );
@@ -169,6 +189,54 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        inFront = true;
+        lookLater();
+    }
+
+    @Override
+    protected void onPause() {
+        inFront = false;
+        webView.removeCallbacks(look);
+        super.onPause();
+    }
+
+    private void lookLater() {
+        webView.removeCallbacks(look);
+        webView.postDelayed(look, Math.max(0, nextLook - SystemClock.elapsedRealtime()));
+    }
+
+    // Brings a new version of the pages to the phone, while the app is open. The page chooses a good
+    // moment to load it (public/js/update.js); otherwise it opens with the next start.
+    private void lookForUpdate() {
+        if (looking) return;
+        looking = true;
+        new Thread(() -> {
+            int version = 0;
+            long wait = LOOK_EVERY;
+            try {
+                version = pages.download();
+            } catch (IOException error) {
+                // No connection, or the site is being updated.
+                Log.w("SocialPages", "Update: " + error);
+                wait = LOOK_AGAIN;
+            }
+            int ready = version;
+            long next = SystemClock.elapsedRealtime() + wait;
+            runOnUiThread(() -> {
+                looking = false;
+                nextLook = next;
+                if (isDestroyed()) return;
+                if (inFront) lookLater();
+                if (ready == 0) return;
+                Log.i("SocialPages", "Version " + ready + " is ready");
+                webView.evaluateJavascript("window.rajanAndroidUpdate?.('v" + ready + "')", null);
+            });
+        }).start();
+    }
+
+    @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != FILE_REQUEST || fileCallback == null) return;
@@ -176,6 +244,12 @@ public class MainActivity extends Activity {
             WebChromeClient.FileChooserParams.parseResult(result, data)
         );
         fileCallback = null;
+    }
+
+    @Override
+    protected void onDestroy() {
+        ads.clear();
+        super.onDestroy();
     }
 
     // The page's screens are not in the browser history, so the page is asked to go back first.

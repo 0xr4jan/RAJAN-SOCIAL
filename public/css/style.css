@@ -156,7 +156,9 @@ body.home-page { max-width: 600px; margin: auto; padding-bottom: calc(var(--nav)
 .post { position: relative; padding-bottom: 14px; overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-size: auto 620px; }
 .feed-space { height: 540px; }
 .feed-more { display: block; width: 100%; min-height: 56px; color: var(--muted); }
-#feed > .ad-space { margin: 0 12px 14px; }
+/* Kept free for an ad that the Android app draws on top. */
+.ad-space { display: grid; place-items: center; margin: 12px; background: var(--fill); color: var(--muted); font-size: 13px; }
+#feed > .ad-space { margin: 0 12px 14px; border-radius: 20px; }
 .post-photo { display: block; width: 100%; height: auto; min-height: 220px; max-height: 82dvh; object-fit: cover; background: var(--fill); }
 /* Shorts between the photos. A tap opens the full-screen player. */
 .short-frame { position: relative; aspect-ratio: 4 / 5; max-height: 82dvh; width: 100%; background: linear-gradient(160deg, #0e7490, #000000); }

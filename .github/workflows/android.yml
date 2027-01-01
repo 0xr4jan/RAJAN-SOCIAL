@@ -1,0 +1,114 @@
+# Builds the Android app and opens it once on an emulator.
+name: Android build
+
+on:
+  push:
+    branches: ["main"]
+    paths: ["android-build/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android-build/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Build
+        working-directory: android-build
+        # The first one is only for check-update.mjs, which plays the website on this computer.
+        run: |
+          ./gradlew assembleDebug -Psite=http://127.0.0.1:8123/
+          cp build/outputs/apk/debug/*.apk ../update-check.apk
+          ./gradlew assembleDebug assembleRelease
+
+      - name: Open the app on an emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          # avdmanager and the emulator otherwise look for the device in different folders.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          # Native test ads advertise an app, and only load on a phone that has the Play Store.
+          image="system-images;android-36;google_apis_playstore;x86_64"
+          (yes || true) | sdkmanager --install emulator "$image" > /dev/null
+          echo no | avdmanager create avd --name test --package "$image"
+          # This makes the key that the emulator accepts when it starts.
+          adb start-server
+          printf 'hw.lcd.width=540\nhw.lcd.height=1080\nhw.lcd.density=240\nhw.ramSize=3072\n' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
+          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          trap 'tail -n 30 emulator.log' ERR
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2> /dev/null)" = 1 ]; do sleep 2; done'
+          adb install android-build/build/outputs/apk/debug/*.apk
+          adb logcat -c
+          adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
+          sleep 25
+          adb exec-out screencap -p > screen.png
+          adb logcat -d -s AndroidRuntime:E chromium:I > app.log
+          cat app.log
+          # Look for the login page's words on the screen. A web page only lists its
+          # words some time after it is first asked, so ask a few times.
+          for try in 1 2 3 4 5 6; do
+            adb shell uiautomator dump /sdcard/screen.xml
+            adb exec-out cat /sdcard/screen.xml | grep -oE '(text|hint|content-desc)="[^"]+"' > screen.txt || true
+            if grep -qi "password" screen.txt; then break; fi
+            sleep 5
+          done
+          cat screen.txt
+          adb shell pidof com.rajan.social.test
+          if grep -q "FATAL EXCEPTION" app.log; then exit 1; fi
+          grep -qi "password" screen.txt
+
+      - name: Show Google's test ads and take an update
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          set -E
+          trap 'adb logcat -d -s SocialPages; adb logcat -d -b crash; adb shell dumpsys activity exit-info com.rajan.social.test | head -12; adb logcat -d -s SocialAds' ERR
+          # Google Play services updates itself on a new emulator, and Android then closes
+          # every app that uses it. Only in that case the whole check starts again, once.
+          check() {
+            if ! node "android-build/$1"; then
+              adb logcat -d -s ActivityManager:I | grep "Force stopping com.google.android.gms .*installPackageLI"
+              if adb logcat -d -b crash | grep "FATAL EXCEPTION"; then false; fi
+              adb logcat -c
+              adb shell am start -W -n com.rajan.social.test/com.rajan.social.MainActivity
+              sleep 25
+              node "android-build/$1"
+            fi
+          }
+          check check-ads.mjs
+          adb install -r update-check.apk
+          check check-update.mjs
+          adb logcat -d -b crash > crash.log
+          if grep -q "FATAL EXCEPTION" crash.log; then cat crash.log; exit 1; fi
+
+      - name: Upload the test app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-android-test
+          path: |
+            android-build/build/outputs/apk/debug/*.apk
+            screen.png
+            ad-*.png
+            screen.txt
+            app.log
+            emulator.log
