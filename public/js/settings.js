@@ -19,7 +19,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v64';
+const RAJAN_VERSION = 'v65';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -66,6 +66,7 @@ function applyRajanSettings() {
     document.documentElement.dataset.text = settings.textSize || '';
     document.documentElement.classList.toggle('hide-counts', !!settings.hideCounts);
     document.querySelectorAll('[data-owner]').forEach(hideRajanContent);
+    paintRajanPremium();
     refreshRajanSettings();
     // Not after a failed read: saving asks for the profile again, so without a connection this would never end.
     if (rajanFeed?.ready && !rajanMe?.failed) keepRajanStart(rajanFeed, 1000);
@@ -467,6 +468,7 @@ async function showSettings() {
     const sections = [
         ['Your account', [
             ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
+            ...(rajanPremium.on ? [['premium', 'Premium', premiumPanel, () => rajanIsPremium() ? 'On' : '', 'membership subscription paid crown badge colour ads']] : []),
             ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
         ]],
         ['How you use Social', [
@@ -499,6 +501,7 @@ async function showSettings() {
         ]],
         ['More info and support', [
             ...(rajanSafety.moderator ? [['flag', 'Reports', reportsPanel, () => rajanCountLabel(rajanSafety.reports), 'moderator', 'Only moderators see this']] : []),
+            ...(rajanSafety.moderator && rajanPremium.on ? [['premium', 'Premium members', premiumMembersPanel, () => rajanPayments ? String(rajanPayments) : '', 'moderator give', 'Only moderators see this']] : []),
             ['help', 'Help', helpPanel],
             ...(window.SocialAndroid?.adChoices?.() ? [['lock', 'Ad privacy choices', () => window.SocialAndroid.openAdChoices(), null, 'ads consent google']] : []),
             ['lock', 'Privacy Policy', () => { window.location.href = 'privacy.html'; }, null, 'data contact complaint delete account'],
@@ -545,6 +548,7 @@ async function showSettings() {
     };
     refreshRajanSettings = () => { if (list.isConnected) values.forEach(update => update()); };
     refreshRajanSettings();
+    if (rajanSafety.moderator && rajanPremium.on) loadRajanPayments().catch(error => console.warn('Payments:', error));
     countRajanReports().catch(error => console.warn('Reports:', error));
     await loadRajanMe(true);
 }

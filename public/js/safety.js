@@ -20,6 +20,7 @@ let rajanSafety = {uid: null, on: false, moderator: false, reports: 0, mine: new
 function loadRajanSafety(again) {
     const uid = auth.currentUser?.uid;
     if (!uid) return Promise.resolve();
+    void loadRajanPremium();
     const known = rajanSafety.uid === uid ? rajanSafety : null;
     // Until the new answer is here, the last known list and options stay.
     const next = {uid, on: !!known?.on, moderator: !!known?.moderator, reports: known?.reports || 0,

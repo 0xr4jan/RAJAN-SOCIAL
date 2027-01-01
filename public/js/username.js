@@ -54,6 +54,7 @@ function rajanName(uid, saved, before = '', tag = 'strong') {
     const node = element(tag, before + rajanShownName(uid, saved));
     if (!uid || saved === RAJAN_LEFT) return node;
     node.dataset.nameOf = uid;
+    markRajanPremium(node, uid);
     node.dataset.nameBefore = before;
     // A newer answer may have come from elsewhere in the meantime.
     checkRajanName(uid).then(() => { node.textContent = before + rajanShownName(uid, saved); }).catch(() => {});
