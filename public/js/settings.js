@@ -16,10 +16,11 @@ Object.assign(RAJAN_ICONS, {
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.200v.01"/>',
     block: '<circle cx="12" cy="12" r="9.5"/><path d="m5.500 5.500 13 13"/>',
     flag: '<path d="M5 21.500V4c4-2.500 8 2 14 0v10.500c-6 2-10-2.500-14 0"/>',
+    promote: '<path d="M3 10v4.500h4L17 20V4.500L7 10H3ZM7 14.500 8.500 21H11l-1-5M20.500 10v4.500"/>',
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v67';
+const RAJAN_VERSION = 'v68';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -429,6 +430,7 @@ function helpPanel() {
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
+        ['How do I promote a post?', 'Tap the three dots on your own photo or Short and choose Promote. A moderator looks at the request first. Promoted posts carry the label Promoted, and ads for a company the label Sponsored.'],
         ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
         ['Can I use more than one account?', 'Yes. Tap your username at the top of your profile, then Add account. Tap another account there to switch to it. Log out ends only the account you are in.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
@@ -474,6 +476,7 @@ async function showSettings() {
         ]],
         ['How you use Social', [
             ['bookmark', 'Saved', savedPanel],
+            ...(rajanPromos.on ? [['promote', 'Promotions', promotionsPanel, null, 'sponsored promoted creator boost ad company']] : []),
             ['activity', 'Your activity', yourActivityPanel, null, 'likes photos shorts clips reels reposts'],
             ['bell', 'Notifications', notificationsPanel, null, 'likes comments followers'],
             ['clock', 'Time management', timePanel, () => rajanMinutes((rajanTime().days || {})[rajanDay()]), 'reminder daily limit']
@@ -502,6 +505,7 @@ async function showSettings() {
         ]],
         ['More info and support', [
             ...(rajanSafety.moderator ? [['flag', 'Reports', reportsPanel, () => rajanCountLabel(rajanSafety.reports), 'moderator', 'Only moderators see this']] : []),
+            ...(rajanSafety.moderator && rajanPromos.on ? [['promote', 'Promotion requests', promoRequestsPanel, () => rajanCountLabel(rajanPromos.waiting || 0), 'moderator sponsored promoted ads', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPremium.on ? [['premium', 'Premium members', premiumMembersPanel, () => rajanPayments ? String(rajanPayments) : '', 'moderator give', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPremium.on ? [['help', 'Support questions', ticketsPanel, () => rajanTickets ? String(rajanTickets) : '', 'moderator premium tickets', 'Only moderators see this']] : []),
             ['help', 'Help', helpPanel],
@@ -555,5 +559,6 @@ async function showSettings() {
         loadRajanTickets().catch(error => console.warn('Support:', error));
     }
     countRajanReports().catch(error => console.warn('Reports:', error));
+    countRajanPromos().catch(error => console.warn('Promotions:', error));
     await loadRajanMe(true);
 }

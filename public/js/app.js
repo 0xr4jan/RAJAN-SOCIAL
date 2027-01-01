@@ -1033,7 +1033,7 @@ function openRajanFeed() {
     const saved = rajanStart?.uid === uid ? rajanStart : null;
     const feed = rajanFeed = {uid, docs: new Map(), at: Date.now(), ready: false, ended: false, stale: false, error: null,
         reposted: before?.reposted || new Map(), deleted: before?.deleted || new Set(), repostGroups: null, loading: null, changed: null,
-        shorts: before?.shorts || {docs: [], places: new Map(), tail: new Map(), at: 0, ended: false, loading: null}};
+        promos: new Map(), shorts: before?.shorts || {docs: [], places: new Map(), tail: new Map(), at: 0, ended: false, loading: null}};
     // The photos from the last visit, or from before the connection broke, are shown until the new ones are here.
     for (const doc of saved?.photos || before?.docs.values() || []) feed.docs.set(doc.id, doc);
     if (feed.docs.size) feed.repostGroups = saved ? saved.reposts : before.repostGroups;
@@ -1137,6 +1137,7 @@ async function rajanPhotoReposts(feed) {
 
 function forgetRajanPhoto(id) {
     void dropRajanPhoto(id).catch(() => {});
+    dropRajanPromo("posts", id);
     rajanOwnPhotos = null;
     if (!rajanFeed) return;
     rajanFeed.deleted.add(id);
@@ -1292,7 +1293,7 @@ function loadRajanPosts(backTo) {
     let reposts = null;
     rajanHomeMuted = true;
     const back = backTo && shorts.places.size + shorts.tail.size > 0;
-    if (!back) { shorts.places.clear(); shorts.tail.clear(); }
+    if (!back) { shorts.places.clear(); shorts.tail.clear(); feed.promos.clear(); }
 
     const more = element("button", "Loading...", "feed-more");
     more.type = "button";
@@ -1346,9 +1347,10 @@ function loadRajanPosts(backTo) {
         return shortCards.get(doc.id);
     };
     const freeShorts = () => {
-        const used = new Set([...shorts.places.values()].map(doc => doc.id).concat([...shorts.tail.keys()]));
+        const used = new Set([...shorts.places.values(), ...[...feed.promos.values()].map(({doc}) => doc)].map(doc => doc.id).concat([...shorts.tail.keys()]));
         return shorts.docs.filter(doc => !used.has(doc.id) && !rajanGoneShorts.has(doc.id) && (!shortCards.has(doc.id) || shortCards.get(doc.id)?.hidden === false));
     };
+    const withPromos = rajanFeedPromos(feed.promos, ({kind, doc}) => kind === "posts" ? cardFor(doc) : shortFor(doc));
     // Adds Shorts between the photos. One that has a place keeps it when newer photos arrive.
     const addShorts = nodes => {
         const free = freeShorts(), result = [];
@@ -1402,9 +1404,10 @@ function loadRajanPosts(backTo) {
         }
         // A reposted photo from further down is shown at the time of its repost, once the feed gets there.
         const oldest = feed.ended ? 0 : rajanPhotoTime(docs.at(-1));
-        const placed = new Set(), items = [];
+        // A promoted photo stands only in its own place.
+        const placed = new Set([...feed.promos.values()].map(({doc}) => doc.id)), items = [];
         for (const group of reposts) {
-            if (feed.deleted.has(group.id)) continue;
+            if (feed.deleted.has(group.id) || placed.has(group.id)) continue;
             if (!group.above && (group.recent || feed.docs.has(group.id) || group.time < oldest)) continue;
             group.above = true;
             const photo = feed.reposted.get(group.id);
@@ -1427,7 +1430,7 @@ function loadRajanPosts(backTo) {
         shorts.shown = shown;
         const photos = items.slice(0, shown).map(({id, card}) => ({id, card: card()})).filter(item => item.card);
         const {result, left} = addShorts(photos);
-        const wanted = withAds(photos.map(item => item.card), result);
+        const wanted = withAds(photos.map(item => item.card), withPromos(photos, result));
         const rest = shown < total || !feed.ended || left > 0 || !shorts.ended;
         if (rest) wanted.push(more);
         const keep = new Set(wanted);
@@ -1463,7 +1466,7 @@ function loadRajanPosts(backTo) {
         const known = new Map(reposts?.map(group => [group.id, group]));
         reposts = feed.repostGroups = groups.map(group => ({...known.get(group.id), ...group}));
         return feed.first;
-    }).then(draw);
+    }).then(draw).then(loadRajanPromos).then(draw);
     if (back) {
         // Cards above it get their real height once they are drawn, so it is brought into view again then.
         const show = () => shortCards.get(backTo)?.isConnected && shortCards.get(backTo).scrollIntoView({block: "center"});
@@ -1819,6 +1822,7 @@ async function removeRajanReel(user, reelId) {
     if (path && !validRajanStoragePath(path, user.uid)) throw new Error("Invalid storage path.");
     // Remove the feed entry first; a failed metadata delete must leave its video intact.
     await ref.delete();
+    dropRajanPromo("reels", reelId);
     rajanGoneShorts.add(reelId);
     forgetRajanShort(reelId);
     if (!path) return true;
@@ -2712,8 +2716,10 @@ async function openProfileMedia(kind, doc) {
             status.textContent = "Video unavailable. Reopen to retry.";
         }
     }
+    view.append(rajanPromoLabel(kind, doc.id));
     if (data.caption) view.append(element("p", data.caption));
     addRajanActivity(view, kind, doc.id, data);
+    if (rajanPromos.on && data.userId === user.uid) view.append(rajanSocialButton("Promote", () => { view.close(); return promoteRajanPanel(kind, doc.id); }));
     view.append(rajanReportButton(doc.ref.path, data.userId, rajanShownName(data.userId, data.username || data.displayName)));
 }
 
@@ -4141,7 +4147,7 @@ function rajanCardHead(kind, doc, subtitle, remove) {
     const person = rajanSocialButton('', () => publicCard(data.userId));
     person.className = 'person';
     const text = element('span', null, 'person-text');
-    text.append(rajanName(data.userId, saved), element('small', subtitle));
+    text.append(rajanName(data.userId, saved), element('small', subtitle), rajanPromoLabel(kind, doc.id));
     person.append(rajanAvatar(name, data.userId), text);
     head.append(person);
     addRajanFollow(head, data.userId, true);
@@ -4154,6 +4160,7 @@ function rajanCardHead(kind, doc, subtitle, remove) {
             option(rajanIsMuted(data.userId) ? 'Unmute' : 'Mute', () => toggleRajanMute(data.userId, name));
             addRajanSafetyOptions(option, kind + '/' + doc.id, data.userId, name);
         } else {
+            if (rajanPromos.on) option('Promote', () => promoteRajanPanel(kind, doc.id));
             if (kind === 'posts' && rajanIsPlus()) option(rajanPinned(data.userId, doc.id) ? 'Unpin from profile' : 'Pin to profile', () => toggleRajanPin(doc.id));
             option(kind === 'posts' ? 'Delete post' : 'Delete short', () => remove(doc.id, more));
             options.lastChild.classList.add('danger');

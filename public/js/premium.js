@@ -101,7 +101,7 @@ async function saveRajanLook(change) {
     const ref = db.collection('premiumLooks').doc(uid);
     const {theme = '', frame = '', back = '', pins = []} = (await ref.get({source: 'server'})).data() || {};
     const look = {theme, frame, back, pins, ...(typeof change === 'function' ? change(pins) : change)};
-    // Rules from before v67 refuse the two newer fields, so they are left out while they are not used.
+    // Rules from before v68 refuse the two newer fields, so they are left out while they are not used.
     const {frame: ring, back: pattern, ...rest} = look;
     await ref.set({...rest, ...(ring && {frame: ring}), ...(pattern && {back: pattern}), updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
     rajanLooks.set(uid, look);
@@ -158,7 +158,7 @@ async function premiumPanel() {
         ['Advanced stories', 'More effects, letters, backgrounds and frames'],
         ['Priority support', 'Ask in the app and get an answer first'],
         ['Longer bio', RAJAN_PREMIUM.bio + ' letters instead of ' + RAJAN_FREE_BIO],
-        ['No ads', 'In the Android app. The website has no ads for anyone']
+        ['No ads', 'No Google ads in the Android app, and no Sponsored or Promoted posts placed on your Home']
     ]], ['Premium Plus: all of this, and', [
         ['Diamond', 'Next to your name instead of the crown'],
         ['Profile themes', 'Colours, frames and backgrounds that everyone sees on your profile'],
