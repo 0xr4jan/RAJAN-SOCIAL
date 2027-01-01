@@ -37,7 +37,7 @@ android {
         // the status bar and the Back button work, so raise it together with those.
         targetSdk = 28
         versionCode = 21
-        versionName = "60"
+        versionName = "61"
         manifestPlaceholders["appLabel"] = "Social"
         // New versions of the pages come from here. check-update.mjs uses a site of its own.
         buildConfigField("String", "SITE", "\"$site\"")
