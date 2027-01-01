@@ -1,5 +1,5 @@
-// Shares freely licensed Wikimedia Commons videos as Shorts from your own account.
-// Run: node scripts/add-free-shorts.mjs    Add --remove to take all of them away again.
+// Shares freely licensed Wikimedia Commons videos as Shorts from your own accounts.
+// Run: node scripts/add-free-shorts.mjs    Add --remove to take all of an account's videos away again.
 // Needs a Firebase CLI that is signed in to the project's owner account.
 // The Shorts link to Wikimedia's own copies, so they use none of Social's video storage.
 import { execFileSync } from 'node:child_process';
@@ -14,40 +14,73 @@ const FIRESTORE = (TEST ? 'http://' + TEST : 'https://firestore.googleapis.com')
 const COMMONS = (TEST && process.env.COMMONS_TEST_API) || 'https://commons.wikimedia.org/w/api.php';
 // The daily limit of a member in firestore.rules. This script goes past those rules, so it keeps to it by itself.
 const MOST = 30;
+// Only the holder of an account can put this in its bio. Members also see what kind of page it is.
+const MARK = '#themepage';
 const LONGEST = 120, BIGGEST = 15e6;
 const LICENSE = /^(CC0|Public domain|CC BY(-SA)? \d\.\d)/;
 
-const VIDEOS = [
-  ['Papilio xuthus flying x40 SlowMotion.webm', 'तितली की उड़ान, स्लो मोशन में', '#butterfly #slowmotion'],
-  ['Time-lapse of a flower blooming.webm', 'फूल खिलते हुए', '#flower #timelapse'],
-  ['Ganga Aarti - Sacred Ritual on the Banks of River Ganga 02.webm', 'गंगा आरती', '#gangaaarti #india'],
-  ['Peacock walking and eating.webm', 'मोर की सैर', '#peacock #birds'],
-  ['Aurora borealis timelapse.webm', 'आसमान में ऑरोरा की रोशनी', '#aurora #timelapse'],
-  ['Puppy playing.webm', 'खेलता हुआ पिल्ला', '#puppy #dogs'],
-  ['Gokak waterfalls video.webm', 'गोकाक झरना, कर्नाटक', '#waterfall #karnataka'],
-  ['Jalebi being prepared, Bangalore.webm', 'गरमागरम जलेबी बनते हुए', '#jalebi #streetfood'],
-  ['Time-lapse of lighthouse and Milky Way.webm', 'लाइटहाउस और आकाशगंगा', '#milkyway #night'],
-  ['Kitten playing - Tokyo - Jan 7 2020.webm', 'खेलता हुआ बिल्ली का बच्चा', '#kitten #cats'],
-  ['Overhead view of waves on the shore.webm', 'ऊपर से समुद्र की लहरें', '#sea #waves'],
-  ['Hibiscus Blooming Time Lapse.webm', 'गुड़हल का फूल खिलते हुए', '#hibiscus #timelapse'],
-  ['Common kingfisher (Alcedo atthis) in Slovakia.webm', 'किंगफ़िशर पक्षी', '#kingfisher #birds'],
-  ['Kanyakumari Express Timelapse.webm', 'कन्याकुमारी एक्सप्रेस का सफ़र', '#train #india'],
-  ['Snowfall-240fps.webm', 'गिरती बर्फ़, स्लो मोशन में', '#snow #slowmotion'],
-  ['Time lapse of Peony flower blooming.webm', 'पियोनी का फूल खिलते हुए', '#flower #timelapse'],
-  ["Di'krutpi Waterfall in Karbi Anglong (Video).webm", 'कार्बी आंगलोंग का झरना, असम', '#waterfall #assam'],
-  ['Red Squirrel in Berlin.webm', 'लाल गिलहरी', '#squirrel #nature'],
-  ['Clouds (time lapse).webm', 'दौड़ते हुए बादल', '#clouds #timelapse'],
-  ['Cat play 02.webm', 'बिल्ली का खेल', '#cats'],
-  ["Anna's hummingbird (Calypte anna) in Arizona.webm", 'हमिंगबर्ड', '#hummingbird #birds'],
-  ['Aerial view of sand beach. Top view sea waves. Drone footage.webm', 'ड्रोन से समुद्र का किनारा', '#beach #drone'],
-  ['Milky way -route 292 shiga kusatsu road- 1920x1080.webm', 'पहाड़ों के ऊपर आकाशगंगा', '#milkyway #japan'],
-  ['Puddles of rain.webm', 'बारिश की बूँदें', '#rain'],
-  ['Butterfly flying.webm', 'उड़ती हुई तितली', '#butterfly'],
-  ['Time-lapse of cherry tree blossoms in Japan.webm', 'जापान में चेरी के फूल', '#cherryblossom #japan'],
-  ['Flying Birds.webm', 'उड़ते हुए पक्षी', '#birds'],
-  ['Sunset in Pantai Kukup.webm', 'समुद्र किनारे सूर्यास्त', '#sunset #beach'],
-  ['Snowfall.webm', 'बर्फ़बारी', '#snow #winter'],
-  ['Night sky time lapse.webm', 'तारों भरी रात', '#stars #timelapse'],
+// One theme for each account, so that the same video is not shared from several.
+const THEMES = [
+  ['Mazedaar (funny)', [
+    ['Howling Husky Dog.webm', 'हस्की का गाना सुनिए 😂', '#funny #husky'],
+    ['Ocicat on Cat Wheel.webm', 'बिल्ली जिम में 😹', '#funny #cats'],
+    ['Dog - Spinning 1.webm', 'गोल-गोल घूमता कुत्ता 😂', '#funny #dogs'],
+    ['Hamster on a wheel.webm', 'दौड़ रहा है, पहुँच कहीं नहीं रहा 😂', '#funny #hamster'],
+    ['ASIMO - Dancing.webm', 'रोबोट का डांस 🤖', '#funny #robot #dance'],
+    ['Cat Jumpscare.webm', 'बिल्ली ने चौंका दिया 😹', '#funny #cats'],
+    ['Gus Visser and His Singing Duck.webm', 'गाने वाली बत्तख, 1925 की कॉमेडी 🦆', '#funny #oldcomedy'],
+    ['Asian small-clawed otter playing with rock.webm', 'पत्थर से खेलता ऊदबिलाव 🦦', '#funny #otter'],
+    ["Le Jardinier (l'Arroseur arrosé) (1895).webm", 'दुनिया की पहली कॉमेडी फ़िल्मों में से एक, 1895 😄', '#funny #oldcomedy'],
+    ['My Chameleon is funny.webm', 'मज़ेदार गिरगिट 🦎', '#funny #chameleon'],
+    ["Fred Ott's Sneeze (1894).webm", '1894 की मशहूर छींक 🤧', '#funny #oldcomedy'],
+    ['Barking Dog Reaction.webm', 'भौंकने पर कुत्ते का रिएक्शन 🐶', '#funny #dogs'],
+    ['Raccoon ready to sleep.webm', 'रैकून को नींद आ रही है 😴', '#funny #raccoon'],
+    ['Asian Short Clawed Otters Playing.webm', 'ऊदबिलावों की मस्ती 🦦', '#funny #otter'],
+    ['Cat kneading and sucking blanket.webm', 'कंबल से बिल्ली का प्यार 😹', '#funny #cats'],
+    ['Penguin - Stopmotion.webm', 'नन्हे पेंगुइन का कार्टून 🐧', '#funny #animation'],
+    ['Cat Plays.webm', 'बिल्ली की मस्ती 😹', '#funny #cats'],
+    ['Stop motion Robot Animation.webm', 'खिलौना रोबोट का कार्टून 🤖', '#funny #animation'],
+    ['Panda Jia Jia.webm', 'पांडा 🐼', '#funny #panda'],
+    ['Dog wagging tail.webm', 'खुशी से हिलती पूँछ 🐶', '#funny #dogs'],
+  ]],
+  ['Jaanwar aur pakshi', [
+    ['Papilio xuthus flying x40 SlowMotion.webm', 'तितली की उड़ान, स्लो मोशन में', '#butterfly #slowmotion'],
+    ['Peacock walking and eating.webm', 'मोर की सैर', '#peacock #birds'],
+    ['Puppy playing.webm', 'खेलता हुआ पिल्ला', '#puppy #dogs'],
+    ['Kitten playing - Tokyo - Jan 7 2020.webm', 'खेलता हुआ बिल्ली का बच्चा', '#kitten #cats'],
+    ['Common kingfisher (Alcedo atthis) in Slovakia.webm', 'किंगफ़िशर पक्षी', '#kingfisher #birds'],
+    ['Red Squirrel in Berlin.webm', 'लाल गिलहरी', '#squirrel #nature'],
+    ['Cat play 02.webm', 'बिल्ली का खेल', '#cats'],
+    ["Anna's hummingbird (Calypte anna) in Arizona.webm", 'हमिंगबर्ड', '#hummingbird #birds'],
+    ['Butterfly flying.webm', 'उड़ती हुई तितली', '#butterfly'],
+    ['Flying Birds.webm', 'उड़ते हुए पक्षी', '#birds'],
+  ]],
+  ['Prakriti: phool, samudra, barf', [
+    ['Time-lapse of a flower blooming.webm', 'फूल खिलते हुए', '#flower #timelapse'],
+    ['Overhead view of waves on the shore.webm', 'ऊपर से समुद्र की लहरें', '#sea #waves'],
+    ['Hibiscus Blooming Time Lapse.webm', 'गुड़हल का फूल खिलते हुए', '#hibiscus #timelapse'],
+    ['Snowfall-240fps.webm', 'गिरती बर्फ़, स्लो मोशन में', '#snow #slowmotion'],
+    ['Time lapse of Peony flower blooming.webm', 'पियोनी का फूल खिलते हुए', '#flower #timelapse'],
+    ['Aerial view of sand beach. Top view sea waves. Drone footage.webm', 'ड्रोन से समुद्र का किनारा', '#beach #drone'],
+    ['Puddles of rain.webm', 'बारिश की बूँदें', '#rain'],
+    ['Time-lapse of cherry tree blossoms in Japan.webm', 'जापान में चेरी के फूल', '#cherryblossom #japan'],
+    ['Sunset in Pantai Kukup.webm', 'समुद्र किनारे सूर्यास्त', '#sunset #beach'],
+    ['Snowfall.webm', 'बर्फ़बारी', '#snow #winter'],
+  ]],
+  ['Aasmaan aur taare', [
+    ['Aurora borealis timelapse.webm', 'आसमान में ऑरोरा की रोशनी', '#aurora #timelapse'],
+    ['Time-lapse of lighthouse and Milky Way.webm', 'लाइटहाउस और आकाशगंगा', '#milkyway #night'],
+    ['Clouds (time lapse).webm', 'दौड़ते हुए बादल', '#clouds #timelapse'],
+    ['Milky way -route 292 shiga kusatsu road- 1920x1080.webm', 'पहाड़ों के ऊपर आकाशगंगा', '#milkyway #japan'],
+    ['Night sky time lapse.webm', 'तारों भरी रात', '#stars #timelapse'],
+  ]],
+  ['Bharat', [
+    ['Ganga Aarti - Sacred Ritual on the Banks of River Ganga 02.webm', 'गंगा आरती', '#gangaaarti #india'],
+    ['Gokak waterfalls video.webm', 'गोकाक झरना, कर्नाटक', '#waterfall #karnataka'],
+    ['Jalebi being prepared, Bangalore.webm', 'गरमागरम जलेबी बनते हुए', '#jalebi #streetfood'],
+    ['Kanyakumari Express Timelapse.webm', 'कन्याकुमारी एक्सप्रेस का सफ़र', '#train #india'],
+    ["Di'krutpi Waterfall in Karbi Anglong (Video).webm", 'कार्बी आंगलोंग का झरना, असम', '#waterfall #assam'],
+  ]],
 ];
 
 // The access token of the signed-in Firebase CLI. It is used here and never shown or saved.
@@ -86,7 +119,7 @@ function rightCopy(info) {
     .sort((a, b) => Math.abs(a.short - 480) - Math.abs(b.short - 480))[0];
 }
 
-async function findVideos() {
+async function findVideos(VIDEOS) {
   const found = [], skipped = [];
   for (let start = 0; start < VIDEOS.length; start += 10) {
     const part = VIDEOS.slice(start, start + 10);
@@ -119,6 +152,9 @@ async function account(token, name) {
   const uid = (await firestore(token, '/usernames/' + name))?.fields.uid.stringValue;
   const user = uid && await firestore(token, '/users/' + uid);
   if (!user) throw new Error('@' + name + ' naam ka koi account nahi mila');
+  // This script can write as anyone, so the account has to show that it belongs to the person running it.
+  if (!user.fields.bio?.stringValue?.toLowerCase().includes(MARK) && !await firestore(token, '/moderators/' + uid))
+    throw new Error('Pehle Social mein @' + name + ' se login karke Edit profile > Bio mein ' + MARK + ' likhein, phir yahi command chalayein. Isse pakka hota hai ki account aapka hi hai');
   return { uid, username: user.fields.username?.stringValue || name, displayName: (user.fields.displayName?.stringValue || 'User').slice(0, 80) };
 }
 
@@ -128,6 +164,12 @@ async function mineAlready(token, uid) {
     select: { fields: [{ fieldPath: 'createdAt' }] },
   } });
   return rows.filter((row) => row.document).map(({ document }) => ({ id: document.name.split('/').pop(), time: Date.parse(document.fields?.createdAt?.timestampValue) }));
+}
+
+// Every video has one id in all of Social, whichever account shared it.
+async function sharedAnywhere(token, videos) {
+  const rows = videos.length ? await firestore(token, ':batchGet', { documents: videos.map(({ id }) => DATABASE + '/reels/' + id), mask: { fieldPaths: ['userId'] } }) : [];
+  return rows.filter((row) => row.found).map((row) => row.found.name.split('/').pop());
 }
 
 async function share(token, me, video) {
@@ -167,14 +209,24 @@ async function main() {
       await firestore(token, ':commit', { writes: old.map(({ id }) => ({ delete: DATABASE + '/reels/' + id })) });
       return console.log('✔ ' + old.length + ' video hat gaye.');
     }
+    console.log('\nKaun se video?\n' + THEMES.map(([title, list], index) => (index + 1) + '. ' + title + ' (' + list.length + ')').join('\n'));
+    const theme = THEMES[Number(await ask('Number likhein (1-' + THEMES.length + '): ')) - 1];
+    if (!theme) throw new Error('1 se ' + THEMES.length + ' ke beech ka number likhein');
     console.log('\nWikimedia par video dekh rahe hain...');
-    const { found, skipped } = await findVideos();
-    const room = MOST - mine.filter(({ time }) => time > Date.now() - 86400000).length;
-    const fresh = found.filter(({ id }) => !mine.some((old) => old.id === id)).slice(0, Math.max(0, room));
+    const { found, skipped } = await findVideos(theme[1]);
+    const used = await sharedAnywhere(token, found);
+    const today = mine.map(({ time }) => time).filter((time) => time > Date.now() - 86400000).sort((a, b) => a - b);
+    const room = Math.max(0, MOST - today.length);
+    const unused = found.filter(({ id }) => !used.includes(id));
+    const fresh = unused.slice(0, room), later = unused.length - fresh.length;
+    // Every Short leaves the count 24 hours after it was shared.
+    const when = later && new Date(today[Math.min(later, today.length) - 1] + 86400000)
+      .toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
     if (skipped.length) console.log('\nChhod diye:\n  ' + skipped.join('\n  '));
-    if (!fresh.length) return console.log(room > 0 ? '\nSab video pehle se Social par hain.' : '\nAaj ki 30 Shorts ki limit poori ho gayi. Kal phir chalayein.');
+    if (!fresh.length) return console.log(later ? '\n24 ghante ki 30 Shorts ki limit poori ho gayi. Yahi command ' + when + ' ke baad phir chalayein.' : '\nIs list ke sab video pehle se Social par hain.');
     console.log('\nYeh ' + fresh.length + ' video @' + me.username + ' se post honge (link kholkar dekh sakte hain):\n');
     fresh.forEach((video, index) => console.log((index + 1) + '. ' + video.text + ' - ' + video.seconds + ' sec, ' + (video.bytes / 1e6).toFixed(1) + ' MB, ' + video.license + '\n   ' + video.link));
+    if (later) console.log('\n24 ghante mein 30 Shorts ki limit hai. Baaki ' + later + ' video ke liye yahi command ' + when + ' ke baad phir chalayein.');
     console.log();
     const drop = (await ask('Jo nahi chahiye unke number likhein (jaise 3 7), warna Enter dabayein: ')).match(/\d+/g) || [];
     const chosen = fresh.filter((_, index) => !drop.includes(String(index + 1)));
