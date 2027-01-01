@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v76';
+const RAJAN_VERSION = 'v77';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -374,12 +374,7 @@ function invitePanel() {
         view.close();
         showSearch();
         document.getElementById('searchInput').focus();
-    }), rajanSocialButton('Invite friends', async () => {
-        const text = 'Join me on Social: ' + RAJAN_SITE;
-        if (navigator.share) return navigator.share({title: 'Social', text}).catch(() => {});
-        try { await navigator.clipboard.writeText(text); alert('Invite copied. Paste it in any chat.'); }
-        catch { alert(text); }
-    }));
+    }), rajanSocialButton('Invite friends', shareRajanInvite));
 }
 
 function mutedPanel() {
@@ -472,6 +467,7 @@ async function showSettings() {
         ['Your account', [
             ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
             ...(rajanPremium.on ? [['premium', 'Premium', premiumPanel, () => rajanIsPremium() ? 'On' : '', 'membership subscription paid crown badge colour ads']] : []),
+            ...(rajanPremium.on && rajanInvites.on ? [['addPerson', 'Invite & Earn', inviteEarnPanel, null, 'friends refer referral reward free premium', 'Free Premium days for friends who join']] : []),
             ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
         ]],
         ['How you use Social', [
@@ -507,6 +503,7 @@ async function showSettings() {
             ...(rajanSafety.moderator ? [['flag', 'Reports', reportsPanel, () => rajanCountLabel(rajanSafety.reports), 'moderator', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPromos.on ? [['promote', 'Promotion requests', promoRequestsPanel, () => rajanCountLabel(rajanPromos.waiting || 0), 'moderator sponsored promoted ads', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPremium.on ? [['premium', 'Premium members', premiumMembersPanel, () => rajanPayments ? String(rajanPayments) : '', 'moderator give', 'Only moderators see this']] : []),
+            ...(rajanSafety.moderator && rajanPremium.on && rajanInvites.on ? [['addPerson', 'Invite rewards', inviteRewardsPanel, () => rajanCountLabel(rajanInvites.waiting), 'moderator friends give premium', 'Only moderators see this']] : []),
             ...(rajanSafety.moderator && rajanPremium.on ? [['help', 'Support questions', ticketsPanel, () => rajanTickets ? String(rajanTickets) : '', 'moderator premium tickets', 'Only moderators see this']] : []),
             ['help', 'Help', helpPanel],
             ...(window.SocialAndroid?.adChoices?.() ? [['lock', 'Ad privacy choices', () => window.SocialAndroid.openAdChoices(), null, 'ads consent google']] : []),
@@ -559,6 +556,7 @@ async function showSettings() {
     if (rajanSafety.moderator && rajanPremium.on) {
         loadRajanPayments().catch(error => console.warn('Payments:', error));
         loadRajanTickets().catch(error => console.warn('Support:', error));
+        if (rajanInvites.on) loadRajanInvites().catch(error => console.warn('Invite rewards:', error));
     }
     countRajanReports().catch(error => console.warn('Reports:', error));
     countRajanPromos().catch(error => console.warn('Promotions:', error));

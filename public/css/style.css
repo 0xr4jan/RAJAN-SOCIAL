@@ -897,3 +897,9 @@ button.ai-open { display: flex; align-items: center; justify-content: center; ga
 .live-view > .live-heart { position: absolute; bottom: 76px; color: var(--coral); pointer-events: none; animation: live-heart 2s ease-out forwards; }
 @keyframes live-heart { to { transform: translateY(-38dvh) scale(1.5); opacity: 0; } }
 #goLiveButton { grid-column: 1 / -1; }
+/* Invite & Earn (js/invite.js) */
+.invite-share, .invite-give { width: 100%; min-height: 50px; margin-bottom: 18px; border-radius: 16px; font-weight: 600; }
+.premium-request .invite-give { min-height: 44px; margin: 8px 0 0; }
+.premium-request .rs-row { margin: 0 0 0 16px; }
+.premium-request .rs-row > button:not(.person) { flex: none; }
+.premium-request .person { background: none; }
