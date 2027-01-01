@@ -23,7 +23,10 @@ AbortSignal.timeout ||= time => {
 const RAJAN_LIMITS = {posts: 30, reels: 30, comments: 300, reports: 30};
 
 async function addRajanCounted(kind, ref, data) {
-    try { await saveRajanCounted(kind, ref, data); }
+    try {
+        await saveRajanCounted(kind, ref, data);
+        if (kind === 'posts' || kind === 'reels') didRajanDaily('create');
+    }
     finally {
         rajanOwnPhotos = null;
         if (kind === 'reels') forgetRajanShort();
@@ -187,7 +190,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v72');
+            const worker = new Worker('js/docs-worker.js?v=social-v73');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);

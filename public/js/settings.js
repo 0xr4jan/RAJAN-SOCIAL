@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v72';
+const RAJAN_VERSION = 'v73';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -68,6 +68,7 @@ function applyRajanSettings() {
     document.documentElement.classList.toggle('hide-counts', !!settings.hideCounts);
     document.querySelectorAll('[data-owner]').forEach(hideRajanContent);
     paintRajanPremium();
+    paintRajanDaily();
     refreshRajanSettings();
     // Not after a failed read: saving asks for the profile again, so without a connection this would never end.
     if (rajanFeed?.ready && !rajanMe?.failed) keepRajanStart(rajanFeed, 1000);
@@ -346,6 +347,7 @@ function privacyPanel() {
             ['A report you send', 'Only the people who run Social'],
             ['Story music search', 'Your search words go to Wikimedia Commons'],
             ['Email, bio and link', 'Only you'],
+            ['Daily challenges and streak', 'Only you'],
             ['Saved items and these settings', 'Only you']
         ]));
     if (rajanPremium.on) view.append(rajanVisitSwitch());
@@ -431,6 +433,7 @@ function helpPanel() {
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
         ['How do I promote a post?', 'Tap the three dots on your own photo or Short and choose Promote. A moderator looks at the request first. Promoted posts carry the label Promoted, and ads for a company the label Sponsored.'],
+        ['What is a streak?', 'It counts the days on which you finished at least one daily challenge. You can miss one day a week and keep it. Nobody else sees it. Turn it off under Settings > Daily challenges.'],
         ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
         ['Can I use more than one account?', 'Yes. Tap your username at the top of your profile, then Add account. Tap another account there to switch to it. Log out ends only the account you are in.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
@@ -477,6 +480,7 @@ async function showSettings() {
         ['How you use Social', [
             ['bookmark', 'Saved', savedPanel],
             ...(rajanPromos.on ? [['promote', 'Promotions', promotionsPanel, null, 'sponsored promoted creator boost ad company']] : []),
+            ['flame', 'Daily challenges', dailyPanel, () => rajanDaily().off ? 'Off' : rajanDaily().streak ? rajanStreakText(rajanDaily().streak) : '', 'streak challenge streaks'],
             ['activity', 'Your activity', yourActivityPanel, null, 'likes photos shorts clips reels reposts'],
             ['bell', 'Notifications', notificationsPanel, null, 'likes comments followers'],
             ['clock', 'Time management', timePanel, () => rajanMinutes((rajanTime().days || {})[rajanDay()]), 'reminder daily limit']

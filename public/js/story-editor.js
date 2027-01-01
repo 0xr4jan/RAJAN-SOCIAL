@@ -957,6 +957,7 @@ async function openRajanStoryEditor(file) {
                 audio: music?.audio,
                 close
             });
+            didRajanDaily('story');
             view.close();
             if (document.getElementById('profileGrid')) await showProfile();
             else if (document.getElementById('notesList')) await renderRajanNotes();

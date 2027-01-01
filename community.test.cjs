@@ -22,7 +22,7 @@ require('firebase/compat/firestore');
 const emailOtpService = require('./email-otp-service.cjs');
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/daily.js') + read('js/safety.js') + read('js/promote.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -173,7 +173,7 @@ const setup = async (handle, withCode) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,promos:()=>rajanPromos};',
+      '\nreturn {uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,dailyPanel,didRajanDaily,rajanChallenges,rajanDayNumber,promos:()=>rajanPromos};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -230,6 +230,17 @@ async function run() {
   await a.api.uploadPost();
   check(a.el('#postUploadStatus').textContent === 'Post successfully saved!', 'app upload form saves a photo post');
   const post = (await a.db.collection('posts').where('userId', '==', a.uid).get()).docs[0].ref;
+  const dailyOf = async (c) => (await c.db.collection('users').doc(c.uid).get()).data().settings?.daily;
+  await wait(async () => (await dailyOf(a))?.done.includes('create'));
+  await wait(() => a.el('#dailyRow .daily-count')?.textContent === '1 of 3 · 1 day');
+  check(!a.el('#dailyRow').hidden && (await dailyOf(a)).streak === 1, 'a shared photo finishes a daily challenge and starts a streak');
+  a.api.dailyPanel();
+  check(a.d.querySelectorAll('.daily-list li.done').length === 1 && a.d.querySelectorAll('.daily-week .on').length === 1, 'the panel shows what is done today');
+  const dailySwitch = a.el('dialog[open] [role=switch]');
+  dailySwitch.checked = false;
+  await dailySwitch.onchange();
+  check(a.el('#dailyRow').hidden && !a.el('.daily-list') && (await dailyOf(a)).streak === 1, 'daily challenges can be switched off and the streak stays saved');
+  a.el('dialog[open]').close();
   await wait(() => a.el('#feed article') && b.el('#feed article'));
   await a.find('More options').onclick();
   await b.find('More options').onclick();
@@ -996,7 +1007,7 @@ async function run() {
   b.el('dialog[open] textarea').value = 'Newer 30, NEWER 29, newer 30';
   await b.find('Save', b.el('dialog[open]')).onclick();
   check(
-    JSON.stringify({ ...(await saved()), bells: undefined }) === JSON.stringify({ notifyOff: ['liked'], hideCounts: true, hiddenWords: ['newer 30', 'newer 29'] }) &&
+    JSON.stringify({ ...(await saved()), bells: undefined, daily: undefined }) === JSON.stringify({ notifyOff: ['liked'], hideCounts: true, hiddenWords: ['newer 30', 'newer 29'] }) &&
       row('Hidden Words').querySelector('.set-value').textContent === '2' &&
       b.d.documentElement.classList.contains('hide-counts'),
     'choices are saved to the private profile and shown in the list',

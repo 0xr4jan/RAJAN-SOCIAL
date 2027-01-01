@@ -463,7 +463,7 @@ test('a failed profile read does not start another save of the first screen',()=
  const source=settings.slice(at,settings.indexOf('\n}',at)+2);
  for(const [failed,saves] of [[true,0],[false,1]]){
   const {document}=new JSDOM('').window;let saved=0;
-  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},paintRajanPremium:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
+  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},paintRajanPremium:()=>{},paintRajanDaily:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
   assert.equal(saved,saves);
  }
 });
@@ -583,4 +583,53 @@ test('QR codes stay as they were when a scanner read them (versions 1, 7 and 20)
  const print=text=>require('node:crypto').createHash('sha256').update(rajanQr(text).map(row=>row.map(Number).join('')).join()).digest('hex').slice(0,16);
  assert.equal(['A','upi://pay?pa=test@bank&am=99.00&cu=INR'.padEnd(120,'x'),'y'.repeat(660)].map(print).join(),'080dfd8bc82e899a,28ca043f66603110,ba23c68ab1fc1b78');
  assert.throws(()=>rajanQr('y'.repeat(700)),/too long/);
+});
+
+function dailyFixture(saved={},over={}){
+ const source=fs.readFileSync(__dirname+'/public/js/daily.js','utf8');
+ const store=new Map(),state={daily:saved,day:100,writes:0};
+ const env={RAJAN_ICONS:{},auth:{currentUser:{uid:'u'}},rajanMe:{uid:'u',data:{}},rajanDay:()=>new Date(state.day*86400000).toISOString().slice(0,10),
+  rajanSettings:()=>({daily:state.daily}),loadRajanMe:async()=>{},saveRajanSettings:async change=>{state.writes++;state.daily=change({daily:state.daily}).daily},
+  localStorage:{getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)},
+  document:{getElementById:()=>null,querySelectorAll:()=>[],querySelector:()=>null},console,...over};
+ const api=new Function(...Object.keys(env),source+'\nshowRajanDailyDone=()=>{};return {rajanDaily,finishRajanChallenge,rajanChallenges,countRajanDaily,rajanDailySteps};')(...Object.values(env));
+ return {state,api};
+}
+test('a streak grows once a day, survives one missed day a week, and ends after that',()=>{
+ const {finishRajanChallenge:finish,rajanDaily}=dailyFixture().api;
+ let saved=finish({},'like',100);assert.equal(saved.streak,1);
+ saved=finish(saved,'create',100);assert.equal(saved.streak,1);assert.deepEqual(saved.done,['like','create']);
+ assert.equal(finish(saved,'like',100),saved);
+ saved=finish(saved,'save',101);assert.equal(saved.streak,2);assert.deepEqual(saved.done,['save']);
+ assert.equal(rajanDaily(saved,102).streak,2);assert.equal(rajanDaily(saved,103).resting,true);
+ saved=finish(saved,'like',103);assert.equal(saved.streak,3);assert.equal(saved.rest,102);
+ assert.equal(rajanDaily(saved,105).streak,0);
+ const again=finish(saved,'like',105);assert.equal(again.streak,1);assert.equal(again.best,3);
+ for(let day=104;day<109;day++)saved=finish(saved,'like',day);
+ assert.equal(rajanDaily(saved,110).streak,8,'the free day is back after a week');
+ assert.equal(saved.days.length,7);assert.equal(rajanDaily(saved,111).streak,0);
+});
+test('another time zone neither ends a streak nor counts a day twice',()=>{
+ const {finishRajanChallenge:finish,rajanDaily}=dailyFixture().api;
+ const saved=finish(finish({},'like',100),'like',101);
+ assert.equal(rajanDaily(saved,100).streak,2);assert.equal(finish(saved,'save',100).streak,2);assert.equal(finish(saved,'save',100).last,101);
+});
+test('every day has three different challenges, one of them easy, and every kind takes its turn',()=>{
+ const {rajanChallenges}=dailyFixture().api,seen=new Set();
+ for(let day=20000;day<20060;day++){
+  const ids=rajanChallenges(day).map(([id])=>id);ids.forEach(id=>seen.add(id));
+  assert.equal(new Set(ids).size,3);assert.equal(ids[0],'create');assert(['like','save','repost'].includes(ids[1]));
+ }
+ assert.deepEqual([...seen].sort(),['comment','create','like','note','repost','save','story']);
+});
+test('a challenge counts different posts, only when it is today\'s and switched on, and never over an unread streak',async()=>{
+ const {state,api}=dailyFixture();state.day=20000;while(api.rajanChallenges(state.day)[1][0]!=='like')state.day++;
+ for(const post of ['a','a','b'])await api.countRajanDaily('like',post);
+ assert.equal(state.writes,0);assert.deepEqual(api.rajanDailySteps('like',state.day),['a','b']);
+ await api.countRajanDaily('save','');assert.equal(state.writes,0);
+ await api.countRajanDaily('like','c');assert.deepEqual(state.daily.done,['like']);assert.equal(state.daily.streak,1);
+ await api.countRajanDaily('like','d');assert.equal(state.writes,1);
+ state.daily={...state.daily,off:true};await api.countRajanDaily('create','');assert.equal(state.writes,1);
+ const offline=dailyFixture({},{rajanMe:{uid:'u',data:{},failed:true}});
+ await offline.api.countRajanDaily('create','');assert.equal(offline.state.writes,0);
 });
