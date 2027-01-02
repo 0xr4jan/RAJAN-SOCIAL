@@ -17,6 +17,8 @@ const MOST = 30;
 // Only the holder of an account can put this in its bio. Members also see what kind of page it is.
 const MARK = '#themepage';
 const LONGEST = 120, BIGGEST = 15e6;
+// Most videos that a theme may hold.
+const FULL = 25;
 const LICENSE = /^(CC0|Public domain|CC BY(-SA)? \d\.\d)/;
 
 // One theme for each account, so that the same video is not shared from several.
@@ -81,6 +83,23 @@ const THEMES = [
     ['Kanyakumari Express Timelapse.webm', 'कन्याकुमारी एक्सप्रेस का सफ़र', '#train #india'],
     ["Di'krutpi Waterfall in Karbi Anglong (Video).webm", 'कार्बी आंगलोंग का झरना, असम', '#waterfall #assam'],
   ]],
+  // Few dance videos are short enough, so this theme also looks for more of them at Wikimedia.
+  ['Dance', [
+    ['Bhagoria dance from MP India.webm', 'भगोरिया डांस, मध्य प्रदेश 💃', '#dance #folkdance #india'],
+    ['Bharatanatyam at Sri Raghavendra Swamy Mutt, RR Nagar (2024) 03.webm', 'भरतनाट्यम 💃', '#dance #bharatanatyam'],
+    ['The guys break dancing in the street near the mall.webm', 'सड़क पर ब्रेक डांस 🕺', '#dance #breakdance'],
+    ['Garba dance during Navaratri festival in Mehsana Gujarat India.ogv', 'नवरात्रि का गरबा, गुजरात 💃', '#dance #garba'],
+    ['Kolattam Dance Traditional Dance of the Korku Tribe.webm', 'कोरकू जनजाति का कोलाट्टम डांस 💃', '#dance #folkdance #india'],
+    ['Hulivesha Video 02.webm', 'हुलिवेशा, कर्नाटक का बाघ नृत्य 🐯', '#dance #folkdance #india'],
+    ['Bogejari Dance of Rabhas.webm', 'राभा समुदाय का बोगेजारी डांस 💃', '#dance #folkdance #india'],
+    ['Maadu Meikkum Kanne- Bharatanatyam dance by Dr. Rddhima Jilsu.webm', 'भरतनाट्यम 💃', '#dance #bharatanatyam'],
+    ['6-step example.webm', 'ब्रेक डांस का 6-स्टेप 🕺', '#dance #breakdance'],
+    ['Theyyam video - Wikimania 2022.webm', 'थेय्यम, केरल 🔥', '#dance #theyyam #kerala'],
+  ], [
+    ['incategory:"Videos of dance of India|Videos of Bharatanatyam"', '#dance #india'],
+    ['intitle:dance india', '#dance #india'],
+    ['incategory:"Videos of dance|Breakdance|Hip hop dance|Street dance"', '#dance'],
+  ]],
 ];
 
 // The access token of the signed-in Firebase CLI. It is used here and never shown or saved.
@@ -119,28 +138,48 @@ function rightCopy(info) {
     .sort((a, b) => Math.abs(a.short - 480) - Math.abs(b.short - 480))[0];
 }
 
-async function findVideos(VIDEOS) {
+async function askCommons(question) {
+  const query = new URLSearchParams({
+    action: 'query', format: 'json', formatversion: '2', ...question,
+    prop: 'videoinfo', viprop: 'url|size|mime|extmetadata|derivatives', viextmetadatalanguage: 'en',
+    viextmetadatafilter: 'LicenseShortName|Artist|NonFree',
+  });
+  const response = await fetch(COMMONS + '?' + query, { headers: { 'User-Agent': 'SocialFreeShorts/1.0 (https://github.com/0xr4jan/RAJAN-SOCIAL)' } });
+  const answer = response.ok && await response.json();
+  if (!answer || answer.error) throw new Error('Wikimedia ' + (answer ? answer.error.info : response.status) + '. Thodi der baad phir chalayein');
+  return answer.query?.pages || [];
+}
+
+// Returns { problem } for a video that cannot be shared.
+function readVideo(page, text, tags) {
+  const info = page?.videoinfo?.[0], meta = info?.extmetadata || {};
+  const license = plain(meta.LicenseShortName?.value), artist = plain(meta.Artist?.value).slice(0, 120);
+  const copy = info && rightCopy(info);
+  const problem = !info ? 'nahi mila' : meta.NonFree || !LICENSE.test(license) ? 'licence free nahi'
+    : !artist && license.startsWith('CC BY') ? 'banane wale ka naam nahi' : !(info.duration >= 2 && info.duration <= LONGEST) ? 'bahut lamba ya chhota' : !copy ? 'sahi size nahi' : '';
+  if (problem) return { problem };
+  const link = 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_')).replaceAll('%3A', ':').replaceAll("'", '%27').replaceAll('(', '%28').replaceAll(')', '%29');
+  return { id: 'commons-' + page.pageid, text, tags, artist, license, link, src: copy.src, bytes: copy.bytes, seconds: Math.round(info.duration) };
+}
+
+async function findVideos([, videos, searches = []]) {
   const found = [], skipped = [];
-  for (let start = 0; start < VIDEOS.length; start += 10) {
-    const part = VIDEOS.slice(start, start + 10);
-    const query = new URLSearchParams({
-      action: 'query', format: 'json', formatversion: '2', titles: part.map(([name]) => 'File:' + name).join('|'),
-      prop: 'videoinfo', viprop: 'url|size|mime|extmetadata|derivatives', viextmetadatalanguage: 'en',
-      viextmetadatafilter: 'LicenseShortName|Artist|NonFree',
-    });
-    const response = await fetch(COMMONS + '?' + query, { headers: { 'User-Agent': 'SocialFreeShorts/1.0 (https://github.com/0xr4jan/RAJAN-SOCIAL)' } });
-    if (!response.ok) throw new Error('Wikimedia ' + response.status + '. Thodi der baad phir chalayein');
-    const { query: answer } = await response.json();
+  for (let start = 0; start < videos.length; start += 10) {
+    const part = videos.slice(start, start + 10);
+    const pages = await askCommons({ titles: part.map(([name]) => 'File:' + name).join('|') });
     for (const [name, text, tags] of part) {
-      const page = answer.pages.find((entry) => entry.title === 'File:' + name);
-      const info = page?.videoinfo?.[0], meta = info?.extmetadata || {};
-      const license = plain(meta.LicenseShortName?.value), artist = plain(meta.Artist?.value).slice(0, 120);
-      const copy = info && rightCopy(info);
-      const problem = !info ? 'nahi mila' : meta.NonFree || !LICENSE.test(license) ? 'licence free nahi'
-        : !artist && license.startsWith('CC BY') ? 'banane wale ka naam nahi' : !(info.duration >= 2 && info.duration <= LONGEST) ? 'bahut lamba ya chhota' : !copy ? 'sahi size nahi' : '';
-      if (problem) { skipped.push(name + ' (' + problem + ')'); continue; }
-      const link = 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_')).replaceAll('%3A', ':').replaceAll("'", '%27').replaceAll('(', '%28').replaceAll(')', '%29');
-      found.push({ id: 'commons-' + page.pageid, text, tags, artist, license, link, src: copy.src, bytes: copy.bytes, seconds: Math.round(info.duration) });
+      const video = readVideo(pages.find((page) => page.title === 'File:' + name), text, tags);
+      if (video.problem) skipped.push(name + ' (' + video.problem + ')'); else found.push(video);
+    }
+  }
+  for (const [words, tags] of searches) {
+    if (found.length >= FULL) break;
+    const pages = await askCommons({ generator: 'search', gsrnamespace: '6', gsrlimit: '50', gsrsearch: words + ' filetype:video' });
+    for (const page of pages.sort((a, b) => a.index - b.index)) {
+      const title = page.title.replace(/^File:/, '').replace(/\.[^.]*$/, '').replaceAll('_', ' ').trim();
+      if (/\b(nude|naked|strip|lap|pole|twerk\w*|erotic|interview|lecture|documentary)\b/i.test(title)) continue;
+      const video = readVideo(page, title.slice(0, 90), tags);
+      if (!video.problem && found.length < FULL && !found.some(({ id }) => id === video.id)) found.push(video);
     }
   }
   return { found, skipped };
@@ -209,11 +248,11 @@ async function main() {
       await firestore(token, ':commit', { writes: old.map(({ id }) => ({ delete: DATABASE + '/reels/' + id })) });
       return console.log('✔ ' + old.length + ' video hat gaye.');
     }
-    console.log('\nKaun se video?\n' + THEMES.map(([title, list], index) => (index + 1) + '. ' + title + ' (' + list.length + ')').join('\n'));
+    console.log('\nKaun se video?\n' + THEMES.map(([title, list, more], index) => (index + 1) + '. ' + title + ' (' + (more ? FULL + ' tak' : list.length) + ')').join('\n'));
     const theme = THEMES[Number(await ask('Number likhein (1-' + THEMES.length + '): ')) - 1];
     if (!theme) throw new Error('1 se ' + THEMES.length + ' ke beech ka number likhein');
     console.log('\nWikimedia par video dekh rahe hain...');
-    const { found, skipped } = await findVideos(theme[1]);
+    const { found, skipped } = await findVideos(theme);
     const used = await sharedAnywhere(token, found);
     const today = mine.map(({ time }) => time).filter((time) => time > Date.now() - 86400000).sort((a, b) => a - b);
     const room = Math.max(0, MOST - today.length);
