@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- The page may load code only from here and Google, and send data only to the services it uses. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com/firebasejs/ https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://upload.wikimedia.org; media-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://vuevrexekqglahqxhfky.supabase.co https://commons.wikimedia.org https://upload.wikimedia.org; frame-src https://rajan-social-73292.firebaseapp.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.gstatic.com/firebasejs/ https://apis.google.com https://0xr4jan.github.io/RAJAN-SOCIAL/js/livekit-2.26.3.js; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://upload.wikimedia.org; media-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://*.livekit.cloud wss://*.livekit.cloud https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://vuevrexekqglahqxhfky.supabase.co https://commons.wikimedia.org https://upload.wikimedia.org; frame-src https://rajan-social-73292.firebaseapp.com https://www.youtube-nocookie.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <title>Social</title>
 <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=85">
+<link rel="stylesheet" href="css/style.css?v=86">
 <link rel="preload" href="fonts/baloo-2-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#000000">
@@ -18,8 +18,8 @@
 // Someone who is logged in on this device sees the logo while the app opens, not the login form.
 try { if (localStorage.getItem("rajan_user") && !sessionStorage.getItem("rajan_adding")) document.documentElement.classList.add("opening"); } catch {}
 </script>
-<link rel="stylesheet" href="css/discover.css?v=85">
-<link rel="stylesheet" href="css/creator.css?v=85">
+<link rel="stylesheet" href="css/discover.css?v=86">
+<link rel="stylesheet" href="css/creator.css?v=86">
 </head>
 <body>
 
@@ -52,38 +52,44 @@ try { if (localStorage.getItem("rajan_user") && !sessionStorage.getItem("rajan_a
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="js/essentials.js?v=social-v85"></script>
-<script src="js/kept.js?v=social-v85"></script>
-<script src="js/accounts.js?v=social-v85"></script>
-<script src="js/ads.js?v=social-v85"></script>
-<script src="js/ai-caption.js?v=social-v85"></script>
-<script src="js/app.js?v=social-v85"></script>
-<script src="js/search.js?v=social-v85"></script>
-<script src="js/username.js?v=social-v85"></script>
-<script src="js/qr.js?v=social-v85"></script>
-<script src="js/premium.js?v=social-v85"></script>
-<script src="js/invite.js?v=social-v85"></script>
-<script src="js/verify.js?v=social-v85"></script>
-<script src="js/premium-more.js?v=social-v85"></script>
-<script src="js/short-editor.js?v=social-v85"></script>
-<script src="js/smart-profile.js?v=social-v85"></script>
-<script src="js/member.js?v=social-v85"></script>
-<script src="js/settings.js?v=social-v85"></script>
-<script src="js/safety.js?v=social-v85"></script>
-<script src="js/promote.js?v=social-v85"></script>
-<script src="js/collab.js?v=social-v85"></script>
-<script src="js/groups.js?v=social-v85"></script>
-<script src="js/account-delete.js?v=social-v85"></script>
-<script src="js/stories.js?v=social-v85"></script>
-<script src="js/story-audio.js?v=social-v85"></script>
-<script src="js/story-editor.js?v=social-v85"></script>
-<script src="js/install.js?v=social-v85"></script>
-<script src="js/share-video.js?v=social-v85"></script>
-<script src="js/update.js?v=social-v85"></script>
-<script src="js/discover.js?v=social-v85"></script>
-<script src="js/creator-posts.js?v=social-v85"></script>
-<script src="js/creator-media.js?v=social-v85"></script>
-<script src="js/creator-writer.js?v=social-v85"></script>
-<script src="js/creator.js?v=social-v85"></script>
+<script src="js/essentials.js?v=social-v86"></script>
+<script src="js/kept.js?v=social-v86"></script>
+<script src="js/accounts.js?v=social-v86"></script>
+<script src="js/ads.js?v=social-v86"></script>
+<script src="js/ai-caption.js?v=social-v86"></script>
+<script src="js/app.js?v=social-v86"></script>
+<script src="js/search.js?v=social-v86"></script>
+<script src="js/username.js?v=social-v86"></script>
+<script src="js/qr.js?v=social-v86"></script>
+<script src="js/premium.js?v=social-v86"></script>
+<script src="js/invite.js?v=social-v86"></script>
+<script src="js/verify.js?v=social-v86"></script>
+<script src="js/premium-more.js?v=social-v86"></script>
+<script src="js/short-editor.js?v=social-v86"></script>
+<script src="js/smart-profile.js?v=social-v86"></script>
+<script src="js/member.js?v=social-v86"></script>
+<script src="js/settings.js?v=social-v86"></script>
+<script src="js/safety.js?v=social-v86"></script>
+<script src="js/promote.js?v=social-v86"></script>
+<script src="js/collab.js?v=social-v86"></script>
+<script src="js/groups.js?v=social-v86"></script>
+<script src="js/account-delete.js?v=social-v86"></script>
+<script src="js/stories.js?v=social-v86"></script>
+<script src="js/story-audio.js?v=social-v86"></script>
+<script src="js/story-editor.js?v=social-v86"></script>
+<script src="js/install.js?v=social-v86"></script>
+<script src="js/share-video.js?v=social-v86"></script>
+<script src="js/update.js?v=social-v86"></script>
+<script src="js/discover.js?v=social-v86"></script>
+<script src="js/creator-posts.js?v=social-v86"></script>
+<script src="js/creator-media.js?v=social-v86"></script>
+<script src="js/creator-writer.js?v=social-v86"></script>
+<script src="js/creator.js?v=social-v86"></script>
+<script src="js/translate-models.js?v=social-v86"></script>
+<script src="js/translate.js?v=social-v86"></script>
+<script src="js/daily.js?v=social-v86"></script>
+<script src="js/privacy.js?v=social-v86"></script>
+<script src="js/for-you.js?v=social-v86"></script>
+<script src="js/live.js?v=social-v86"></script>
 </body>
 </html>

@@ -26,6 +26,7 @@ async function addRajanCounted(kind, ref, data) {
     const uid = auth.currentUser?.uid;
     try {
         await saveRajanCounted(kind, ref, data);
+        if (uid && auth.currentUser?.uid === uid && (kind === 'posts' || kind === 'reels')) didRajanDaily('create');
         globalThis.rajanDiscover?.record(uid, kind);
     }
     finally {
@@ -193,7 +194,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v85');
+            const worker = new Worker('js/docs-worker.js?v=social-v86');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -324,7 +325,7 @@ function keepRajanStart(feed, wait = 4000) {
             const profile = await loadRajanMe();
             await rajanSafety.ready;
             if (rajanFeed !== feed || auth.currentUser?.uid !== feed.uid || !profile.username || profile.leavingAt) return;
-            const photos = rajanFeedDocs(feed).filter(doc => doc.raw && !rajanBlocked(doc.data().userId)).slice(0, RAJAN_FIRST_PHOTOS).map(doc => doc.raw);
+            const photos = rajanTopPhotos(feed).filter(doc => doc.raw && !rajanBlocked(doc.data().userId)).slice(0, RAJAN_FIRST_PHOTOS).map(doc => doc.raw);
             const reposts = (feed.repostGroups || []).map(({id, names, time, recent}) => ({id, names, time, recent}));
             const cache = await window.caches.open(RAJAN_START);
             const blocks = {mine: [...rajanSafety.mine], by: [...rajanSafety.by]};
@@ -448,7 +449,7 @@ function restoreRajanDraft(name, input) {
 }
 // Only of the account that logs out. Others on this phone keep theirs.
 function clearRajanDrafts(uid = auth.currentUser?.uid) {
-    Object.keys(localStorage).filter(key => /^rajan_((reel_)?draft|searches|discover|schedule):/.test(key) && (!uid || (key + ':').includes(':' + uid + ':'))).forEach(key => localStorage.removeItem(key));
+    Object.keys(localStorage).filter(key => /^rajan_((reel_)?draft|searches|discover|schedule|daily|translate|taste):/.test(key) && (!uid || (key + ':').includes(':' + uid + ':'))).forEach(key => localStorage.removeItem(key));
 }
 document.addEventListener('input', ({target}) => {
     if (!auth.currentUser) return;
@@ -607,6 +608,7 @@ async function signOutRajanHere() {
     clearRajanDrafts();
     void forgetRajanSharedVideo();
     stopRajanPostsListener();
+    forgetRajanTaste();
     await auth.signOut();
     leaveRajanAccount();
     await clearRajanStart();

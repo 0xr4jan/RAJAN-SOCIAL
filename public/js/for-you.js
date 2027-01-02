@@ -55,7 +55,7 @@ function rajanTaste() {
     try { saved = JSON.parse(localStorage.getItem(rajanTasteKey(uid))); } catch { /* It starts again. */ }
     rajanTasteKept = {likes: {}, seen: {}, no: {}, heat: {}, creators: {}, follows: [], ...saved, uid};
     rajanBoosted.clear();
-    if (uid) void loadRajanTaste(rajanTasteKept);
+    if (uid && !rajanFeedIsLatest()) void loadRajanTaste(rajanTasteKept);
     return rajanTasteKept;
 }
 async function loadRajanTaste(taste) {
@@ -111,6 +111,7 @@ function rajanLiking(taste, key) {
     return value * 0.5 ** ((rajanToday() - day) / 21);
 }
 function learnRajanTaste(data, weight) {
+    if (!rajanLearningAllowed()) return;
     if (!auth.currentUser || !data?.userId || data.userId === auth.currentUser.uid) return;
     const taste = rajanTaste(), {author, subjects} = rajanTasteKeys(data);
     for (const [key, share] of [[author, 1], ...subjects.map(key => [key, .7])])
@@ -118,11 +119,13 @@ function learnRajanTaste(data, weight) {
     keepRajanTaste();
 }
 function learnRajanFollow(uid, follows) {
+    if (!rajanLearningAllowed()) return;
     const taste = rajanTaste();
     taste.follows = [...taste.follows.filter(id => id !== uid), ...(follows ? [uid] : [])];
     learnRajanTaste({userId: uid}, follows ? 4 : -4);
 }
 function seenRajanPost(kind, id) {
+    if (!rajanLearningAllowed()) return;
     const taste = rajanTaste(), key = kind + '/' + id;
     if (taste.seen[key] === rajanToday()) return;
     taste.seen[key] = rajanToday();
@@ -163,7 +166,25 @@ function learnFromRajanVideo(card, video, doc, player) {
 
 // ================= THE ORDER =================
 
-function rajanFeedIsLatest() { return rajanSettings().feedOrder === 'latest'; }
+// Both controls use the same device preference. Start in chronological order.
+function rajanFeedIsLatest() {
+    return globalThis.rajanDiscover ? rajanDiscover.state().smart !== true : rajanSettings().feedOrder === 'latest';
+}
+function refreshRajanOrder() {
+    const feed = typeof rajanFeed !== 'undefined' && rajanFeed;
+    if (feed) {
+        feed.order = null;
+        feed.ranked = false;
+        feed.heated = 0;
+        feed.shorts.rankedDocs = null;
+    }
+    rajanHeatVersion++;
+    const current = rajanTasteKept;
+    if (!rajanFeedIsLatest() && current?.uid && current.uid === auth.currentUser?.uid) void loadRajanTaste(current);
+}
+function rajanLearningAllowed() {
+    return !globalThis.rajanDiscover || (!rajanFeedIsLatest() && !rajanDiscover.state().pauseFeedback);
+}
 
 function rajanInterest(taste, {author, subjects, topics}) {
     // Picked for the profile (smart-profile.js).
@@ -361,11 +382,16 @@ function feedPanel() {
     const forget = rajanSocialButton('Forget what the feed learned', async () => {
         if (!confirm('Start again? Your likes and follows stay.')) return;
         forgetRajanTaste();
+        globalThis.rajanDiscover?.change(d=>{delete d.weights;delete d.less;});
+        refreshRajanOrder();
         paint();
     });
     paint();
-    view.append(rajanChoices('Order of posts', [['', 'For you'], ['latest', 'Latest first']], rajanSettings().feedOrder || '',
-            feedOrder => saveRajanSettings({feedOrder})),
+    view.append(rajanChoices('Order of posts', [['', 'For you'], ['latest', 'Latest first']], rajanFeedIsLatest() ? 'latest' : '',
+            feedOrder => {
+                if (!rajanDiscover.change(d => {d.smart = feedOrder !== 'latest';})) throw Error('Could not save the order.');
+                refreshRajanOrder();
+            }),
         element('p', 'For you puts together what you like, what many members watch and like now, and posts by new creators. Latest first shows everything by time.', 'muted note-hint'),
         element('h3', 'Learned on this phone'), learned,
         element('p', 'It learns from your likes, comments, saves, reposts, follows and the Shorts you watch. This stays on this phone and is removed when you log out. To see less of something, tap the three dots on a post and choose Not interested.', 'muted note-hint'), forget);
