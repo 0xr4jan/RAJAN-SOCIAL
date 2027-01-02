@@ -1,8 +1,10 @@
 package com.rajan.social;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Build;
@@ -11,9 +13,11 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.window.OnBackInvokedDispatcher;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -26,10 +30,13 @@ import java.io.InputStream;
 import android.graphics.Insets;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
 
     private static final int FILE_REQUEST = 1;
+    private static final int CAMERA_REQUEST = 2;
     private static final long LOOK_EVERY = 10 * 60 * 1000;
     private static final long LOOK_AGAIN = 60 * 1000;
 
@@ -42,6 +49,7 @@ public class MainActivity extends Activity {
     private boolean looking;
     private boolean inFront;
     private ValueCallback<Uri[]> fileCallback;
+    private PermissionRequest cameraRequest;
 
     private String mimeType(String path) {
         if (path.endsWith(".html")) return "text/html";
@@ -89,6 +97,15 @@ public class MainActivity extends Activity {
                 public void run() {
                     MainActivity.this.setDarkBars(dark);
                 }
+            });
+        }
+
+        // For live videos. Without this method the page knows that this app cannot use the camera (live.js).
+        @JavascriptInterface
+        public void keepScreenOn(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             });
         }
     }
@@ -185,6 +202,31 @@ public class MainActivity extends Activity {
 
         // Without a WebChromeClient, alerts, confirmations and file inputs do nothing.
         webView.setWebChromeClient(new WebChromeClient() {
+            // The page wants the camera and microphone for a live video.
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (!"appassets.androidplatform.net".equals(request.getOrigin().getHost())) {
+                    request.deny();
+                    return;
+                }
+                List<String> missing = new ArrayList<>();
+                for (String permission : permissions(request)) {
+                    if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) missing.add(permission);
+                }
+                if (missing.isEmpty()) {
+                    allow(request);
+                    return;
+                }
+                if (cameraRequest != null) cameraRequest.deny();
+                cameraRequest = request;
+                requestPermissions(missing.toArray(new String[0]), CAMERA_REQUEST);
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (cameraRequest == request) cameraRequest = null;
+            }
+
             @Override
             public boolean onShowFileChooser(
                 WebView view, ValueCallback<Uri[]> callback, FileChooserParams params
@@ -272,6 +314,36 @@ public class MainActivity extends Activity {
             WebChromeClient.FileChooserParams.parseResult(result, data)
         );
         fileCallback = null;
+    }
+
+    private static List<String> permissions(PermissionRequest request) {
+        List<String> names = new ArrayList<>();
+        for (String resource : request.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) names.add(Manifest.permission.CAMERA);
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) names.add(Manifest.permission.RECORD_AUDIO);
+        }
+        return names;
+    }
+
+    // Gives the page what the member has allowed, and nothing else that it may ask for.
+    private void allow(PermissionRequest request) {
+        List<String> allowed = new ArrayList<>();
+        for (String resource : request.getResources()) {
+            String permission = PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource) ? Manifest.permission.CAMERA
+                : PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource) ? Manifest.permission.RECORD_AUDIO : null;
+            if (permission != null && checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) allowed.add(resource);
+        }
+        if (allowed.isEmpty()) request.deny();
+        else request.grant(allowed.toArray(new String[0]));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (code != CAMERA_REQUEST || cameraRequest == null) return;
+        PermissionRequest request = cameraRequest;
+        cameraRequest = null;
+        allow(request);
     }
 
     @Override

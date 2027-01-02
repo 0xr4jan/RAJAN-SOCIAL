@@ -4,3 +4,6 @@ verify_jwt = false
 
 [functions.ai-caption]
 verify_jwt = false
+
+[functions.live]
+verify_jwt = false
