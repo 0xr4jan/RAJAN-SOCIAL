@@ -268,6 +268,7 @@ globalThis.rajanCreatorPosts = (() => {
         }
         const text=field(view,kind==='poll'?'Question':kind==='text'?'Your text':'Caption','textarea',kind==='poll'?140:kind==='text'?360:1960);
         text.value=initial;text.placeholder=hint;
+        if (kind!=='poll') globalThis.rajanWriter?.attach(text,picker);
         if (kind==='poll') {
             a=field(view,'Choice A','text',60);b=field(view,'Choice B','text',60);
         }
@@ -334,6 +335,7 @@ globalThis.rajanCreatorPosts = (() => {
         const grid=document.querySelector('#createSheet .create-kinds');
         if (!grid || grid.dataset.studio) return;
         grid.dataset.studio='1';
+        globalThis.rajanWriter?.attach(document.getElementById('caption'),document.getElementById('media'));
         for (const [id,label] of [['text','Text'],['album','Carousel'],['poll','Poll'],['photo','Photo studio']])
             grid.append(button(label,()=>compose(id)));
         tick();
