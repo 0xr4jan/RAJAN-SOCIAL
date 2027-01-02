@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V85**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V78**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -205,7 +205,6 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V69 | While no UPI number is saved, the Premium screen tells moderators so and opens the place to enter it |
 | V71 | The Premium payment step opens PhonePe, Paytm, Google Pay or Navi with the UPI ID copied, and hands a QR code with the amount to any UPI app (drawn on the phone by qr.js) |
 | V78 | Groups: public groups by topic and language, groups of one city under Nearby, posts with photos, answers and likes, and a live chat for the people in a group. Needs the newest Firestore rules; until then it stays hidden |
-| V85 | Golden Premium: a gold ring around the photos of Premium members, a gold badge on their profile and a gold membership card |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
