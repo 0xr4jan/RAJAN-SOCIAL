@@ -1229,3 +1229,36 @@ test('a report of a fake account can name the real one',async()=>{
  for(const bad of [{realId:'imp'},{realId:'nobody-here'},{realId:5},{realId:'vic',reason:'spam'}])await assertFails(report(bad));
  await assertSucceeds(report({realId:'vic'}));
 });
+
+test('Studio private subscriptions do not expose profiles or allow identity changes',async()=>{
+ const uid='studiomember',db=env.authenticatedContext(uid,{email_verified:true}).firestore();
+ await assertSucceeds(signup(db,uid,uid));
+ await assertSucceeds(runTransaction(db,async tx=>{
+  const ref=profile(db,uid),snapshot=await tx.get(ref);
+  assert.equal(snapshot.data().uid,uid);
+  tx.update(ref,{creatorSubscriptions:['alice']});
+ }));
+ assert.deepEqual((await getDoc(profile(db,uid))).data().creatorSubscriptions,['alice']);
+ await assertFails(getDoc(profile(bob,uid)));
+ await assertFails(updateDoc(profile(bob,uid),{creatorSubscriptions:[]}));
+ await assertFails(updateDoc(profile(db,uid),{creatorSubscriptions:[],uid:'alice'}));
+ await assertSucceeds(updateDoc(profile(db,uid),{creatorSubscriptions:[]}));
+});
+test('Studio posts and poll comments use the existing quota, viewer and author rules',async()=>{
+ const uid='studioauthor',db=env.authenticatedContext(uid,{email_verified:true}).firestore();
+ const voter='studiovoter',reader=env.authenticatedContext(voter,{email_verified:true}).firestore();
+ await assertSucceeds(signup(db,uid,uid));await assertSucceeds(signup(reader,voter,voter));
+ const poll=doc(db,'posts','studio-poll');
+ await assertSucceeds(share(poll,photoPost(uid,{caption:'#Vote\nWhat next?\nA. Photo\nB. Short'})));
+ await assertSucceeds(share(doc(db,'posts','studio-album'),photoPost(uid,{caption:'#Album3\nTest'})));
+ await assertFails(setDoc(doc(db,'posts','studio-skip-limit'),photoPost(uid)));
+ await assertFails(getDoc(doc(anon,poll.path)));
+ await assertSucceeds(getDoc(doc(reader,poll.path)));
+ await assertFails(updateDoc(doc(reader,poll.path),{caption:'Replace this poll'}));
+ const comment=doc(reader,poll.path,'comments','vote');
+ await assertSucceeds(share(comment,{userId:voter,username:voter,text:'Vote A',createdAt:serverTimestamp()}));
+ const tally=await assertSucceeds(getDocs(query(collection(poll,'comments'),orderBy('createdAt','desc'),limit(30))));
+ assert.equal(tally.size,1);assert.equal(tally.docs[0].data().text,'Vote A');
+ await assertFails(updateDoc(comment,{text:'Vote B'}));
+ await assertSucceeds(deleteDoc(comment));
+});

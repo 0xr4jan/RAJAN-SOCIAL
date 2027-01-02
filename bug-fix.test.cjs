@@ -879,3 +879,165 @@ test('pausing feedback prevents new learning and a stale panel cannot update ano
  auth.currentUser.uid='b';assert.equal(api.learn(photo,true,'a'),false);
  assert.equal(api.state().weights,undefined);
 });
+
+// Load the same JS modules as the app. No emulator credentials, messages or real publications here.
+function creatorFixture() {
+ const f=discovery(), {w,auth,d}=f;
+ auth.currentUser.emailVerified=true;
+ Object.defineProperty(d,'hidden',{value:false,configurable:true});
+ Object.assign(w,{
+   rajanMe:{uid:'a',data:{interests:['music']}},rajanTrend:null,rajanIsPremium:()=>false,
+   rajanSocialUser:()=>auth.currentUser,rajanPhotoTime:()=>100,rajanWordEntry:(kind,id,data,time)=>({...entryFor(id,data.caption,data.userId),kind,time}),
+   setInterval:()=>0,alert:()=>{},rajanCanvas:()=>({
+     getContext:()=>({fillRect(){},fillText(){},createLinearGradient:()=>({addColorStop(){}}),measureText:s=>({width:s.length*8})}),
+     toDataURL:()=>'data:image/jpeg;base64,AAAA'
+   })
+ });
+ w.navigator.locks={request:async(key,opts,fn)=>fn({name:key})};
+ const read=name=>fs.readFileSync(__dirname+'/public/js/'+name+'.js','utf8');
+ w.eval(read('creator-posts').replace('return {sheet,button,field,','return {queue,save,run,parsePoll,tally,strip,sheet,button,field,'));
+ w.eval(read('creator-media').replace('return {mount,photoTools}', 'return {cues,subtitle,localAI,videoFile,mount,photoTools}'));
+ w.eval(read('creator').replace('return {home,settings,profile,','return {order,sounds,subscribe,subscriptions,storyData,home,settings,profile,'));
+ return {...f,p:w.rajanCreatorPosts,studio:w.rajanStudio,media:w.rajanCreatorMedia};
+}
+test('Studio controls mount once in the existing Home and Short composers',async()=>{
+ const {w,d,api,press}=creatorFixture();
+ d.querySelector('#createSheet').innerHTML='<div class="create-kinds"></div><input type="file" id="rajanReelFile">';
+ api.home();api.home();
+ w.rajanCreatorMedia.mount();w.rajanCreatorMedia.mount();
+ assert.equal(d.querySelectorAll('.create-kinds button').length,4);
+ assert.equal(d.querySelectorAll('#createSheet > button').length,1);
+ await press('Studio');
+ assert.match(d.body.textContent,/Brand briefs/);
+ assert.match(d.body.textContent,/Audience & Shorts/);
+ await press('Poll');
+ assert.equal(d.querySelectorAll('.studio-sheet input[type=text]').length,2);
+});
+test('new posts require preview and confirmation and invalidate stale previews',async()=>{
+ const {p,d,w,press,writes}=creatorFixture();
+ p.compose('text');
+ const text=d.querySelector('dialog[open] textarea');
+ const send=[...d.querySelectorAll('button')].find(b=>b.textContent==='Share now');
+ text.value='Sample';assert.equal(send.disabled,true);
+ await press('Preview post');assert.equal(send.disabled,false);
+ text.value='Latest';text.dispatchEvent(new w.Event('input',{bubbles:true}));assert.equal(send.disabled,true);
+ await press('Preview post');w.confirm=()=>false;await press('Share now');assert.equal(writes.length,0);
+ w.confirm=()=>true;await press('Share now');
+ assert.equal(writes.length,1);assert.equal(writes[0].caption,'Latest');assert.equal(writes[0].userId,'a');
+ assert.equal(writes[0].mediaType,'image/jpeg');
+});
+test('carousel limits and slide transforms use one underlying post',async()=>{
+ const {d,p}=creatorFixture();
+ await assert.rejects(p.strip([{}]),/2 to 5/);
+ await assert.rejects(p.strip(Array(6).fill({})),/2 to 5/);
+ const host=d.createElement('article'),img=d.createElement('img');host.append(img);
+ p.decorate(host,{data:()=>({caption:'#Album3\nA day out'})},img);
+ assert.equal(host.querySelectorAll('.studio-slide').length,3);
+ assert.equal(host.querySelector('.studio-slide').style.width,'300%');
+ assert.equal(host.querySelectorAll('button')[0].disabled,true);
+ assert.throws(()=>p.validatePhoto({type:'text/plain',size:1}),/JPG/);
+});
+test('poll counts the newest visible choice per voter and ignores malformed choices',()=>{
+ const {p}=creatorFixture();
+ assert.equal(p.parsePoll('#Vote\nChoose\nA. ok\nB. ok'),undefined);
+ assert.equal(p.parsePoll('#Vote\nChoose\nA. ok\nB. no').options[0],'ok');
+ const vote=(userId,text)=>({data:()=>({userId,text})});
+ const result=p.tally([vote('x','Vote A'),vote('x','Vote B'),vote('y','Vote B'),vote('blocked','Vote B'),vote('z','Vote C')]);
+ assert.equal(result.votes.size,2);assert.equal(result.a,1);assert.equal(result.b,1);
+});
+test('scheduled posts stay per-account, skip a hidden tab and require review when stale',async()=>{
+ const {p,d,auth,writes}=creatorFixture(),old={id:'one',at:Date.now()-3605000,state:'waiting'};
+ p.save('a',[old]);auth.currentUser.uid='b';await p.run('a');
+ assert.equal(p.queue('a')[0].state,'waiting');assert.equal(p.queue('b').length,0);
+ assert.throws(()=>p.save('a',[]),/changed/);
+ auth.currentUser.uid='a';Object.defineProperty(d,'hidden',{value:true,configurable:true});await p.run('a');
+ assert.equal(p.queue('a')[0].state,'waiting');
+ Object.defineProperty(d,'hidden',{value:false});await p.run('a');
+ assert.equal(p.queue('a')[0].state,'missed');assert.equal(writes.length,0);
+ assert.throws(()=>p.save('a',[old,old,old,old]),/three/);
+});
+test('scheduler uses the chosen ID once and never repeats a previously saved item',async()=>{
+ const {w,p,writes}=creatorFixture();
+ const job={id:'fixed',caption:'one',mediaData:'data:image/jpeg;base64,AAAA',state:'waiting',at:Date.now()-10};
+ let exists=false;
+ w.db.collection=kind=>({doc:id=>({id,get:async()=>({exists:kind==='posts'?exists:true,data:()=>({displayName:'Test'})})})});
+ p.save('a',[job]);await p.run('a');await p.run('a');assert.equal(writes.length,1);assert.equal(p.queue('a').length,0);
+ exists=true;p.save('a',[job]);await p.run('a');assert.equal(writes.length,1);assert.equal(p.queue('a').length,0);
+});
+test('Smart ordering is opt-in, honors hidden items and keeps the chronological cursor intact',()=>{
+ const {studio,api}=creatorFixture();
+ const rows=['blocked','fake','other','composer','a'].map((id,i)=>({id,data:()=>({userId:id,caption:i===3?'song guitar':'walk'})}));
+ const feed={docs:new Map(rows.map(e=>[e.id,e])),reposted:new Map()};
+ const items=rows.map(({id})=>({id}));studio.sortFeed(items,feed);
+ assert.equal(items.length,5);assert.equal(studio.reelOrder(rows),null);
+ api.change(o=>{o.smart=true;o.less=['reels/other'];});
+ studio.sortFeed(items,feed);assert.equal(items[0].id,'composer');
+ assert.equal(items.length,3);assert.equal(feed.docs.size,5);
+ const order=studio.reelOrder(rows);assert.equal(order.size,2);
+ assert.ok(order.has('a')&&order.has('composer'));
+});
+test('rank boosts new voices and counts distinct creators for audio',()=>{
+ const {studio}=creatorFixture();
+ const x=entryFor('1','song','alice'), y=entryFor('2','music','alice'), z=entryFor('3','travel','bob');
+ assert.equal(studio.order([x,y,z],{},[],[],12345)[0].id,'3');
+ const audio=studio.sounds([['Tune',x],['  tune ',z],['Other',x],['Other',y],['Original Audio',x]]);
+ assert.equal(audio.length,2);assert.equal(audio[0].label,'Tune');assert.equal(audio[0].users.size,2);
+});
+test('Story links exclude unsafe schemes and credentials, and polls only draft replies',async()=>{
+ const {studio,d,press,writes}=creatorFixture();
+ for (const url of ['javascript:alert(1)','http://example.com','https://a:b@example.com','https://example.com\\test'])
+  assert.equal(studio.storyData('Link · Follow | '+url),undefined);
+ assert.equal(studio.storyData('Link · Watch | https://example.org/').url.host,'example.org');
+ const frame=d.createElement('div');d.body.append(frame);
+ const reply=d.createElement('form');reply.className='story-bar';reply.innerHTML='<input>';d.body.append(reply);
+ assert.equal(studio.storyCard(frame,d,{caption:'Poll · Choose | Red | Blue'},false,()=>{}),true);
+ await press('Blue');assert.equal(reply.querySelector('input').value,'Choose — Blue');assert.equal(writes.length,0);
+});
+test('creator subscriptions change only one private field, never subscribe to self or blocked accounts',async()=>{
+ const {studio,w,auth}=creatorFixture();let stored={creatorSubscriptions:['z']};
+ w.db.runTransaction=async fn=>fn({get:async()=>({exists:true,data:()=>stored}),update:(ref,patch)=>{assert.deepEqual(Object.keys(patch),['creatorSubscriptions']);stored=patch;}});
+ await studio.subscribe('a','b',true);await studio.subscribe('a','b',true);
+ assert.deepEqual([...stored.creatorSubscriptions],['z','b']);
+ await studio.subscribe('a','b',false);assert.deepEqual([...stored.creatorSubscriptions],['z']);
+ for(const who of ['a','blocked','fake'])await assert.rejects(studio.subscribe('a',who,true),/unavailable/);
+ auth.currentUser.uid='other';await assert.rejects(studio.subscribe('a','b',true),/unavailable/);
+});
+test('timed subtitles expire and unsupported on-device AI does not send a file elsewhere',async()=>{
+ const {media,w}=creatorFixture(),lines=media.cues('00:03 next\n00:00 start\n00:67 invalid');
+ assert.equal(lines.length,2);assert.equal(media.subtitle(lines,0),'start');
+ assert.equal(media.subtitle(lines,3.2),'next');assert.equal(media.subtitle(lines,12),'');
+ let sent=false;w.fetch=()=>{sent=true;};
+ await assert.rejects(media.localAI({},'audio','transcribe',[]),/unavailable/);
+ assert.equal(sent,false);
+});
+
+test('Short studio renders a chosen cut locally, invalidates a stale edit and waits for Use this edit',async()=>{
+ const {w,d,media,press,writes}=creatorFixture();
+ const picker=d.createElement('input');picker.type='file';picker.id='rajanReelFile';d.body.append(picker);
+ const original=new w.File(['x'],'demo.mp4',{type:'video/mp4'});
+ Object.defineProperty(picker,'files',{value:[original],writable:true});
+ const calls=[];
+ w.HTMLMediaElement.prototype.pause=()=>{};
+ w.URL.createObjectURL=()=> 'blob:sample';w.URL.revokeObjectURL=()=>{};
+ w.rajanCanvas=()=>{
+  const c=d.createElement('canvas'),ctx={save(){},restore(){},scale(){},beginPath(){},clip(){},rect(){},drawImage(){},fillRect(){}};
+  c.getContext=()=>ctx;return c;
+ };
+ w.loadRajanStoryVideo=async()=>({duration:18,videoWidth:720,videoHeight:1280,pause(){},currentTime:0});
+ w.rajanSeek=async(v,t)=>{v.currentTime=t;};
+ w.recordRajanStory=async(file,start,len,sound,paint)=>{
+  calls.push([file.name,start,len,sound]);paint(w.rajanCanvas().getContext(),await w.loadRajanStoryVideo());
+  return new w.Blob(['cut'],{type:'video/webm'});
+ };
+ w.DataTransfer=class {files=[];items={add:f=>this.files.push(f)};};
+ media.mount();await press('Templates, remix, effects & subtitles');
+ await new Promise(r=>setTimeout(r,0));
+ const time=d.querySelector('input[type=number]');time.value='2';
+ await press('Render clip');
+ assert.deepEqual(calls,[['demo.mp4',2,12,true]]);assert.equal(picker.files[0],original);
+ time.value='7';time.dispatchEvent(new w.Event('input',{bubbles:true}));
+ await press('Use this edit');assert.equal(picker.files[0],original);
+ await press('Render clip');await press('Use this edit');
+ assert.equal(picker.files[0].type,'video/webm');assert.equal(calls[1][2],11);
+ assert.equal(writes.length,0);w.close();
+});

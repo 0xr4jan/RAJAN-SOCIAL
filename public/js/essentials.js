@@ -193,7 +193,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v83');
+            const worker = new Worker('js/docs-worker.js?v=social-v84');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -448,7 +448,7 @@ function restoreRajanDraft(name, input) {
 }
 // Only of the account that logs out. Others on this phone keep theirs.
 function clearRajanDrafts(uid = auth.currentUser?.uid) {
-    Object.keys(localStorage).filter(key => /^rajan_((reel_)?draft|searches|discover):/.test(key) && (!uid || (key + ':').includes(':' + uid + ':'))).forEach(key => localStorage.removeItem(key));
+    Object.keys(localStorage).filter(key => /^rajan_((reel_)?draft|searches|discover|schedule):/.test(key) && (!uid || (key + ':').includes(':' + uid + ':'))).forEach(key => localStorage.removeItem(key));
 }
 document.addEventListener('input', ({target}) => {
     if (!auth.currentUser) return;

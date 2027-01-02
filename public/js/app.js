@@ -1024,6 +1024,7 @@ function rajanPostCard(doc) {
     addRajanActivity(post, "posts", doc.id, data);
     if (data.caption) post.append(description);
     globalThis.rajanDiscover?.content(post, "posts", doc);
+    globalThis.rajanCreatorPosts?.decorate(post,doc,img);
     return markRajanContent(post, data.userId, data.caption);
 }
 
@@ -1451,6 +1452,7 @@ function loadRajanPosts(backTo) {
             if (!placed.has(doc.id)) items.push({id: doc.id, time: rajanPhotoTime(doc), card: () => cardFor(doc)});
         }
         items.sort((a, b) => a.time === b.time ? 0 : b.time > a.time ? 1 : -1);
+        globalThis.rajanStudio?.sortFeed(items,feed);
         total = items.length;
         shorts.shown = shown;
         const photos = items.slice(0, shown).map(({id, card}) => ({id, card: card()})).filter(item => item.card);
@@ -2163,6 +2165,7 @@ async function loadRajanReels(start) {
         .limit(30), snapshot => {
             if (!list.isConnected || list.asked !== asked) return;
             const docs = snapshot.docs, full = docs.length === 30;
+            const priority = globalThis.rajanStudio?.reelOrder(docs);
             for (const {type, doc} of snapshot.docChanges()) {
                 if (type !== "removed" || !cards.has(doc.id)) continue;
                 // A newer short pushes the last one off the list; anything else was deleted.
@@ -2177,6 +2180,7 @@ async function loadRajanReels(start) {
             // Cards on screen stay, with their video and open comments. New ones go in by time.
             const add = some => keepRajanShort(list, () => some.forEach(doc => {
                 const card = rajanReelCard(doc);
+                if (card && priority?.has(doc.id)) card.dataset.time = priority.get(doc.id);
                 cards.set(doc.id, card);
                 if (!card) return;
                 list.querySelector(":scope > .empty")?.remove();
@@ -2185,7 +2189,8 @@ async function loadRajanReels(start) {
                 list.insertBefore(card, [...list.children].find(node => Number(node.dataset.time) < time) || null);
             }));
             // The first shorts are drawn now and the others a few at a time, so that the screen opens at once.
-            const missing = docs.filter(doc => !cards.has(doc.id));
+            const missing = docs.filter(doc => !cards.has(doc.id) && (!priority || priority.has(doc.id)));
+            if (priority) missing.sort((a,b)=>priority.get(b.id)-priority.get(a.id));
             add(missing.slice(0, 3));
             const later = from => {
                 if (from >= missing.length) {
@@ -2451,6 +2456,7 @@ function showReels(start, fromGallery = false) {
     `;
 
     loadRajanMe();
+    globalThis.rajanCreatorMedia?.mount();
     if (!fromGallery) restoreRajanReelDraft();
     paintRajanInvites();
     void loadRajanCollabs();
@@ -2578,6 +2584,7 @@ async function showProfile(then) {
     const screen = document.querySelector(".member-profile");
     screen.querySelector(".profile-bio").append(...rajanSmartBio(data));
     globalThis.rajanDiscover?.shopLink(screen.querySelector(".profile-bio"), currentUser.uid, data);
+    globalThis.rajanStudio?.profile(screen.querySelector(".profile-bio"),currentUser.uid);
     paintRajanSmartEditor();
     void fresh.then(saved => shareRajanSmartLater(currentUser.uid, saved));
     paintRajanLook(screen, rajanIsPlus() && rajanLooks.get(currentUser.uid));
@@ -2779,6 +2786,7 @@ async function openProfileMedia(kind, doc) {
         image.className = "tap-photo";
         image.onclick = rajanTaps(view);
         view.append(image);
+        globalThis.rajanCreatorPosts?.decorate(view,doc,image);
     } else {
         const status = element("p", "Loading video…");
         view.append(status);
