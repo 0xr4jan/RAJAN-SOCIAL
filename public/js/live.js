@@ -31,13 +31,20 @@ const RAJAN_LIVE_AWAY = 60000;
 const RAJAN_LIVE_EVERY = 120000;
 
 let rajanLive = null;
-let rajanLiveReady = null, rajanLivePlayer = null;
+let rajanLiveReady = null, rajanLivePlayer = null, rajanLiveCheckedAt = 0;
 let rajanLives = {uid: null, at: 0, docs: []};
 
 function rajanLiveIsReady() {
-    rajanLiveReady ||= fetch(RAJAN_STORAGE_ORIGIN + '/functions/v1/live', {redirect: 'error', signal: AbortSignal.timeout(10000)})
-        .then(response => response.json()).then(({ready}) => ready === true)
-        .catch(() => false).then(ready => { if (!ready) rajanLiveReady = null; return ready; });
+    if (!auth.currentUser?.uid || !auth.currentUser.emailVerified) return Promise.resolve(false);
+    if (!rajanLiveReady || Date.now() - rajanLiveCheckedAt > 120000) {
+        rajanLiveCheckedAt = Date.now();
+        rajanLiveReady = (async () => {
+            try {
+                const response = await fetch(RAJAN_STORAGE_ORIGIN + '/functions/v1/live', {redirect: 'error', signal: AbortSignal.timeout(10000)});
+                return response.ok && (await response.json()).ready === true;
+            } catch { return false; }
+        })();
+    }
     return rajanLiveReady;
 }
 
@@ -78,21 +85,35 @@ function loadRajanLivePlayer() {
 // Nobody hears about a live in another way, so Home asks again every two minutes while it is open.
 async function renderRajanLives(fresh) {
     const list = document.getElementById('storiesList'), uid = auth.currentUser?.uid;
-    if (!list || !uid) return;
+    if (!list) return;
+    const ready = uid && await rajanLiveIsReady();
+    if (!list.isConnected || uid !== auth.currentUser?.uid) return;
+    if (!ready) {
+        const button = document.getElementById('goLiveButton');
+        if (button) button.hidden = true;
+        list.querySelectorAll('.live-item').forEach(item => item.remove());
+        rajanLives = {uid: null, at: Date.now(), docs: []};
+        return;
+    }
     if (rajanLives.uid !== uid) rajanLives = {uid, at: 0, docs: []};
     if (fresh || Date.now() - rajanLives.at > 20000) {
         const asked = rajanLives;
         asked.at = Date.now();
         try {
+            asked.allowed = false;
             asked.docs = (await db.collection('lives').where('endsAt', '>', new Date()).orderBy('endsAt').limit(20).get({source: 'server'})).docs;
             await rajanSafety.ready;
+            asked.allowed = true;
         } catch (error) {
+            asked.docs = [];
             // Rules from before live videos refuse this.
             if (error.code !== 'permission-denied') console.warn('Lives:', error);
         }
         if (rajanLives !== asked) return;
     }
-    if (!list.isConnected) return;
+    if (!list.isConnected || uid !== auth.currentUser?.uid) return;
+    const button = document.getElementById('goLiveButton');
+    if (button) button.hidden = !rajanLives.allowed;
     list.querySelectorAll('.live-item').forEach(item => item.remove());
     const items = rajanLives.docs.filter(doc => doc.data().userId !== uid && doc.data().endsAt.toMillis() > Date.now() && !rajanBlocked(doc.data().userId)).map(doc => {
         const {userId, username, title} = doc.data();
@@ -105,7 +126,7 @@ async function renderRajanLives(fresh) {
         return markRajanContent(item, userId, title);
     });
     const first = list.querySelector('.my-story') || list.querySelector('#addStoryButton');
-    first.after(...items);
+    first?.after(...items);
 }
 function forgetRajanLiveItem(id) {
     rajanLives.docs = rajanLives.docs.filter(doc => doc.id !== id);
@@ -436,11 +457,6 @@ async function watchRajanLive(id) {
 
 // An Android app from before live videos cannot give the page the camera.
 const rajanLiveCamera = () => window.SocialAndroid ? !!window.SocialAndroid.keepScreenOn : !!navigator.mediaDevices?.getUserMedia;
-
-async function offerRajanLive() {
-    const button = document.getElementById('goLiveButton');
-    if (button && await rajanLiveIsReady()) button.hidden = false;
-}
 
 async function openRajanGoLive() {
     rajanSocialUser();
