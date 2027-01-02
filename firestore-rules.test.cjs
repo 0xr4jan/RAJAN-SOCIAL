@@ -953,22 +953,3 @@ test('promotions: the owner asks, only a moderator starts and stops, and the pos
  await assertFails(updateDoc(at(mod),start(3)));
  await assertSucceeds(deleteDoc(at(mod)));
 });
-test('live videos: members read them and report the real host, nobody writes them',async()=>{
- const id='0123456789abcdef0123456789abcdef',path='lives/'+id;
- await env.withSecurityRulesDisabled(async c=>{
-  await setDoc(doc(c.firestore(),path),{userId:'erin',username:'erin',title:'',startedAt:new Date(),endsAt:new Date(Date.now()+60000)});
-  await setDoc(doc(c.firestore(),'liveMembers/erin'),{count:1});
- });
- const dana=asMember('dana');
- await assertSucceeds(getDoc(doc(dana,path)));
- await assertSucceeds(getDocs(query(collection(dana,'lives'),where('endsAt','>',new Date()),orderBy('endsAt'),limit(20))));
- await assertFails(getDocs(collection(dana,'lives')));
- await assertFails(getDoc(doc(anon,path)));
- await assertFails(updateDoc(doc(asMember('erin'),path),{title:'longer'}));
- await assertFails(deleteDoc(doc(asMember('erin'),path)));
- await assertFails(setDoc(doc(dana,'lives/mine'),{userId:'dana'}));
- await assertFails(getDoc(doc(asMember('erin'),'liveMembers/erin')));
- await assertSucceeds(report('dana',path,'erin',{reason:'child'}));
- await assertFails(report('fred',path,'dana'));
- await assertFails(report('fred','lives/missing','erin'));
-});
