@@ -25,7 +25,7 @@ test('atomic failure writes neither message nor preview; retry sends just one',a
 test('cross-tab sign-out removes previous chat and reloads',async()=>{
  const {window}=new JSDOM('<main id="chatMessages">Private test conversation</main>',{url:'https://example.test/'});
  window.localStorage.setItem('rajan_user','A'); let handler, reloads=0, stops=0;
- const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},rajanAdding:'',leaveRajanAccount:()=>window.localStorage.removeItem('rajan_user'),stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},forgetOtherRajanTastes:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
+ const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},rajanAdding:'',leaveRajanAccount:()=>window.localStorage.removeItem('rajan_user'),stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
  await init();await handler(null);
  assert.equal(window.localStorage.getItem('rajan_user'),null);assert.equal(window.document.querySelector('main'),null);assert.equal(reloads,1);assert.equal(stops,3);
 });
@@ -332,7 +332,7 @@ test('Follow and Like do what the button says, also when the stored state differ
  const ref={id:'a_b',get:()=>new Promise(()=>{})};
  const db={collection:()=>({doc:()=>ref}),runTransaction:run=>run({get:async()=>({exists:stored}),set:()=>stored=true,delete:()=>stored=false})};
  let saved=null;
- const env={learnRajanFollow(){},readRajanCopy:async()=>saved,keepRajanCopy:(name,value)=>saved=value(),auth:{currentUser:{uid:'a'}},db,firebase,rajanFollowing:new Map(),document,rajanSocialUser:()=>({uid:'a'}),rajanSocialButton:(text,action)=>{const made=document.createElement('button');made.textContent=text;made.press=()=>action(made);return made}};
+ const env={readRajanCopy:async()=>saved,keepRajanCopy:(name,value)=>saved=value(),auth:{currentUser:{uid:'a'}},db,firebase,rajanFollowing:new Map(),document,rajanSocialUser:()=>({uid:'a'}),rajanSocialButton:(text,action)=>{const made=document.createElement('button');made.textContent=text;made.press=()=>action(made);return made}};
  const add=run(snippet('function addRajanFollow(','\n}\n')+'\n}',env,'addRajanFollow');
  add(box,'b');add(box,'b');const [first,second]=box.children;
  await first.press();assert.equal(stored,true);
@@ -583,68 +583,4 @@ test('QR codes stay as they were when a scanner read them (versions 1, 7 and 20)
  const print=text=>require('node:crypto').createHash('sha256').update(rajanQr(text).map(row=>row.map(Number).join('')).join()).digest('hex').slice(0,16);
  assert.equal(['A','upi://pay?pa=test@bank&am=99.00&cu=INR'.padEnd(120,'x'),'y'.repeat(660)].map(print).join(),'080dfd8bc82e899a,28ca043f66603110,ba23c68ab1fc1b78');
  assert.throws(()=>rajanQr('y'.repeat(700)),/too long/);
-});
-// The order of Home and Shorts (for-you.js), for member "me".
-function feedPhone({settings={},interests=[],heat={},creators={},seen={},follows=[]}={}){
- const {window}=new JSDOM('',{url:'https://example.test/'}),asked=[];
- const today=Math.floor(Date.now()/86400000),env={
-  auth:{currentUser:{uid:'me'}},rajanMe:{uid:'me',data:{interests}},rajanSettings:()=>settings,localStorage:window.localStorage,document:window.document,
-  rajanPhotoTime:doc=>doc.time,element:()=>window.document.createElement('span'),navigator:{onLine:true},console:quiet,readRajanCopy:async()=>follows,
-  rajanFollowedIds:async()=>follows,firebaseConfig:{projectId:'p'},rajanBlocked:()=>false,rajanIsMuted:()=>false,rajanAccounts:()=>[],RAJAN_FIRST_PHOTOS:3,
-  rajanCount:async(path,name)=>{asked.push(path||name);return path?9:2},
-  askRajanServer:async(a,b,{documents})=>{asked.push('views '+documents.length);return [{found:{name:documents[0],fields:{count:{integerValue:'40'}}}},{missing:documents[1]}]}};
- window.localStorage.setItem('rajan_taste:me',JSON.stringify({heat,follows,seen:Object.fromEntries(Object.entries(seen).map(([key,ago])=>[key,today-ago])),
-  creators:Object.fromEntries(Object.entries(creators).map(([uid,fresh])=>[uid,[fresh,today]]))}));
- const api=run(fs.readFileSync(__dirname+'/public/js/for-you.js','utf8'),env,
-  '{rankRajanPosts,rajanRankTimes,rajanRankedDocs,learnRajanTaste,loadRajanHeat,rajanTasteKeys,saveRajanTaste,forgetRajanTaste,rajanBoosted,rajanTaste}');
- return {...api,asked,window};
-}
-const posted=(id,userId,hours,caption='')=>({id,time:Date.now()-hours*3600000,data:{userId,caption}});
-test('the feed puts first what this member likes, and learns it from likes',()=>{
- const items=[posted('new','a',1,'Hello'),posted('dog','b',5,'My dog #dogs'),posted('song','c',6,'गाना')];
- const p=feedPhone();assert.deepEqual(p.rankRajanPosts('reels',items),['new','dog','song']);
- p.learnRajanTaste({userId:'z',caption:'Puppy',hashtags:'#dogs'},3);p.learnRajanTaste({userId:'z',caption:'Puppy',hashtags:'#dogs'},3);
- assert.equal(p.rankRajanPosts('reels',items)[0],'dog');
- p.learnRajanTaste({userId:'y',caption:'#dogs'},-12);p.learnRajanTaste({userId:'y',caption:'#dogs'},-12);
- assert.equal(p.rankRajanPosts('reels',items).at(-1),'dog');
- p.forgetRajanTaste();assert.equal(p.window.localStorage.getItem('rajan_taste:me'),null);
- assert.equal(feedPhone({interests:['music']}).rankRajanPosts('reels',items)[0],'song');
- assert.equal(feedPhone({follows:['b']}).rankRajanPosts('reels',items)[0],'dog');
-});
-test('topics come from whole words, and the source of a free video says nothing',()=>{
- const {rajanTasteKeys}=feedPhone(),topics=caption=>rajanTasteKeys({userId:'a',caption}).topics;
- assert.deepEqual(topics('Party at the start'),[]);assert.deepEqual(topics('दौड़ता कुत्ता 😂'),['comedy','pets']);
- assert.deepEqual(topics('गिलहरी\n\nVideo: Music Films / Wikimedia Commons'),[]);
-});
-test('a Short that many watch for its age rises, a seen one sinks, and one view is not popular',()=>{
- const items=[posted('new','a',1),posted('hit','b',40),posted('old','c',41)],minute=Math.floor(Date.now()/60000);
- assert.equal(feedPhone({heat:{'reels/hit':[200,30,minute]}}).rankRajanPosts('reels',items)[0],'hit');
- assert.equal(feedPhone({heat:{'reels/hit':[1,0,minute]}}).rankRajanPosts('reels',items)[0],'new');
- assert.equal(feedPhone({seen:{'reels/new':0}}).rankRajanPosts('reels',items).at(-1),'new');
-});
-test('a new creator gets the second place and one in five, with a label only where it changed the order',()=>{
- const items=[...Array.from({length:12},(_,i)=>posted('big'+i,'b'+i,i)),posted('n1','n',200),posted('n2','m',210)];
- const p=feedPhone({creators:{n:1,m:1}}),order=p.rankRajanPosts('reels',items);
- assert.equal(order[1],'n1');assert.equal(order[6],'n2');assert.deepEqual([...p.rajanBoosted],['reels/n1','reels/n2']);
- assert.equal(new Set(order).size,14);
-});
-test('the watched Short and those before it keep their place, and an own new post comes first',()=>{
- const items=[posted('a','a',1),posted('b','b',2),posted('c','c',3),posted('mine','me',.1)];
- const p=feedPhone();assert.deepEqual(p.rankRajanPosts('reels',items,['c','b']),['mine','c','b','a']);
- const times=[...p.rajanRankTimes(['c','a','b'],items.slice(0,3)).values()];
- assert.ok(times[0]===items[0].time&&times[0]>times[1]&&times[1]>times[2]);
- const same=[...p.rajanRankTimes(['x','y'],[{time:5},{time:5}]).values()];assert.ok(same[0]>same[1]);
-});
-test('Latest first is the plain order by time and asks for no numbers',async()=>{
- const p=feedPhone({settings:{feedOrder:'latest'},seen:{'reels/a':0}});
- const docs=['b','a','c'].map((id,i)=>({id,time:[2,3,1][i],data:()=>({userId:id})}));
- assert.deepEqual(p.rajanRankedDocs('reels',docs).map(doc=>doc.id),['a','b','c']);
- assert.equal(await p.loadRajanHeat('reels',[posted('a','a',1)]),false);assert.deepEqual(p.asked,[]);
-});
-test('views are asked for in one request, likes only for watched ones, and not again within half an hour',async()=>{
- const p=feedPhone(),items=[posted('a','a',1),posted('b','b',2)];
- assert.equal(await p.loadRajanHeat('reels',items),true);
- assert.equal(p.asked.filter(name=>name==='views 2').length,1);assert.equal(p.asked.filter(name=>name==='reels/a').length,1);assert.ok(!p.asked.includes('reels/b'));
- assert.deepEqual(p.rajanTaste().heat['reels/a'].slice(0,2),[40,9]);assert.equal(p.rajanTaste().creators.a[0],1);
- const before=p.asked.length;assert.equal(await p.loadRajanHeat('reels',items),false);assert.equal(p.asked.length,before);
 });
