@@ -455,7 +455,6 @@ function showHome(backTo) {
       <div class="create-kinds">
         <button type="button" onclick="showReels();rajanCreate()">${rajanIcon('reels')}Short</button>
         <button type="button" onclick="this.closest('dialog').close();pickRajanStory()">${rajanIcon('plus')}Story</button>
-        <button type="button" id="goLiveButton" onclick="this.closest('dialog').close();openRajanGoLive().catch(showRajanActionError)" hidden>${rajanIcon('live')}Live</button>
       </div>
       <div class="upload-box">
         <label for="media">Photo</label>
@@ -475,8 +474,6 @@ function showHome(backTo) {
     loadRajanMe();
     loadRajanPosts(backTo);
     renderRajanStories();
-    void renderRajanLives();
-    void offerRajanLive();
 }
 
 function rajanCompressImage(file) {
@@ -2273,7 +2270,6 @@ async function shareRajanLink(title, url) {
 async function openRajanLink(kind, id) {
     // A link opens nothing between two members when one has blocked the other.
     await rajanSafety.ready;
-    if (kind === "live") return watchRajanLive(id);
     if (kind === "story") return viewRajanStory(db.collection("stories").doc(id));
     if (kind === "profile") {
         const uid = (await db.collection("usernames").doc(id).get()).data()?.uid;
@@ -2293,7 +2289,7 @@ async function openRajanLink(kind, id) {
 
 // Opens the photo, reel, story or profile from a shared link once the member is logged in.
 async function openSharedLink(hash) {
-    const link = /^#(reel|story|post|profile|live)=([A-Za-z0-9_-]{1,128})$/.exec(hash);
+    const link = /^#(reel|story|post|profile)=([A-Za-z0-9_-]{1,128})$/.exec(hash);
     if (!link) return;
     window.history.replaceState(null, "", window.location.pathname);
     try { await openRajanLink(link[1], link[2]); }
@@ -3410,7 +3406,7 @@ async function showChat(chatId, otherUsername, known) {
 
 // Links to a photo, reel, story or profile in this app open in place; all other text stays plain.
 function appendRajanText(line, text) {
-    const link = /https:\/\/0xr4jan\.github\.io\/RAJAN-SOCIAL\/#(reel|story|post|profile|live)=([A-Za-z0-9_-]{1,128})/.exec(text);
+    const link = /https:\/\/0xr4jan\.github\.io\/RAJAN-SOCIAL\/#(reel|story|post|profile)=([A-Za-z0-9_-]{1,128})/.exec(text);
     if (!link) { line.textContent = text; return; }
     const open = rajanSocialButton("Open " + (link[1] === "reel" ? "short" : link[1] === "post" ? "photo" : link[1]), () => openRajanLink(link[1], link[2]));
     open.className = "chat-link";
@@ -3798,7 +3794,7 @@ async function renderRajanStories(){
         const key=stories.map(doc=>[doc.ref.path,rajanStoryKey(doc),seen.includes(doc.data().itemId)].join()).join('|');
         if(key===painted)return;
         painted=key;
-        list.replaceChildren(list.querySelector('#addStoryButton'),...list.querySelectorAll('.live-item'));
+        list.replaceChildren(list.querySelector('#addStoryButton'));
         for(const doc of stories){
             const data=doc.data();
             const item=rajanStoryItem(doc);
@@ -3819,7 +3815,7 @@ async function renderRajanStories(){
         }
     };
     try{paint(await activeRajanStories(paint))}
-    catch(err){list.replaceChildren(list.querySelector('#addStoryButton'),...list.querySelectorAll('.live-item'),element('small','Stories unavailable. Refresh to try again.'))}
+    catch(err){list.replaceChildren(list.querySelector('#addStoryButton'),element('small','Stories unavailable. Refresh to try again.'))}
 }
 // Phones may refuse sound until the next tap. The short then starts without it.
 function playRajanShort(video){

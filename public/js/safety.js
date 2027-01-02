@@ -84,8 +84,7 @@ async function blockRajanMember(uid, name) {
     rajanSafety.mine.add(uid);
     ['shorts', 'friend-shorts'].forEach(dropRajanList);
     rajanFollowing.set(me + '_' + uid, Promise.resolve(false));
-    // The member's own live goes on.
-    document.querySelectorAll('dialog[open]:not(.live-host)').forEach(dialog => dialog.close());
+    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     applyRajanSettings();
     if (document.getElementById('chatList') || rajanActiveChatId === rajanMakeChatId(me, uid)) showMessages();
     return true;
@@ -150,7 +149,7 @@ function rajanSafetyMenu(path, uid, name) {
     menu.append(options);
 }
 
-const RAJAN_REPORT_KINDS = {posts: 'photo', reels: 'short', comments: 'comment', stories: 'story', closeStories: 'Close Friends story', messages: 'message', users: 'account', lives: 'live video'};
+const RAJAN_REPORT_KINDS = {posts: 'photo', reels: 'short', comments: 'comment', stories: 'story', closeStories: 'Close Friends story', messages: 'message', users: 'account'};
 function rajanReportKind(path) {
     const parts = path.split('/');
     return RAJAN_REPORT_KINDS[parts[2] === 'comments' || parts[2] === 'messages' ? parts[2] : parts[0]] || 'item';
@@ -182,8 +181,6 @@ function openRajanReport(path, ownerId, name, messages) {
         const text = note.value.trim();
         if (picked.size) for (const doc of picked) await sendRajanReport(doc.ref.path, ownerId, reason, text, doc.data().text);
         else await sendRajanReport(path, ownerId, reason, text);
-        // Enough reports stop a live at once, before a moderator sees them.
-        if (path.startsWith('lives/')) void askRajanLive({action: 'reported', live: path.slice(6)}).catch(() => {});
         const thanks = element('div');
         thanks.setAttribute('role', 'status');
         thanks.append(element('p', 'Report sent. ' + name + ' is not told who reported them.'));
@@ -325,12 +322,7 @@ function drawRajanReport(card, path, docs, done) {
         if (kind === 'photo' || kind === 'short') return openProfileMedia(kind === 'photo' ? 'posts' : 'reels', doc);
         playRajanStories([rajanStory(doc, ownerId, true)], [ownerId], {title: 'Reported story'});
     }));
-    if (kind === 'live video') {
-        const stop = rajanSocialButton('Stop live', async () => { if (await stopRajanLive(ref.id, ownerId, name)) await close(); });
-        stop.classList.add('danger');
-        actions.append(rajanSocialButton('Watch', () => watchRajanLive(ref.id)), stop);
-    }
-    if (!['account', 'message', 'live video'].includes(kind)) {
+    if (kind !== 'account' && kind !== 'message') {
         const remove = rajanSocialButton('Delete ' + (kind === 'Close Friends story' ? 'story' : kind), async () => {
             if (!confirm('Delete this ' + kind + ' by @' + name + ' for everyone? This cannot be undone.')) return;
             if (kind.endsWith('story')) await removeReportedRajanStory(ref);
