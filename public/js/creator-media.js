@@ -14,9 +14,11 @@ globalThis.rajanCreatorMedia = (() => {
         return menu;
     }
     // Prompt responses are untrusted. Only plain text or a choice from a fixed menu can be applied.
-    async function localAI(view,type,task,values) {
+    async function localAI(view,type,task,values,lang='en') {
         const api=window.LanguageModel;
-        const opts={expectedInputs:[{type:'text',languages:['en']},{type}],expectedOutputs:[{type:'text',languages:['en']}]};
+        const inputs=[{type:'text',languages:lang==='en'?['en']:['en',lang]}];
+        if (type!=='text') inputs.push({type});
+        const opts={expectedInputs:inputs,expectedOutputs:[{type:'text',languages:[lang]}]};
         const unavailable='On-device AI is unavailable for this format. Use the manual controls below.';
         if (!api) throw Error(unavailable);
         const state=await api.availability(opts);
@@ -279,7 +281,8 @@ globalThis.rajanCreatorMedia = (() => {
         const picker=document.getElementById('rajanReelFile');
         if (!picker || picker.dataset.editor) return;
         picker.dataset.editor='1';
+        globalThis.rajanWriter?.attach(document.getElementById('rajanReelCaption'),picker);
         picker.after(button('Templates, remix, effects & subtitles',editor));
     }
-    return {mount,photoTools};
+    return {mount,photoTools,localAI};
 })();
