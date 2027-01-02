@@ -242,7 +242,9 @@ let rajanSearchShorts = [];
 function rajanSearchable() {
     const entries = new Map(), docs = new Map();
     const key = (kind, id) => kind + '/' + id;
-    if (rajanWords?.uid === auth.currentUser?.uid)
+    const uid = auth.currentUser?.uid;
+    if (!uid) return {docs, entries: []};
+    if (rajanWords?.uid === uid)
         for (const list of Object.values(rajanWords.lists)) for (const entry of list.entries) entries.set(key(entry.kind, entry.id), entry);
     const loaded = [...(rajanFeed ? rajanFeedDocs(rajanFeed) : []).map(doc => ['posts', doc]),
         ...[...rajanSearchShorts, ...(rajanFeed?.shorts.docs || [])].map(doc => ['reels', doc])];
@@ -309,6 +311,7 @@ function loadRajanTrend() {
 }
 // One or two alone are no trend.
 function rajanTrendRow(docs) {
+    if (!auth.currentUser?.uid) return [];
     const list = rajanTrend?.uid === auth.currentUser?.uid ? rajanTrend.list.filter(rajanMayFind).slice(0, RAJAN_TREND.shown) : [];
     if (list.length < 3) return [];
     const row = element('div', null, 'trend-row');
@@ -408,6 +411,14 @@ function showSearch() {
     `;
     const ad = rajanAdSpace('banner');
     if (ad) document.getElementById('foundGrid').before(ad);
+    // Android may navigate here before Firebase restores a session or during sign-out.
+    // Keep the shell and Back action available without reading another account's cache.
+    if (!auth.currentUser?.uid) {
+        rajanFound = null;
+        document.getElementById('searchInput').disabled = true;
+        document.getElementById('searchStart').textContent = 'Log in to search.';
+        return;
+    }
     showRajanGroupsButton(document.getElementById('searchGroups'));
     const input = document.getElementById('searchInput');
     input.onkeydown = event => {
@@ -429,7 +440,7 @@ function showSearch() {
 // Last searches, what is trending and the hashtags that are used most, until something is written.
 function drawRajanSearchStart() {
     const box = document.getElementById('searchStart');
-    if (!box) return;
+    if (!box || !auth.currentUser?.uid || !rajanFound) return;
     box.hidden = !!document.getElementById('searchInput').value.trim() || rajanSearchKind() !== 'All';
     if (box.hidden) return;
     const use = text => () => {
