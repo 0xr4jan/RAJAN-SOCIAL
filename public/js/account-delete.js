@@ -126,7 +126,7 @@ async function deleteRajanData(user, tell) {
     // Rules from before invites do not know these.
     await deleteRajanFound(own('invites', 'by'), 100)
         .catch(error => { if (error.code !== 'permission-denied') throw error; });
-    for (const name of ['privacy', 'invites', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
+    for (const name of ['invites', 'supportTickets', 'premiumRequests', 'premiumLooks', 'premium']) await db.collection(name).doc(uid).delete().catch(error => { if (error.code !== 'permission-denied') throw error; });
 }
 
 function forgetRajanAccountHere(uid) {

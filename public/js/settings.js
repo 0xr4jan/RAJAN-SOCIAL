@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v80';
+const RAJAN_VERSION = 'v79';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -333,7 +333,6 @@ function timePanel() {
 
 function privacyPanel() {
     const view = panel('Account privacy');
-    view.append(rajanPrivacyChoices());
     view.append(element('p', 'All accounts on Social are public to signed-in members. A private account is not available yet.', 'note-hint'),
         rajanFacts([
             ['Photos and shorts', 'All signed-in members'],
@@ -346,9 +345,7 @@ function privacyPanel() {
             ['A block', 'You, and the app of the account you blocked'],
             ['A report you send', 'Only the people who run Social'],
             ['Story music search', 'Your search words go to Wikimedia Commons'],
-            ['Name, bio and link', 'All verified members, once you save your profile'],
-            ['Email', 'Only you'],
-            ['Your choices about messages and comments', 'All verified members'],
+            ['Email, bio and link', 'Only you'],
             ['Saved items and these settings', 'Only you']
         ]));
     if (rajanPremium.on) view.append(rajanVisitSwitch());
@@ -427,9 +424,6 @@ function helpPanel() {
         ['How do I delete my account?', 'Open Account and tap Delete account. You need your password.'],
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
-        ['How do I delete a message I sent?', 'Open the chat and tap your message, then Delete for everyone.'],
-        ['Who can message me or comment?', 'You decide in Account privacy. There you can also turn off Seen.'],
-        ['How do I get a copy of my data?', 'Open Your data in Settings and tap Make my copy.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
         ['How do I promote a post?', 'Tap the three dots on your own photo or Short and choose Promote. A moderator looks at the request first. Promoted posts carry the label Promoted, and ads for a company the label Sponsored.'],
         ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
@@ -473,7 +467,6 @@ async function showSettings() {
         ['Your account', [
             ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
             ...(rajanPremium.on ? [['premium', 'Premium', premiumPanel, () => rajanIsPremium() ? 'On' : '', 'membership subscription paid crown badge colour ads']] : []),
-            ['info', 'Your data', yourDataPanel, null, 'download copy export delete privacy'],
             ...(rajanPremium.on && rajanInvites.on ? [['addPerson', 'Invite & Earn', inviteEarnPanel, null, 'friends refer referral reward free premium', 'Free Premium days for friends who join']] : []),
             ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
         ]],
@@ -485,7 +478,7 @@ async function showSettings() {
             ['clock', 'Time management', timePanel, () => rajanMinutes((rajanTime().days || {})[rajanDay()]), 'reminder daily limit']
         ]],
         ['Who can see your content', [
-            ['lock', 'Account privacy', privacyPanel, () => 'Public', 'private who can message comment seen read receipts'],
+            ['lock', 'Account privacy', privacyPanel, () => 'Public', 'private'],
             ['star', 'Close Friends', closeFriendsPanel, null, 'story list'],
             ...(rajanSafety.on ? [['block', 'Blocked', blockedPanel, () => count(rajanSafety.mine.size), 'unblock']] : [])
         ]],
