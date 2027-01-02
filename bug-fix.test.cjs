@@ -25,7 +25,7 @@ test('atomic failure writes neither message nor preview; retry sends just one',a
 test('cross-tab sign-out removes previous chat and reloads',async()=>{
  const {window}=new JSDOM('<main id="chatMessages">Private test conversation</main>',{url:'https://example.test/'});
  window.localStorage.setItem('rajan_user','A'); let handler, reloads=0, stops=0;
- const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},rajanAdding:'',leaveRajanAccount:()=>window.localStorage.removeItem('rajan_user'),stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
+ const init=run(snippet('async function initializeRajanAuth()','\ninitializeRajanAuth();'),{rajanPersistenceReady:Promise.resolve(),releaseRajanLogin(){},checkRajanLogin(){},auth:{currentUser:null,onAuthStateChanged:cb=>handler=cb},localStorage:window.localStorage,document:window.document,location:{reload:()=>reloads++},rajanAdding:'',leaveRajanAccount:()=>window.localStorage.removeItem('rajan_user'),stopRajanChatListeners:()=>stops++,stopRajanPostsListener:()=>stops++,stopRajanReelsListener:()=>stops++,clearRajanStart:()=>{},forgetOtherRajanTastes:()=>{},rajanAuthActionInProgress:false,console:quiet,alert:()=>{}},'initializeRajanAuth');
  await init();await handler(null);
  assert.equal(window.localStorage.getItem('rajan_user'),null);assert.equal(window.document.querySelector('main'),null);assert.equal(reloads,1);assert.equal(stops,3);
 });
@@ -60,6 +60,7 @@ test('friend reel found beyond first 100, with older-page navigation',async()=>{
  fn(document.querySelector('main'),new Set(['friend']));await new Promise(resolve=>setImmediate(resolve));assert.deepEqual([...document.querySelectorAll('article')].map(card=>card.dataset.id).sort(),['friend-reel','u5'],'also the Short of somebody else that a friend made with them');
 });
 
+const privacyStub={rajanTranslation:()=>null,rajanChatTranslates:()=>false,rajanShowsSeen:()=>({then:cb=>cb(true)}),rajanPrivacyOn:()=>({then:cb=>cb(false)}),addRajanMessageMenu(){}};
 test('Seen updates when only the parent receipt changes; older history is accessible',async()=>{
  const {window}=new JSDOM('<main id="chatMessages"></main>');
  let parentCallback,msgCallback,unsubs=0,scrolls=0,reads=0;
@@ -68,7 +69,7 @@ test('Seen updates when only the parent receipt changes; older history is access
  const query={limitToLast:()=>({onSnapshot:(_,cb)=>{msgCallback=heard(cb);return ()=>unsubs++}}),endBefore:cursor=>({limitToLast:()=>({get:async()=>({docs:messages.slice(0,messages.indexOf(cursor))})})})};
  const ref={onSnapshot:cb=>{parentCallback=cb;return ()=>unsubs++},collection:()=>({orderBy:()=>query}),update:async()=>reads++};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{scrollTo:()=>scrolls++,scrollY:0},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
+ const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,...privacyStub,savedRajanList:async()=>[],keepRajanList(){}},'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
  api.loadChatMessages('a_b',false);
  parentCallback({exists:true,data:()=>({members:['a','b'],lastReadAt:{}})});
  msgCallback({docs:messages.slice(-100)});
@@ -272,7 +273,7 @@ test('a message that is still saving stays last, and new messages do not move a 
  const query={limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})};
  const ref={onSnapshot:()=>()=>{},collection:()=>({orderBy:()=>query}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:page,db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,...privacyStub,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p')].map(p=>p.textContent);
  const old=[message('m1','b',1),message('m2','a',2)];
  show({docs:old});assert.equal(page.scrollY,5000);
@@ -288,7 +289,7 @@ test('a chat that looks missing for a moment keeps its messages',()=>{
  const stamp=n=>({toMillis:()=>n}),message=(id,at)=>({id,data:()=>({senderId:'a',text:id,createdAt:stamp(at)})});
  const ref={onSnapshot:cb=>{chat=cb;return ()=>{}},collection:()=>({orderBy:()=>({limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})})}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{innerHeight:800,scrollY:0,scrollTo(){}},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,...privacyStub,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p,small')].map(node=>node.textContent);
  // Firestore reports this when the read receipt is saved before the chat itself has arrived.
  show({docs:[message('m1',1)]});chat({exists:false,metadata:{fromCache:false},data:()=>undefined});
@@ -323,7 +324,7 @@ test('followers that come after a page of blocked accounts are found',async()=>{
  const follows=[...Array.from({length:15},(_,i)=>'blocked'+i),'friend'].map(followerId=>({data:()=>({followerId})}));
  const from=start=>({limit:n=>({get:async()=>{const docs=follows.slice(start,start+n);return {docs,size:docs.length}},startAfter:last=>from(follows.indexOf(last)+1).limit(n)})});
  const env={db:{collection:()=>({where:()=>from(0)})},panel:()=>document.body,element:node,rajanSocialButton:text=>node('button',text),rajanAvatar:()=>node('span'),handleFor:async id=>id,rajanName:(uid,name,before)=>node('strong',before+name),rajanBlocked:id=>id.startsWith('blocked'),publicCard(){},addRajanFollow(){}};
- await run(snippet('async function peopleList(','// Read existing activity'),env,'peopleList')('a','followingId');
+ await run(snippet('async function peopleList(','// Read existing activity'),{auth:{currentUser:{uid:'b'}},...env},'peopleList')('a','followingId');
  assert.match(document.body.textContent,/@friend/);assert.doesNotMatch(document.body.textContent,/No accounts yet/);
 });
 test('Follow and Like do what the button says, also when the stored state differs',async()=>{
@@ -332,7 +333,7 @@ test('Follow and Like do what the button says, also when the stored state differ
  const ref={id:'a_b',get:()=>new Promise(()=>{})};
  const db={collection:()=>({doc:()=>ref}),runTransaction:run=>run({get:async()=>({exists:stored}),set:()=>stored=true,delete:()=>stored=false})};
  let saved=null;
- const env={readRajanCopy:async()=>saved,keepRajanCopy:(name,value)=>saved=value(),auth:{currentUser:{uid:'a'}},db,firebase,rajanFollowing:new Map(),document,rajanSocialUser:()=>({uid:'a'}),rajanSocialButton:(text,action)=>{const made=document.createElement('button');made.textContent=text;made.press=()=>action(made);return made}};
+ const env={learnRajanFollow(){},readRajanCopy:async()=>saved,keepRajanCopy:(name,value)=>saved=value(),auth:{currentUser:{uid:'a'}},db,firebase,rajanFollowing:new Map(),document,rajanSocialUser:()=>({uid:'a'}),rajanSocialButton:(text,action)=>{const made=document.createElement('button');made.textContent=text;made.press=()=>action(made);return made}};
  const add=run(snippet('function addRajanFollow(','\n}\n')+'\n}',env,'addRajanFollow');
  add(box,'b');add(box,'b');const [first,second]=box.children;
  await first.press();assert.equal(stored,true);
@@ -561,7 +562,7 @@ test('every file names the same version, or members would not be offered the upd
  const read=file=>fs.readFileSync(__dirname+'/public/'+file,'utf8');
  const version=/RAJAN_VERSION = 'v(\d+)'/.exec(read('js/settings.js'))[1];
  assert.ok(read('sw.js').startsWith('const CACHE_NAME = "rajan-social-social-v'+version+'";'));
- for(const file of ['index.html','sw.js','privacy.html','terms.html','child-safety.html','delete-account.html','js/essentials.js'])
+ for(const file of ['index.html','sw.js','privacy.html','terms.html','child-safety.html','delete-account.html','js/essentials.js','js/translate.js'])
   for(const [link,found] of read(file).matchAll(/\?v=(?:social-v)?(\d+)/g))assert.equal(found,version,file+': '+link);
  const scripts=[...read('index.html').matchAll(/src="(js\/[^"]+)"/g)].map(match=>match[1]);
  for(const script of scripts)assert.ok(read('sw.js').includes('"./'+script+'"'),script+' is missing in sw.js');
@@ -583,7 +584,7 @@ test('a failed profile read does not start another save of the first screen',()=
  const source=settings.slice(at,settings.indexOf('\n}',at)+2);
  for(const [failed,saves] of [[true,0],[false,1]]){
   const {document}=new JSDOM('').window;let saved=0;
-  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},paintRajanPremium:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
+  run(source,{document,rajanSettings:()=>({}),hideRajanContent:()=>{},paintRajanPremium:()=>{},paintRajanDaily:()=>{},refreshRajanSettings:()=>{},rajanFeed:{ready:true},rajanMe:{failed},keepRajanStart:()=>{saved++}},'applyRajanSettings')();
   assert.equal(saved,saves);
  }
 });
@@ -1099,4 +1100,266 @@ test('on-device text assistance uses no media without a choice and rejects stale
  finish('This is a stale response.');await pending;
  assert.equal(view.querySelector('article'),null);
  assert.equal(disposed,true);assert.equal(network,false);w.close();
+});
+
+
+function translation({languages=['hi-IN'],kept=[],accept=true,answer=null}={}){
+ const {window}=new JSDOM('<main></main>',{url:'https://example.test/',pretendToBeVisual:true}),asked=[],questions=[];
+ Object.defineProperty(window.navigator,'languages',{value:languages});
+ class Worker{
+  postMessage(job){asked.push(job);setTimeout(()=>{this.onmessage({data:{id:job.id,bytes:5}});
+   this.onmessage({data:{id:job.id,...(answer||{texts:job.texts.map(text=>'<'+text+'>')})}})})}
+  terminate(){this.ended=true}
+ }
+ Object.assign(window,{Worker,DecompressionStream:class{},WebAssembly:{},caches:{open:async()=>({match:async url=>kept.some(part=>url.includes(part))?{}:undefined})},confirm:text=>{questions.push(text);return accept}});
+ const code=fs.readFileSync(__dirname+'/public/js/translate-models.js','utf8')+fs.readFileSync(__dirname+'/public/js/translate.js','utf8');
+ const api=run(code,{window,document:window.document,navigator:window.navigator,localStorage:window.localStorage,Worker,confirm:window.confirm,console:quiet,RAJAN_SITE:'https://site.test/',
+  auth:{currentUser:{uid:'me'}},element:(tag,text,cls)=>{const node=window.document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node}},
+  '{auth,rajanTranslateChoices,rajanTextLanguage,rajanTranslation,translateRajan,saveRajanTranslateChoices,rajanMyLanguage,endRajanTranslator,RAJAN_MODELS,RAJAN_LANGUAGES,RAJAN_ENGINE_BYTES}');
+ return {...api,window,asked,questions};
+}
+const settled=()=>new Promise(resolve=>setTimeout(resolve,30));
+test('the language of a text is known, and Hindi in English letters is not taken for English',()=>{
+ const {rajanTextLanguage:of}=translation();
+ for(const [text,code] of [['Good morning everyone','en'],['Beautiful 😍','en'],['आप कैसे हैं?','hi'],['तू कसा आहेस? मला सांग','mr'],['¿Dónde estás mi amor?','es'],['Je suis très content','fr'],
+  ['Ich bin heute nicht da','de'],['Você está muito bem','pt'],['كيف حالك','ar'],['آپ کیسے ہیں','ur'],['今日はいい天気','ja'],['你好吗','zh'],['Привет','ru'],['নমস্কার','bn'],
+  ['kya haal hai bhai',''],['Kal movie dekhne chaloge yaar',''],['😍❤️',''],['#sunset @priya https://example.com/a',''],['123',''],['','']]) assert.equal(of(text),code,text);
+});
+test('Translate is offered only for what others wrote in another language',()=>{
+ const f=translation();
+ assert.ok(f.rajanTranslation('How are you?','other'));
+ assert.equal(f.rajanTranslation('How are you?','me'),null);
+ assert.equal(f.rajanTranslation('आप कैसे हैं?','other'),null);
+ assert.equal(f.rajanTranslation(undefined,'other'),null);
+ f.saveRajanTranslateChoices({to:'en'});
+ assert.equal(f.rajanTranslation('How are you?','other'),null);assert.ok(f.rajanTranslation('आप कैसे हैं?','other'));
+ f.saveRajanTranslateChoices({off:true});assert.equal(f.rajanTranslation('आप कैसे हैं?','other'),null);
+});
+test('a download is asked about first, and refusing it sends nothing',async()=>{
+ const no=translation({accept:false}),box=no.rajanTranslation('How are you?','other');
+ box.querySelector('button').click();await settled();
+ assert.match(no.questions[0],/about 15 MB/);assert.equal(no.asked.length,0);
+ const yes=translation({kept:['translate-engine.bin','en-hi']}),line=yes.rajanTranslation('How are you?','other');
+ line.querySelector('button').click();await settled();yes.endRajanTranslator();
+ assert.equal(yes.questions.length,0);assert.equal(line.querySelector('span').textContent,'<How are you?>');
+ assert.match(line.querySelector('small').textContent,/Translated from English/);
+});
+test('tags, names, links, emoji and line breaks stay as they were',async()=>{
+ const f=translation();
+ assert.equal(await f.translateRajan('Nice place 😍\n#goa  with @priya_r https://example.com/x','en','hi'),'<Nice place> 😍\n#goa  <with> @priya_r https://example.com/x');
+ f.endRajanTranslator();assert.deepEqual(f.asked[0].texts,['Nice place','with']);
+});
+test('two languages without files of their own go through English',async()=>{
+ const f=translation();await f.translateRajan('Hola amigo','es','hi');f.endRajanTranslator();
+ assert.deepEqual(f.asked[0].steps.map(step=>step.pair),['es-en','en-hi']);
+});
+test('a failed translation says so and can be tried again',async()=>{
+ const f=translation({kept:['translate'],answer:{error:'download'}}),box=f.rajanTranslation('How are you?','other');
+ box.querySelector('button').click();await settled();f.endRajanTranslator();
+ assert.match(box.querySelector('span').textContent,/Check your connection/);assert.equal(box.querySelector('button').hidden,false);assert.equal(box.querySelector('button').disabled,false);
+});
+test('every language has its files, and the size of the engine is right',()=>{
+ const f=translation();
+ for(const code of Object.keys(f.RAJAN_LANGUAGES))if(code!=='en')for(const pair of [code+'-en','en-'+code])assert.ok(f.RAJAN_MODELS[pair]?.files.length>=2,pair);
+ assert.equal(fs.statSync(__dirname+'/public/translate-engine.bin').size,f.RAJAN_ENGINE_BYTES);
+});
+test('Hindi and Bengali sentences are translated without their marks, which come back',()=>{
+ const code=fs.readFileSync(__dirname+'/public/js/translate-worker.js','utf8'),from=code.indexOf('const WITHOUT_MARKS'),asked=[];
+ const go=run(code.slice(from,code.indexOf('// {id, program',from)),{translate:texts=>{asked.push(...texts);return texts.map(text=>'<'+text+'>')}},'translateWithoutMarks');
+ assert.deepEqual(go(['Hello! How are you? I am fine.','ok','It costs 3.50 now','Wow!!']),['<Hello>! <How are you>? <I am fine>।','<ok>','<It costs 3.50 now>','<Wow>!!']);
+ assert.deepEqual(asked,['Hello','How are you','I am fine','ok','It costs 3.50 now','Wow']);
+});
+
+
+function dailyFixture(saved={},over={}){
+ const source=fs.readFileSync(__dirname+'/public/js/daily.js','utf8');
+ const store=new Map(),state={daily:saved,day:100,writes:0};
+ const env={RAJAN_ICONS:{},auth:{currentUser:{uid:'u'}},rajanMe:{uid:'u',data:{}},rajanDay:()=>new Date(state.day*86400000).toISOString().slice(0,10),
+  rajanSettings:()=>({daily:state.daily}),loadRajanMe:async()=>{},saveRajanSettings:async change=>{state.writes++;state.daily=change({daily:state.daily}).daily},
+  localStorage:{getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)},
+  document:{getElementById:()=>null,querySelectorAll:()=>[],querySelector:()=>null},console,...over};
+ const api=new Function(...Object.keys(env),source+'\nshowRajanDailyDone=()=>{};return {rajanDaily,finishRajanChallenge,rajanChallenges,countRajanDaily,rajanDailySteps};')(...Object.values(env));
+ return {state,api};
+}
+test('a streak grows once a day, survives one missed day a week, and ends after that',()=>{
+ const {finishRajanChallenge:finish,rajanDaily}=dailyFixture().api;
+ let saved=finish({},'like',100);assert.equal(saved.streak,1);
+ saved=finish(saved,'create',100);assert.equal(saved.streak,1);assert.deepEqual(saved.done,['like','create']);
+ assert.equal(finish(saved,'like',100),saved);
+ saved=finish(saved,'save',101);assert.equal(saved.streak,2);assert.deepEqual(saved.done,['save']);
+ assert.equal(rajanDaily(saved,102).streak,2);assert.equal(rajanDaily(saved,103).resting,true);
+ saved=finish(saved,'like',103);assert.equal(saved.streak,3);assert.equal(saved.rest,102);
+ assert.equal(rajanDaily(saved,105).streak,0);
+ const again=finish(saved,'like',105);assert.equal(again.streak,1);assert.equal(again.best,3);
+ for(let day=104;day<109;day++)saved=finish(saved,'like',day);
+ assert.equal(rajanDaily(saved,110).streak,8,'the free day is back after a week');
+ assert.equal(saved.days.length,7);assert.equal(rajanDaily(saved,111).streak,0);
+});
+test('another time zone neither ends a streak nor counts a day twice',()=>{
+ const {finishRajanChallenge:finish,rajanDaily}=dailyFixture().api;
+ const saved=finish(finish({},'like',100),'like',101);
+ assert.equal(rajanDaily(saved,100).streak,2);assert.equal(finish(saved,'save',100).streak,2);assert.equal(finish(saved,'save',100).last,101);
+});
+test('every day has three different challenges, one of them easy, and every kind takes its turn',()=>{
+ const {rajanChallenges}=dailyFixture().api,seen=new Set();
+ for(let day=20000;day<20060;day++){
+  const ids=rajanChallenges(day).map(([id])=>id);ids.forEach(id=>seen.add(id));
+  assert.equal(new Set(ids).size,3);assert.equal(ids[0],'create');assert(['like','save','repost'].includes(ids[1]));
+ }
+ assert.deepEqual([...seen].sort(),['comment','create','like','note','repost','save','story']);
+});
+test('a challenge counts different posts, only when it is today\'s and switched on, and never over an unread streak',async()=>{
+ const {state,api}=dailyFixture();state.day=20000;while(api.rajanChallenges(state.day)[1][0]!=='like')state.day++;
+ for(const post of ['a','a','b'])await api.countRajanDaily('like',post);
+ assert.equal(state.writes,0);assert.deepEqual(api.rajanDailySteps('like',state.day),['a','b']);
+ await api.countRajanDaily('save','');assert.equal(state.writes,0);
+ await api.countRajanDaily('like','c');assert.deepEqual(state.daily.done,['like']);assert.equal(state.daily.streak,1);
+ await api.countRajanDaily('like','d');assert.equal(state.writes,1);
+ state.daily={...state.daily,off:true};await api.countRajanDaily('create','');assert.equal(state.writes,1);
+ const offline=dailyFixture({},{rajanMe:{uid:'u',data:{},failed:true}});
+ await offline.api.countRajanDaily('create','');assert.equal(offline.state.writes,0);
+});
+
+// The order of Home and Shorts (for-you.js), for member "me".
+function feedPhone({settings={},interests=[],heat={},creators={},seen={},follows=[]}={}){
+ const {window}=new JSDOM('',{url:'https://example.test/'}),asked=[];
+ const today=Math.floor(Date.now()/86400000),env={
+  auth:{currentUser:{uid:'me'}},rajanMe:{uid:'me',data:{interests}},rajanSettings:()=>settings,localStorage:window.localStorage,document:window.document,
+  rajanPhotoTime:doc=>doc.time,element:()=>window.document.createElement('span'),navigator:{onLine:true},console:quiet,readRajanCopy:async()=>follows,
+  rajanFollowedIds:async()=>follows,firebaseConfig:{projectId:'p'},rajanBlocked:()=>false,rajanIsMuted:()=>false,rajanAccounts:()=>[],RAJAN_FIRST_PHOTOS:3,
+  rajanCount:async(path,name)=>{asked.push(path||name);return path?9:2},
+  askRajanServer:async(a,b,{documents})=>{asked.push('views '+documents.length);return [{found:{name:documents[0],fields:{count:{integerValue:'40'}}}},{missing:documents[1]}]}};
+ window.localStorage.setItem('rajan_taste:me',JSON.stringify({heat,follows,seen:Object.fromEntries(Object.entries(seen).map(([key,ago])=>[key,today-ago])),
+  creators:Object.fromEntries(Object.entries(creators).map(([uid,fresh])=>[uid,[fresh,today]]))}));
+ const api=run(fs.readFileSync(__dirname+'/public/js/for-you.js','utf8'),env,
+  '{rankRajanPosts,rajanRankTimes,rajanRankedDocs,learnRajanTaste,loadRajanHeat,rajanTasteKeys,saveRajanTaste,forgetRajanTaste,rajanBoosted,rajanTaste}');
+ return {...api,asked,window};
+}
+const posted=(id,userId,hours,caption='')=>({id,time:Date.now()-hours*3600000,data:{userId,caption}});
+test('the feed puts first what this member likes, and learns it from likes',()=>{
+ const items=[posted('new','a',1,'Hello'),posted('dog','b',5,'My dog #dogs'),posted('song','c',6,'गाना')];
+ const p=feedPhone();assert.deepEqual(p.rankRajanPosts('reels',items),['new','dog','song']);
+ p.learnRajanTaste({userId:'z',caption:'Puppy',hashtags:'#dogs'},3);p.learnRajanTaste({userId:'z',caption:'Puppy',hashtags:'#dogs'},3);
+ assert.equal(p.rankRajanPosts('reels',items)[0],'dog');
+ p.learnRajanTaste({userId:'y',caption:'#dogs'},-12);p.learnRajanTaste({userId:'y',caption:'#dogs'},-12);
+ assert.equal(p.rankRajanPosts('reels',items).at(-1),'dog');
+ p.forgetRajanTaste();assert.equal(p.window.localStorage.getItem('rajan_taste:me'),null);
+ assert.equal(feedPhone({interests:['music']}).rankRajanPosts('reels',items)[0],'song');
+ assert.equal(feedPhone({follows:['b']}).rankRajanPosts('reels',items)[0],'dog');
+});
+test('topics come from whole words, and the source of a free video says nothing',()=>{
+ const {rajanTasteKeys}=feedPhone(),topics=caption=>rajanTasteKeys({userId:'a',caption}).topics;
+ assert.deepEqual(topics('Party at the start'),[]);assert.deepEqual(topics('दौड़ता कुत्ता 😂'),['comedy','pets']);
+ assert.deepEqual(topics('गिलहरी\n\nVideo: Music Films / Wikimedia Commons'),[]);
+});
+test('a Short that many watch for its age rises, a seen one sinks, and one view is not popular',()=>{
+ const items=[posted('new','a',1),posted('hit','b',40),posted('old','c',41)],minute=Math.floor(Date.now()/60000);
+ assert.equal(feedPhone({heat:{'reels/hit':[200,30,minute]}}).rankRajanPosts('reels',items)[0],'hit');
+ assert.equal(feedPhone({heat:{'reels/hit':[1,0,minute]}}).rankRajanPosts('reels',items)[0],'new');
+ assert.equal(feedPhone({seen:{'reels/new':0}}).rankRajanPosts('reels',items).at(-1),'new');
+});
+test('a new creator gets the second place and one in five, with a label only where it changed the order',()=>{
+ const items=[...Array.from({length:12},(_,i)=>posted('big'+i,'b'+i,i)),posted('n1','n',200),posted('n2','m',210)];
+ const p=feedPhone({creators:{n:1,m:1}}),order=p.rankRajanPosts('reels',items);
+ assert.equal(order[1],'n1');assert.equal(order[6],'n2');assert.deepEqual([...p.rajanBoosted],['reels/n1','reels/n2']);
+ assert.equal(new Set(order).size,14);
+});
+test('the watched Short and those before it keep their place, and an own new post comes first',()=>{
+ const items=[posted('a','a',1),posted('b','b',2),posted('c','c',3),posted('mine','me',.1)];
+ const p=feedPhone();assert.deepEqual(p.rankRajanPosts('reels',items,['c','b']),['mine','c','b','a']);
+ const times=[...p.rajanRankTimes(['c','a','b'],items.slice(0,3)).values()];
+ assert.ok(times[0]===items[0].time&&times[0]>times[1]&&times[1]>times[2]);
+ const same=[...p.rajanRankTimes(['x','y'],[{time:5},{time:5}]).values()];assert.ok(same[0]>same[1]);
+});
+test('Latest first is the plain order by time and asks for no numbers',async()=>{
+ const p=feedPhone({settings:{feedOrder:'latest'},seen:{'reels/a':0}});
+ const docs=['b','a','c'].map((id,i)=>({id,time:[2,3,1][i],data:()=>({userId:id})}));
+ assert.deepEqual(p.rajanRankedDocs('reels',docs).map(doc=>doc.id),['a','b','c']);
+ assert.equal(await p.loadRajanHeat('reels',[posted('a','a',1)]),false);assert.deepEqual(p.asked,[]);
+});
+test('views are asked for in one request, likes only for watched ones, and not again within half an hour',async()=>{
+ const p=feedPhone(),items=[posted('a','a',1),posted('b','b',2)];
+ assert.equal(await p.loadRajanHeat('reels',items),true);
+ assert.equal(p.asked.filter(name=>name==='views 2').length,1);assert.equal(p.asked.filter(name=>name==='reels/a').length,1);assert.ok(!p.asked.includes('reels/b'));
+ assert.deepEqual(p.rajanTaste().heat['reels/a'].slice(0,2),[40,9]);assert.equal(p.rajanTaste().creators.a[0],1);
+ const before=p.asked.length;assert.equal(await p.loadRajanHeat('reels',items),false);assert.equal(p.asked.length,before);
+});
+
+test('all shipped browser scripts can run in one global scope',()=>{
+ const vm=require('node:vm');
+ const read=name=>fs.readFileSync(__dirname+'/public/'+name,'utf8');
+ const scripts=Array.from(read('index.html').matchAll(/src="(js\/[^"?]+)\?/g),m=>m[1]);
+ for(const name of ['daily','privacy','translate','translate-models','live','for-you','creator','discover','search'])
+   assert(scripts.includes('js/'+name+'.js'),name+' is missing');
+ new vm.Script(scripts.map(read).join('\n;\n'));
+});
+
+test('translation choices and automatic chat translation stay with one account', () => {
+ const f = translation();
+ f.saveRajanTranslateChoices({to:'en', chats:['my-thread']});
+ f.auth.currentUser = {uid:'another'};
+ assert.deepEqual(f.rajanTranslateChoices(),{});
+ f.auth.currentUser = null;
+ f.saveRajanTranslateChoices({to:'fr'});
+ assert.deepEqual(f.rajanTranslateChoices(),{});
+ f.auth.currentUser = {uid:'me'};
+ assert.deepEqual(f.rajanTranslateChoices(),{to:'en',chats:['my-thread']});
+ f.window.close();
+});
+
+test('Live requires a verified account, a configured service and readable Firestore rules', async () => {
+ const src=fs.readFileSync(__dirname+'/public/js/live.js','utf8');
+ for (const enabled of [false,true]) {
+  const {window}=new JSDOM('<div id="storiesList"></div><button id="goLiveButton" hidden></button>');
+  const document=window.document, button=document.querySelector('button'), auth={currentUser:null};
+  let allowed=false, reads=0, probes=0;
+  const q={where:()=>q,orderBy:()=>q,limit:()=>q,get:async()=>{
+   reads++;
+   if(!allowed)throw Object.assign(Error('unavailable'),{code:'permission-denied'});
+   return {docs:[]};
+  }};
+  const render=run(src,{auth,window,document,RAJAN_ICONS:{},RAJAN_STORAGE_ORIGIN:'https://example.test',rajanSafety:{ready:Promise.resolve()},
+   db:{collection:()=>q},setInterval:()=>{},fetch:async()=>{probes++;return {ok:true,json:async()=>({ready:enabled})}}},'renderRajanLives');
+  await render(true);
+  auth.currentUser={uid:'a',emailVerified:false};
+  await render(true);
+  assert.equal(probes,0);
+  auth.currentUser.emailVerified=true;
+  await render(true);
+  assert.equal(button.hidden,true);
+  allowed=true;
+  await render(true);
+  assert.equal(probes,1);
+  assert.equal(reads,enabled?2:0);
+  assert.equal(button.hidden,!enabled);
+  auth.currentUser=null;
+  await render();
+  assert.equal(button.hidden,true);
+  window.close();
+ }
+});
+
+test('Home and the feed settings respect the same opt-in and pause controls', () => {
+ const {window}=new JSDOM('',{url:'https://example.test/'});
+ const {document,localStorage}=window;
+ const state={},rajanDiscover={state:()=>state};
+ const gate = run(fs.readFileSync(__dirname+'/public/js/for-you.js','utf8'),
+  {document,window,auth:{currentUser:{uid:'demo'}},localStorage,rajanDiscover,globalThis:{rajanDiscover},readRajanCopy:async()=>[],console:quiet},
+  '{rajanFeedIsLatest,learnRajanTaste,seenRajanPost,rajanTaste,forgetRajanTaste}');
+ assert.equal(gate.rajanFeedIsLatest(),true);
+ const react=()=>gate.learnRajanTaste({userId:'other',caption:'music'},2);
+ react();
+ assert.deepEqual(gate.rajanTaste().likes,{});
+ state.smart=true;
+ assert.equal(gate.rajanFeedIsLatest(),false);
+ react();
+ const learned=JSON.stringify(gate.rajanTaste().likes);
+ assert.notEqual(learned,'{}');
+ state.pauseFeedback=true;
+ react();
+ gate.seenRajanPost('posts','p1');
+ assert.equal(JSON.stringify(gate.rajanTaste().likes),learned);
+ assert.deepEqual(gate.rajanTaste().seen,{});
+ gate.forgetRajanTaste();
+ window.close();
 });
