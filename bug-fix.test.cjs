@@ -68,7 +68,7 @@ test('Seen updates when only the parent receipt changes; older history is access
  const query={limitToLast:()=>({onSnapshot:(_,cb)=>{msgCallback=heard(cb);return ()=>unsubs++}}),endBefore:cursor=>({limitToLast:()=>({get:async()=>({docs:messages.slice(0,messages.indexOf(cursor))})})})};
  const ref={onSnapshot:cb=>{parentCallback=cb;return ()=>unsubs++},collection:()=>({orderBy:()=>query}),update:async()=>reads++};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{scrollTo:()=>scrolls++,scrollY:0},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){},rajanTranslation:()=>null,rajanChatTranslates:()=>false},'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
+ const api=run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'{loadChatMessages,stop:()=>rajanMessagesUnsub()}');
  api.loadChatMessages('a_b',false);
  parentCallback({exists:true,data:()=>({members:['a','b'],lastReadAt:{}})});
  msgCallback({docs:messages.slice(-100)});
@@ -272,7 +272,7 @@ test('a message that is still saving stays last, and new messages do not move a 
  const query={limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})};
  const ref={onSnapshot:()=>()=>{},collection:()=>({orderBy:()=>query}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:page,db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){},rajanTranslation:()=>null,rajanChatTranslates:()=>false},'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p')].map(p=>p.textContent);
  const old=[message('m1','b',1),message('m2','a',2)];
  show({docs:old});assert.equal(page.scrollY,5000);
@@ -288,7 +288,7 @@ test('a chat that looks missing for a moment keeps its messages',()=>{
  const stamp=n=>({toMillis:()=>n}),message=(id,at)=>({id,data:()=>({senderId:'a',text:id,createdAt:stamp(at)})});
  const ref={onSnapshot:cb=>{chat=cb;return ()=>{}},collection:()=>({orderBy:()=>({limitToLast:()=>({onSnapshot:(_,cb)=>{show=heard(cb);return ()=>{}}})})}),update:async()=>{}};
  const env={auth:{currentUser:{uid:'a'}},document:window.document,window:{innerHeight:800,scrollY:0,scrollTo(){}},db:{collection:()=>({doc:()=>ref})},rajanMessagesUnsub:null,rajanActiveChatId:'a_b',rajanTimeValue:v=>v?.toMillis?.()||0,firebase,console:quiet,alert:assert.fail,element:(tag,text,cls)=>{const node=window.document.createElement(tag);node.textContent=text;node.className=cls||'';return node},appendRajanText:(line,text)=>line.textContent=text};
- run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){},rajanTranslation:()=>null,rajanChatTranslates:()=>false},'loadChatMessages')('a_b',false);
+ run(snippet('function loadChatMessages(','async function deliverRajanMessage'),{...env,savedRajanList:async()=>[],keepRajanList(){}},'loadChatMessages')('a_b',false);
  const texts=()=>[...window.document.querySelectorAll('p,small')].map(node=>node.textContent);
  // Firestore reports this when the read receipt is saved before the chat itself has arrived.
  show({docs:[message('m1',1)]});chat({exists:false,metadata:{fromCache:false},data:()=>undefined});
@@ -441,7 +441,7 @@ test('every file names the same version, or members would not be offered the upd
  const read=file=>fs.readFileSync(__dirname+'/public/'+file,'utf8');
  const version=/RAJAN_VERSION = 'v(\d+)'/.exec(read('js/settings.js'))[1];
  assert.ok(read('sw.js').startsWith('const CACHE_NAME = "rajan-social-social-v'+version+'";'));
- for(const file of ['index.html','sw.js','privacy.html','terms.html','child-safety.html','delete-account.html','js/essentials.js','js/translate.js'])
+ for(const file of ['index.html','sw.js','privacy.html','terms.html','child-safety.html','delete-account.html','js/essentials.js'])
   for(const [link,found] of read(file).matchAll(/\?v=(?:social-v)?(\d+)/g))assert.equal(found,version,file+': '+link);
  const scripts=[...read('index.html').matchAll(/src="(js\/[^"]+)"/g)].map(match=>match[1]);
  for(const script of scripts)assert.ok(read('sw.js').includes('"./'+script+'"'),script+' is missing in sw.js');
@@ -583,71 +583,4 @@ test('QR codes stay as they were when a scanner read them (versions 1, 7 and 20)
  const print=text=>require('node:crypto').createHash('sha256').update(rajanQr(text).map(row=>row.map(Number).join('')).join()).digest('hex').slice(0,16);
  assert.equal(['A','upi://pay?pa=test@bank&am=99.00&cu=INR'.padEnd(120,'x'),'y'.repeat(660)].map(print).join(),'080dfd8bc82e899a,28ca043f66603110,ba23c68ab1fc1b78');
  assert.throws(()=>rajanQr('y'.repeat(700)),/too long/);
-});
-
-function translation({languages=['hi-IN'],kept=[],accept=true,answer=null}={}){
- const {window}=new JSDOM('<main></main>',{url:'https://example.test/',pretendToBeVisual:true}),asked=[],questions=[];
- Object.defineProperty(window.navigator,'languages',{value:languages});
- class Worker{
-  postMessage(job){asked.push(job);setTimeout(()=>{this.onmessage({data:{id:job.id,bytes:5}});
-   this.onmessage({data:{id:job.id,...(answer||{texts:job.texts.map(text=>'<'+text+'>')})}})})}
-  terminate(){this.ended=true}
- }
- Object.assign(window,{Worker,DecompressionStream:class{},WebAssembly:{},caches:{open:async()=>({match:async url=>kept.some(part=>url.includes(part))?{}:undefined})},confirm:text=>{questions.push(text);return accept}});
- const code=fs.readFileSync(__dirname+'/public/js/translate-models.js','utf8')+fs.readFileSync(__dirname+'/public/js/translate.js','utf8');
- const api=run(code,{window,document:window.document,navigator:window.navigator,localStorage:window.localStorage,Worker,confirm:window.confirm,console:quiet,RAJAN_SITE:'https://site.test/',
-  auth:{currentUser:{uid:'me'}},element:(tag,text,cls)=>{const node=window.document.createElement(tag);if(text!=null)node.textContent=text;if(cls)node.className=cls;return node}},
-  '{rajanTextLanguage,rajanTranslation,translateRajan,saveRajanTranslateChoices,rajanMyLanguage,endRajanTranslator,RAJAN_MODELS,RAJAN_LANGUAGES,RAJAN_ENGINE_BYTES}');
- return {...api,window,asked,questions};
-}
-const settled=()=>new Promise(resolve=>setTimeout(resolve,30));
-test('the language of a text is known, and Hindi in English letters is not taken for English',()=>{
- const {rajanTextLanguage:of}=translation();
- for(const [text,code] of [['Good morning everyone','en'],['Beautiful 😍','en'],['आप कैसे हैं?','hi'],['तू कसा आहेस? मला सांग','mr'],['¿Dónde estás mi amor?','es'],['Je suis très content','fr'],
-  ['Ich bin heute nicht da','de'],['Você está muito bem','pt'],['كيف حالك','ar'],['آپ کیسے ہیں','ur'],['今日はいい天気','ja'],['你好吗','zh'],['Привет','ru'],['নমস্কার','bn'],
-  ['kya haal hai bhai',''],['Kal movie dekhne chaloge yaar',''],['😍❤️',''],['#sunset @priya https://example.com/a',''],['123',''],['','']]) assert.equal(of(text),code,text);
-});
-test('Translate is offered only for what others wrote in another language',()=>{
- const f=translation();
- assert.ok(f.rajanTranslation('How are you?','other'));
- assert.equal(f.rajanTranslation('How are you?','me'),null);
- assert.equal(f.rajanTranslation('आप कैसे हैं?','other'),null);
- assert.equal(f.rajanTranslation(undefined,'other'),null);
- f.saveRajanTranslateChoices({to:'en'});
- assert.equal(f.rajanTranslation('How are you?','other'),null);assert.ok(f.rajanTranslation('आप कैसे हैं?','other'));
- f.saveRajanTranslateChoices({off:true});assert.equal(f.rajanTranslation('आप कैसे हैं?','other'),null);
-});
-test('a download is asked about first, and refusing it sends nothing',async()=>{
- const no=translation({accept:false}),box=no.rajanTranslation('How are you?','other');
- box.querySelector('button').click();await settled();
- assert.match(no.questions[0],/about 15 MB/);assert.equal(no.asked.length,0);
- const yes=translation({kept:['translate-engine.bin','en-hi']}),line=yes.rajanTranslation('How are you?','other');
- line.querySelector('button').click();await settled();yes.endRajanTranslator();
- assert.equal(yes.questions.length,0);assert.equal(line.querySelector('span').textContent,'<How are you?>');
- assert.match(line.querySelector('small').textContent,/Translated from English/);
-});
-test('tags, names, links, emoji and line breaks stay as they were',async()=>{
- const f=translation();
- assert.equal(await f.translateRajan('Nice place 😍\n#goa  with @priya_r https://example.com/x','en','hi'),'<Nice place> 😍\n#goa  <with> @priya_r https://example.com/x');
- f.endRajanTranslator();assert.deepEqual(f.asked[0].texts,['Nice place','with']);
-});
-test('two languages without files of their own go through English',async()=>{
- const f=translation();await f.translateRajan('Hola amigo','es','hi');f.endRajanTranslator();
- assert.deepEqual(f.asked[0].steps.map(step=>step.pair),['es-en','en-hi']);
-});
-test('a failed translation says so and can be tried again',async()=>{
- const f=translation({kept:['translate'],answer:{error:'download'}}),box=f.rajanTranslation('How are you?','other');
- box.querySelector('button').click();await settled();f.endRajanTranslator();
- assert.match(box.querySelector('span').textContent,/Check your connection/);assert.equal(box.querySelector('button').hidden,false);assert.equal(box.querySelector('button').disabled,false);
-});
-test('every language has its files, and the size of the engine is right',()=>{
- const f=translation();
- for(const code of Object.keys(f.RAJAN_LANGUAGES))if(code!=='en')for(const pair of [code+'-en','en-'+code])assert.ok(f.RAJAN_MODELS[pair]?.files.length>=2,pair);
- assert.equal(fs.statSync(__dirname+'/public/translate-engine.bin').size,f.RAJAN_ENGINE_BYTES);
-});
-test('Hindi and Bengali sentences are translated without their marks, which come back',()=>{
- const code=fs.readFileSync(__dirname+'/public/js/translate-worker.js','utf8'),from=code.indexOf('const WITHOUT_MARKS'),asked=[];
- const go=run(code.slice(from,code.indexOf('// {id, program',from)),{translate:texts=>{asked.push(...texts);return texts.map(text=>'<'+text+'>')}},'translateWithoutMarks');
- assert.deepEqual(go(['Hello! How are you? I am fine.','ok','It costs 3.50 now','Wow!!']),['<Hello>! <How are you>? <I am fine>।','<ok>','<It costs 3.50 now>','<Wow>!!']);
- assert.deepEqual(asked,['Hello','How are you','I am fine','ok','It costs 3.50 now','Wow']);
 });

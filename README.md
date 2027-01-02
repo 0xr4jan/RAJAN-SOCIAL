@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V79**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V71**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -17,7 +17,6 @@ RAJAN SOCIAL is a mobile-first social networking web application built with HTML
 | Messaging | Private two-member chats, message requests, live read receipts and older-message pagination |
 | Stories | 24-hour stories, editor, caption, stickers, drawing, audio, Close Friends, multiple stories, video stories and highlights |
 | Safety | Report posts, Shorts, stories, comments, chat messages and accounts; block members; moderators' report list; [privacy policy](public/privacy.html) |
-| Translation | Captions, comments and chat messages in 24 languages, translated on the phone by Bergamot and Mozilla's Firefox language files. No text leaves the phone |
 | Mobile experience | Responsive web interface, installable progressive web app (PWA) and service-worker caching |
 
 The source implements the newer Stories and Highlights features, but their full production availability depends on publishing the corresponding Firestore rules and testing them. See **Release status** below.
@@ -57,10 +56,6 @@ RAJAN-SOCIAL/
 │   │   ├── essentials.js
 │   │   ├── ai-caption.js
 │   │   ├── app.js
-│   │   ├── translate.js
-│   │   ├── translate-worker.js
-│   │   ├── translate-models.js
-│   │   ├── translate-engine.js
 │   │   ├── qr.js
 │   │   ├── premium.js
 │   │   ├── premium-more.js
