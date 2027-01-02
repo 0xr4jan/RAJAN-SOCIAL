@@ -447,8 +447,6 @@ function showHome(backTo) {
       </button>
     </div>
 
-    <button id="dailyRow" class="daily-row" type="button" onclick="dailyPanel()" hidden></button>
-
     <main id="feed"><p class="empty">Loading posts...</p></main>
 
     <dialog id="createSheet" class="rs-panel">
@@ -473,7 +471,6 @@ function showHome(backTo) {
 
     restoreRajanDraft("photo", document.getElementById("caption"));
     showRajanInstallBar();
-    paintRajanDaily();
     loadRajanMe();
     loadRajanPosts(backTo);
     renderRajanStories();
@@ -754,7 +751,6 @@ function addRajanActivity(card, kind, contentId, data) {
             if (want) tx.set(mine, {createdAt: firebase.firestore.FieldValue.serverTimestamp()});
             else tx.delete(mine);
         });
-        if (want && data.userId !== user.uid) didRajanDaily('like', ref.path);
         if (like.classList.contains('liked') !== want) paintLike(want);
         await refreshLikes();
     };
@@ -832,7 +828,6 @@ function addRajanActivity(card, kind, contentId, data) {
             const profile = await db.collection('users').doc(current.uid).get();
             if (!profile.exists || auth.currentUser?.uid !== current.uid) throw new Error('Profile not available.');
             await addRajanCounted('comments', ref.collection('comments').doc(), {userId: current.uid, username: profile.data().username || 'User', text, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-            if (data.userId !== current.uid) didRajanDaily('comment');
             input.value = '';
             await loadComments();
         });
@@ -873,7 +868,6 @@ function addRajanActivity(card, kind, contentId, data) {
         const user = rajanSocialUser();
         const next = await toggleRajanSaved(user, key);
         paintSave(next.includes(key));
-        if (next.includes(key)) didRajanDaily('save');
     });
     save.className = 'save';
     paintSave(false);
@@ -1802,7 +1796,7 @@ async function uploadRajanReel() {
         published = true;
         let storyMessage = "";
         if (story) {
-            try { await saveStory(null, reelRef.id); didRajanDaily("story"); storyMessage = "Shared to your story."; }
+            try { await saveStory(null, reelRef.id); storyMessage = "Shared to your story."; }
             catch (err) { storyMessage = "Story failed: " + err.message; }
         }
         try { localStorage.removeItem("rajan_reel_draft:" + user.uid); } catch {}
@@ -4470,13 +4464,10 @@ function rajanRepostButton(kind, contentId, section) {
         const user = rajanSocialUser();
         const ref = reposts.doc(user.uid + '_' + kind + '_' + contentId);
         const username = (await loadRajanMe()).username || 'User';
-        const reposted = await db.runTransaction(async tx => {
-            const before = (await tx.get(ref)).exists;
-            if (before) tx.delete(ref);
+        await db.runTransaction(async tx => {
+            if ((await tx.get(ref)).exists) tx.delete(ref);
             else tx.set(ref, {userId: user.uid, username, kind, contentId, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-            return !before;
         });
-        if (reposted) didRajanDaily('repost');
         await load();
     });
     button.hidden = true;
@@ -4763,7 +4754,6 @@ function openRajanNote(text, onChange) {
         const username = await handleFor(ref.id, true);
         if (!username) throw new Error('Set up a username first.');
         await ref.set({username, text: note, createdAt: firebase.firestore.FieldValue.serverTimestamp()});
-        didRajanDaily('note');
         await done();
     });
     share.className = 'primary';
