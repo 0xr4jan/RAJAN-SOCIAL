@@ -87,7 +87,8 @@ async function blockRajanMember(uid, name) {
     rajanSafety.mine.add(uid);
     ['shorts', 'friend-shorts'].forEach(dropRajanList);
     rajanFollowing.set(me + '_' + uid, Promise.resolve(false));
-    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    // The member's own live goes on.
+    document.querySelectorAll('dialog[open]:not(.live-host)').forEach(dialog => dialog.close());
     applyRajanSettings();
     if (document.getElementById('chatList') || rajanActiveChatId === rajanMakeChatId(me, uid)) showMessages();
     return true;
@@ -153,7 +154,7 @@ function rajanSafetyMenu(path, uid, name) {
     menu.append(options);
 }
 
-const RAJAN_REPORT_KINDS = {posts: 'photo', reels: 'short', comments: 'comment', stories: 'story', closeStories: 'Close Friends story', messages: 'message', users: 'account'};
+const RAJAN_REPORT_KINDS = {posts: 'photo', reels: 'short', comments: 'comment', stories: 'story', closeStories: 'Close Friends story', messages: 'message', users: 'account', lives: 'live video'};
 function rajanReportKind(path) {
     const parts = path.split('/');
     if (parts[0] === 'groups') return {posts: 'group post', replies: 'group answer', live: 'live message'}[parts[2]] || 'group';
@@ -214,6 +215,8 @@ function openRajanReport(path, ownerId, name, messages, words, reason = '') {
         const text = note.value.trim(), realId = await findReal();
         if (picked.size) for (const doc of picked) await sendRajanReport(doc.ref.path, ownerId, reason, text, doc.data().text, realId);
         else await sendRajanReport(path, ownerId, reason, text, words, realId);
+        // Enough reports stop a live at once, before a moderator sees them.
+        if (path.startsWith('lives/')) void askRajanLive({action: 'reported', live: path.slice(6)}).catch(() => {});
         const thanks = element('div');
         thanks.setAttribute('role', 'status');
         thanks.append(element('p', 'Report sent. ' + name + ' is not told who reported them.'));
@@ -249,6 +252,8 @@ async function rajanChatMenu(chatId, uid, name) {
     const options = element('div', null, 'menu-list');
     const option = (label, action) => options.append(rajanSocialButton(label, () => { menu.close(); return action(); }));
     option('View profile', () => publicCard(uid));
+    if (canRajanTranslate() && !rajanTranslateChoices().off) option(rajanChatTranslates(chatId) ? 'Stop translating this chat' : 'Translate this chat',
+        () => translateRajanChat(chatId, !rajanChatTranslates(chatId)));
     if (rajanSafety.on) {
         option('Report', async () => {
             const latest = await db.collection('chats').doc(chatId).collection('messages').orderBy('createdAt', 'desc').limit(50).get();
@@ -379,7 +384,12 @@ function drawRajanReport(card, path, docs, done) {
         card.closest('dialog').close();
         return showGroup(path.split('/')[1]);
     }));
-    if (kind !== 'account' && kind !== 'message') {
+    if (kind === 'live video') {
+        const stop = rajanSocialButton('Stop live', async () => { if (await stopRajanLive(ref.id, ownerId, name)) await close(); });
+        stop.classList.add('danger');
+        actions.append(rajanSocialButton('Watch', () => watchRajanLive(ref.id)), stop);
+    }
+    if (!['account', 'message', 'live video'].includes(kind)) {
         const remove = rajanSocialButton('Delete ' + (kind === 'Close Friends story' ? 'story' : kind), async () => {
             if (!confirm('Delete this ' + kind + ' by @' + name + ' for everyone? This cannot be undone.')) return;
             if (kind.endsWith('story')) await removeReportedRajanStory(ref);

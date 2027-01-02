@@ -121,7 +121,7 @@ globalThis.rajanDiscover = (() => {
     // One successful action per category and local calendar day. No payments or account privileges.
     const tasks = {posts:'Share a photo', reels:'Publish a Short', comments:'Write a comment', likes:'Like a post or Short'};
     function record(uid, kind) {
-        if (!Object.hasOwn(tasks,kind) || uid !== owner()) return;
+        if (!Object.hasOwn(tasks,kind) || uid !== owner() || (typeof rajanDaily==='function' && rajanDaily().off)) return;
         change(d => {
             const today = rajanDay();
             const days = d.days || {};
@@ -139,11 +139,12 @@ globalThis.rajanDiscover = (() => {
         const view = sheet(t(2)), days = state().days || {}, today = days[rajanDay()] || [];
         const n = streak(days);
         const banner = element('div',null,'discover-hero');
-        banner.append(element('strong', n + (n === 1 ? ' day' : ' days')), element('span','Social streak · ' + today.length + '/4 today'));
+        banner.append(element('strong', n + (n === 1 ? ' day' : ' days')), element('span','Creator activity · ' + today.length + '/4 today'));
         const meter = element('progress');
         meter.value = today.length; meter.max = 4; meter.setAttribute('aria-label','Daily challenges');
         banner.append(meter);
-        view.append(banner, note('Finish any one activity each day. Progress stays on this device until logout. The last 366 active days count.'));
+        if (typeof dailyPanel==='function') view.append(btn('Daily challenges & streak',dailyPanel));
+        view.append(banner, note('Creator awards use activity on this device until logout. Daily challenges are saved separately to your account.'));
         for (const [kind, label] of Object.entries(tasks)) {
             const done = today.includes(kind);
             const go = btn((done ? '✓  ' : '○  ') + label, () => {
@@ -302,7 +303,8 @@ globalThis.rajanDiscover = (() => {
         if (!data.caption) return;
         const item = kind === 'posts' && listing(data.caption);
         const row = element('div',null,'discover-actions');
-        row.append(btn(t(7),()=>translate(data.caption)));
+        if (typeof canRajanTranslate!=='function' || !canRajanTranslate() || !container.querySelector('.translation'))
+            row.append(btn(t(7),()=>translate(data.caption)));
         if (item?.type === 'event') {
             row.append(note(when(item.at)), btn('Add to calendar',()=>calendarFile(item,doc.id)));
             if (item.live && item.link) {
@@ -545,15 +547,17 @@ globalThis.rajanDiscover = (() => {
             rajanSwitch('Filter repetitive posts','For you, shops and events',!data.allowRepetition,on=>{
                 if (!change(d=>{d.allowRepetition=!on;},uid)) throw Error('Storage unavailable.');
             }),
-            rajanSwitch('Learn from More and Less','Turning this off clears saved feedback and hidden recommendations.',!data.pauseFeedback,on=>{
+            rajanSwitch('Learn from my activity','Turning this off clears feedback, activity signals and hidden recommendations.',!data.pauseFeedback,on=>{
                 if (!change(d=>{
                     d.pauseFeedback=!on;
                     if (!on) { delete d.weights; delete d.less; }
                 },uid)) throw Error('Storage unavailable.');
+                if (!on && typeof forgetRajanTaste==='function') { forgetRajanTaste(uid); refreshRajanOrder(); }
             }),
             btn('Reset suggestions and hidden recommendations',()=>{
                 if (!confirm('Clear recommendation feedback on this device?')) return;
                 if (!change(d=>{delete d.weights;delete d.less;},uid)) throw Error('Storage unavailable.');
+                if (typeof forgetRajanTaste==='function') { forgetRajanTaste(uid); refreshRajanOrder(); }
                 view.close();
             }),btn('Clear challenge history',()=>{
                 if (!confirm('Clear this device’s streak and creator awards?')) return;

@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v85';
+const RAJAN_VERSION = 'v86';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -59,7 +59,7 @@ function hideRajanContent(node) {
     const {muted = {}, hiddenWords = []} = rajanSettings();
     const {owner, words} = node.dataset;
     const text = words.toLowerCase();
-    node.hidden = owner !== auth.currentUser?.uid &&
+    node.hidden = 'unwanted' in node.dataset || owner !== auth.currentUser?.uid &&
         (owner in muted || rajanBlocked(owner) || hiddenWords.some(word => text.includes(word)));
 }
 function applyRajanSettings() {
@@ -68,6 +68,7 @@ function applyRajanSettings() {
     document.documentElement.classList.toggle('hide-counts', !!settings.hideCounts);
     document.querySelectorAll('[data-owner]').forEach(hideRajanContent);
     paintRajanPremium();
+    paintRajanDaily();
     refreshRajanSettings();
     // Not after a failed read: saving asks for the profile again, so without a connection this would never end.
     if (rajanFeed?.ready && !rajanMe?.failed) keepRajanStart(rajanFeed, 1000);
@@ -333,6 +334,7 @@ function timePanel() {
 
 function privacyPanel() {
     const view = panel('Account privacy');
+    view.append(rajanPrivacyChoices());
     view.append(element('p', 'All accounts on Social are public to signed-in members. A private account is not available yet.', 'note-hint'),
         rajanFacts([
             ['Photos and shorts', 'All signed-in members'],
@@ -350,6 +352,8 @@ function privacyPanel() {
             ['Your last searches', 'Only you, on this phone'],
             ['Name, bio, links and interests', 'All verified members, after you tap Save in Edit profile'],
             ['Email', 'Only you'],
+            ['Daily challenges and streak', 'Only you'],
+            ['Messaging, comment and Seen choices', 'Verified members you have not blocked'],
             ['Saved items and these settings', 'Only you']
         ]));
     if (rajanPremium.on) view.append(rajanVisitSwitch());
@@ -428,10 +432,16 @@ function helpPanel() {
         ['How do I delete my account?', 'Open Account and tap Delete account. You need your password.'],
         ['How do I stop seeing someone?', 'Open their profile and tap Mute. You can undo this under Muted.'],
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
+        ['How do I delete a message I sent?', 'Open the chat and tap your message, then Delete for everyone.'],
+        ['Who can message me or comment?', 'You decide in Account privacy. There you can also turn off Seen.'],
+        ['How do I get a copy of my data?', 'Open Your data in Settings and tap Make my copy.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
         ['Someone pretends to be me. What can I do?', 'Open their profile, tap the three dots and choose Report fake account. A moderator compares the two accounts and can put a warning on the fake one.'],
         ['How do I get the verified badge?', 'Open Settings > Verification. You need a public page of yours that shows your Social username. It is free, and we never ask for an ID card.'],
         ['How do I promote a post?', 'Tap the three dots on your own photo or Short and choose Promote. A moderator looks at the request first. Promoted posts carry the label Promoted, and ads for a company the label Sponsored.'],
+        ['How do I translate something?', 'Tap Translate under a caption, comment or message in another language. To translate a whole chat by itself, open the menu at the top of the chat. Your language is under Settings > Translation. Your phone translates by itself and sends the text to nobody. Hindi in English letters cannot be translated.'],
+        ['What is a streak?', 'It counts the days on which you finished at least one daily challenge. You can miss one day a week and keep it. Nobody else sees it. Turn it off under Settings > Daily challenges.'],
+        ['How does Social choose what I see first?', 'Home and Shorts put posts you may like, popular posts and posts by new creators first. Settings > Your feed shows what was learned and lets you switch to Latest first.'],
         ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
         ['Can I use more than one account?', 'Yes. Tap your username at the top of your profile, then Add account. Tap another account there to switch to it. Log out ends only the account you are in.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
@@ -475,6 +485,7 @@ async function showSettings() {
         ['Your account', [
             ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
             ...(rajanPremium.on ? [['premium', 'Premium', premiumPanel, () => rajanIsPremium() ? 'On' : '', 'membership subscription paid crown badge colour ads']] : []),
+            ['info', 'Your data', yourDataPanel, null, 'download copy export delete privacy'],
             ...(rajanMarks.on ? [['verified', 'Verification', verificationPanel, () => rajanVerified(auth.currentUser?.uid) ? 'Verified' : '', 'verified creator business badge tick']] : []),
             ...(rajanPremium.on && rajanInvites.on ? [['addPerson', 'Invite & Earn', inviteEarnPanel, null, 'friends refer referral reward free premium', 'Free Premium days for friends who join']] : []),
             ['phone', 'Logged-in devices', devicesPanel, null, 'security login sessions log out phone']
@@ -482,12 +493,13 @@ async function showSettings() {
         ['How you use Social', [
             ['bookmark', 'Saved', savedPanel],
             ...(rajanPromos.on ? [['promote', 'Promotions', promotionsPanel, null, 'sponsored promoted creator boost ad company']] : []),
+            ['flame', 'Daily challenges', dailyPanel, () => rajanDaily().off ? 'Off' : rajanDaily().streak ? rajanStreakText(rajanDaily().streak) : '', 'streak challenge streaks'],
             ['activity', 'Your activity', yourActivityPanel, null, 'likes photos shorts clips reels reposts'],
             ['bell', 'Notifications', notificationsPanel, null, 'likes comments followers'],
             ['clock', 'Time management', timePanel, () => rajanMinutes((rajanTime().days || {})[rajanDay()]), 'reminder daily limit']
         ]],
         ['Who can see your content', [
-            ['lock', 'Account privacy', privacyPanel, () => 'Public', 'private'],
+            ['lock', 'Account privacy', privacyPanel, () => 'Public', 'private who can message comment seen read receipts'],
             ['star', 'Close Friends', closeFriendsPanel, null, 'story list'],
             ...(rajanSafety.on ? [['block', 'Blocked', blockedPanel, () => count(rajanSafety.mine.size), 'unblock']] : [])
         ]],
@@ -500,7 +512,9 @@ async function showSettings() {
             ['addPerson', 'Follow and invite friends', invitePanel, null, 'share']
         ]],
         ['What you see', [
+            ['grid', 'Your feed', feedPanel, () => rajanFeedIsLatest() ? 'Latest first' : 'For you', 'order algorithm interests popular viral trending new creator recommended'],
             ['bellOff', 'Muted', mutedPanel, () => count(Object.keys(rajanSettings().muted || {}).length)],
+            ...(canRajanTranslate() ? [['words', 'Translation', translationPanel, () => rajanTranslateChoices().off ? 'Off' : rajanLanguageName(rajanMyLanguage()), 'language translate hindi english']] : []),
             ['like', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
         ['Your app and media', [

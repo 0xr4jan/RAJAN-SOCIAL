@@ -67,9 +67,10 @@ globalThis.rajanStudio = (() => {
         const [label,sort]=labels[bar.lang]||['Studio','Smart feed'];
         const toggle=button(sort,async()=>{
             const next=!smart();
-            if (next && !confirm('Rank recent Home posts and Shorts by your interests, feedback and recent activity? Creators appearing once in a page get a small boost. Turn this off to return to newest first.')) return;
+            if (next && !confirm('Rank recent Home posts and Shorts by your interests, feedback and recent activity? This device can learn from likes, comments, saves, follows, reposts and watch time. New creators can get a boost. Manage it in Your feed. Turn this off to return to newest first.')) return;
             const uid=owner();
             if (!rajanDiscover.change(d=>{d.smart=next;})) throw Error('Could not save this preference.');
+            if (typeof refreshRajanOrder==='function') refreshRajanOrder();
             toggle.setAttribute('aria-pressed',String(next));
             if (next) await Promise.allSettled([loadRajanMe(),loadRajanTrend()]);
             if (owner()===uid && bar.isConnected) showHome();
@@ -180,7 +181,6 @@ globalThis.rajanStudio = (() => {
         if (!host || !id || !uid || (id!==uid && (rajanBlocked(id)||rajanFake(id)))) return;
         host.querySelector('.studio-profile')?.remove();
         const row=element('div',null,'studio-profile');
-        if (rajanIsPremium(id)) row.append(element('span','★ Golden Premium','studio-gold'));
         row.append(button('Portfolio',()=>board('portfolio',id)));
         host.append(row);
         if (uid===id) {row.append(button('Studio',dashboard));return;}

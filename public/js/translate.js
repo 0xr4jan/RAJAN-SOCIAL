@@ -14,10 +14,13 @@ const RAJAN_ENGINE = 'translate-engine.bin?engine=0.4.9', RAJAN_ENGINE_BYTES = 1
 
 // {to, off, chats: [ids that are translated by themselves]}
 function rajanTranslateChoices() {
-    try { return JSON.parse(localStorage.getItem('rajan_translate')) || {}; } catch { return {}; }
+    const uid = auth.currentUser?.uid;
+    if (!uid) return {};
+    try { return JSON.parse(localStorage.getItem('rajan_translate:' + uid)) || {}; } catch { return {}; }
 }
 function saveRajanTranslateChoices(change) {
-    localStorage.setItem('rajan_translate', JSON.stringify({...rajanTranslateChoices(), ...change}));
+    const uid = auth.currentUser?.uid;
+    if (uid) localStorage.setItem('rajan_translate:' + uid, JSON.stringify({...rajanTranslateChoices(), ...change}));
 }
 const canRajanTranslate = () => !!(window.Worker && window.caches && window.WebAssembly && window.DecompressionStream);
 function rajanMyLanguage() {
@@ -33,7 +36,7 @@ const RAJAN_SCRIPTS = [['bn', 'Bengali'], ['ta', 'Tamil'], ['te', 'Telugu'], ['g
     ['zh', 'Han'], ['latin', 'Latin']].map(([code, name]) => [code, new RegExp('\\p{Script=' + name + '}', 'gu')]);
 // Frequent words of the languages that share the Latin letters. Hinglish is known so that it is not taken for English:
 // there are no language files for Hindi in Latin letters.
-const RAJAN_WORDS = Object.entries({
+const RAJAN_TRANSLATE_WORDS = Object.entries({
     hinglish: 'hai hain ho hoon kya nahi nahin nhi bhai bhaiya mera meri mere tera teri tere tum tumhara aap apna apne kaise kaisa kaisi kar karo karna raha rahe rahi rha rhe kyu kyun kyon kahan kaha kab acha accha achha achhi bahut bohot bhut yaar yar haan han mai mein hum ko ki ka ke se par pe aur abhi kal aaj theek thik jao aao dekho bolo matlab sab kuch koi wala wali gaya gayi diya liya chahiye toh bhi ye yeh wo woh ji mast namaste shukriya dost pyaar pyar ghar khana milte hoga hua',
     en: 'the is are am you i my and to of in for this that was it with have has what how where who when why not so we be do did does at on your a an good love nice night morning happy thanks thank please hello hi hey very will can from all new see best great beautiful welcome me he she they',
     es: 'el la los las de que y en un una es por con para no se lo como más pero muy hola gracias estoy está eres tu te mi amor buenos buenas días noches qué dónde cuando hoy feliz todo bien yo del al',
@@ -45,7 +48,7 @@ const RAJAN_WORDS = Object.entries({
     id: 'yang dan di ini itu saya aku kamu tidak ada untuk dengan apa dari ke sudah terima kasih selamat pagi malam sangat bagus cinta bisa akan juga hari kita',
     vi: 'và là của tôi bạn không có một cho này rất xin chào cảm ơn anh em yêu đẹp được với ở đi'
 }).map(([code, words]) => [code, new Set(words.split(' '))]);
-const RAJAN_LETTERS = [['es', /[ñ¿¡]/], ['de', /ß/], ['pt', /[ãõ]/], ['tr', /[ğışİ]/], ['vi', /[đơưạảấầẩậắằẵặẹẻẽếềểệỉịọỏốồổộớờởợụủứừửữựỳỵỷỹ]/], ['fr', /[œêû]/]];
+const RAJAN_TRANSLATE_LETTERS = [['es', /[ñ¿¡]/], ['de', /ß/], ['pt', /[ãõ]/], ['tr', /[ğışİ]/], ['vi', /[đơưạảấầẩậắằẵặẹẻẽếềểệỉịọỏốồổộớờởợụủứừửữựỳỵỷỹ]/], ['fr', /[œêû]/]];
 // Links, tags, names and emoji are not words. They stay as they are.
 const RAJAN_NOT_WORDS = /(https?:\/\/\S+|[#@][\p{L}\p{M}\p{N}_.]+|[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u200d\ufe0f\u20e3]+)/gu;
 
@@ -62,8 +65,8 @@ function rajanTextLanguage(text) {
     if (script !== 'latin') return script;
     if (size < 3) return '';
     const list = words.match(/[\p{L}\p{M}']+/gu);
-    const [code, points] = RAJAN_WORDS.map(([name, known]) => [name, list.filter(word => known.has(word)).length
-        + (RAJAN_LETTERS.some(([other, letters]) => other === name && letters.test(words)) ? 2 : 0)])
+    const [code, points] = RAJAN_TRANSLATE_WORDS.map(([name, known]) => [name, list.filter(word => known.has(word)).length
+        + (RAJAN_TRANSLATE_LETTERS.some(([other, letters]) => other === name && letters.test(words)) ? 2 : 0)])
         .reduce((best, next) => next[1] > best[1] ? next : best, ['', 0]);
     if (!points) return /^[\x00-\x7f]*$/.test(words.replace(/[\u2018\u2019\u201c\u201d\u2013\u2014\u2026]/g, '')) ? 'en' : '';
     return code === 'hinglish' ? '' : code;
@@ -93,7 +96,7 @@ function endRajanTranslator() {
 function askRajanTranslator(pairs, texts, more) {
     clearTimeout(rajanTranslatorRest);
     if (!rajanTranslator) {
-        rajanTranslator = new Worker('js/translate-worker.js?v=social-v79');
+        rajanTranslator = new Worker('js/translate-worker.js?v=social-v86');
         rajanTranslator.onerror = endRajanTranslator;
         rajanTranslator.onmessage = ({data: {id, bytes, texts: done, error}}) => {
             const job = rajanTranslating.get(id);
@@ -111,7 +114,7 @@ function askRajanTranslator(pairs, texts, more) {
         rajanTranslating.set(id, {resolve, reject, more});
         rajanTranslator.postMessage({id, texts,
             // An Android app that was built before this has no engine inside and takes it from the site.
-            program: {code: new URL('js/translate-engine.js?v=social-v79', window.location.href).href, addresses: [rajanEngineAddress(), RAJAN_SITE + RAJAN_ENGINE]},
+            program: {code: new URL('js/translate-engine.js?v=social-v86', window.location.href).href, addresses: [rajanEngineAddress(), RAJAN_SITE + RAJAN_ENGINE]},
             steps: pairs.map(pair => ({pair, files: rajanPairFiles(pair).map(([address]) => address)}))});
     });
 }
