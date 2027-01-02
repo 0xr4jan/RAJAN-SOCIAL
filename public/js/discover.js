@@ -652,6 +652,7 @@ globalThis.rajanDiscover = (() => {
         bar.lang=lang();bar.dir=bar.lang==='ar'?'rtl':'ltr';
         bar.append(btn(t(1),()=>show('feed'),'strong'),btn(t(2),challenges),btn(t(3),()=>show('event')),btn(t(4),()=>show('shop')));
         feed.before(bar);
+        globalThis.rajanStudio?.home(bar);
     }
     function settings() {
         return [['Discover',[
@@ -664,5 +665,5 @@ globalThis.rajanDiscover = (() => {
             ['phone','Two-factor authentication',twoFactor,null,'authenticator TOTP 2FA']
         ]]];
     }
-    return {home,settings,nav,shopLink,content,record,resolveSignIn,reauthenticate};
+    return {home,settings,nav,shopLink,content,record,resolveSignIn,reauthenticate,rank,state,change,challenges,spam};
 })();

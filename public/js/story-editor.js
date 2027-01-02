@@ -159,7 +159,8 @@ async function recordRajanStory(file, start, seconds, withSound, paint, onProgre
             let last = 0;
             let moved = Date.now();
             const step = () => {
-                paint(context, video);
+                try { paint(context, video); }
+                catch (error) { return reject(error); }
                 const done = video.currentTime - start;
                 if (done !== last || document.hidden) { last = done; moved = Date.now(); }
                 onProgress(Math.min(1, done / seconds));
@@ -1061,6 +1062,7 @@ async function openRajanStoryEditor(file) {
         stage.prepend(video, colors);
     }
     view.append(stage, trim, caption, bar);
+    globalThis.rajanStudio?.storyTools(caption);
 
     const onHide = () => {
         if (busy && video) return;

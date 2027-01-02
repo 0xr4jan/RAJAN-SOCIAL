@@ -301,7 +301,7 @@ function playRajanStories(stories, ids, highlight) {
             if (data.video || data.music) addSound(head);
         } else showReel(mine, frame, bar, head, text);
 
-        if (data.caption) frame.append(element('p', data.caption, 'story-caption'));
+        if (data.caption && !globalThis.rajanStudio?.storyCard(frame,view,data,own,hold)) frame.append(element('p', data.caption, 'story-caption'));
         view.append(own ? ownBar(data) : replyBar(id, data));
     }
 

@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v83';
+const RAJAN_VERSION = 'v84';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -471,6 +471,7 @@ async function showSettings() {
     // [icon, label, action, value, extra search words, second line]
     const sections = [
         ...(globalThis.rajanDiscover?.settings() || []),
+        ...(globalThis.rajanStudio?.settings() || []),
         ['Your account', [
             ['account', 'Account', accountPanel, null, 'email change username joined delete account remove close', 'Password, security, personal details'],
             ...(rajanPremium.on ? [['premium', 'Premium', premiumPanel, () => rajanIsPremium() ? 'On' : '', 'membership subscription paid crown badge colour ads']] : []),
