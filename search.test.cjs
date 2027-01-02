@@ -50,3 +50,21 @@ test('trending prefers likes over views, and new over old',()=>{
  assert(points({views:10,likes:5},now,now)>points({views:25,likes:0},now,now));assert(points({views:10,likes:0},now,now)>points({views:20,likes:0},now-7*day,now));
  assert.equal(points({views:0,likes:0},now,now),0);
 });
+
+test('Search opens safely without a Firebase session and does not display an old account',()=>{
+ const {JSDOM}=require('jsdom');
+ const dom=new JSDOM('<body></body>');
+ const d=dom.window.document,noop=()=>'',auth={currentUser:null};
+ try{
+  const api=Function('auth','document','rajanIcon','rajanNav','rajanAt','showHome','rajanAdSpace',src+
+   '\nreturn {showSearch,rajanSearchable,rajanTrendRow,restore:()=>{rajanWords={uid:"old",lists:{}};rajanTrend={uid:"old",list:[]};}}')(auth,d,noop,noop,noop,noop,noop);
+  for(const restore of [noop,api.restore]) {
+   restore();
+   api.showSearch();
+   assert(d.querySelector('.search-bar'));
+   assert(d.querySelector('#searchInput').disabled);
+   assert.deepEqual(api.rajanSearchable().entries,[]);
+   assert.deepEqual(api.rajanTrendRow(new Map()),[]);
+  }
+ } finally {dom.window.close();}
+});
