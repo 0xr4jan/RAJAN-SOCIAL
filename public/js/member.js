@@ -149,7 +149,7 @@ async function publicCard(uid) {
     const posts = stat('posts');
     const followers = stat('followers', () => peopleList(uid, 'followingId'));
     const following = stat('following', () => peopleList(uid, 'followerId'));
-    summary.append(fullName, stats);
+    summary.append(fullName, rajanGoldBadge(uid), stats);
     main.append(summary);
     const trust = element('div');
     const paintTrust = () => paintRajanTrust(trust, uid, name, facts.text?.name);
