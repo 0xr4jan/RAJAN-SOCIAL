@@ -72,7 +72,7 @@ test('messages, read receipts, and previews stay within chat',async()=>{
  await assertFails(setDoc(msg(bob,'spoof'),{senderId:'alice',text:'fake',createdAt:serverTimestamp()}));
  await assertFails(setDoc(msg(carol,'outsider'),{senderId:'carol',text:'fake',createdAt:serverTimestamp()}));
  await assertFails(updateDoc(msg(alice),{text:'changed'}));
- await assertFails(deleteDoc(msg(bob)));
+ await assertFails(deleteDoc(msg(alice)));
  await assertSucceeds(updateDoc(chat(bob),{'lastReadAt.bob':serverTimestamp()}));
  await assertFails(updateDoc(chat(bob),{'lastReadAt.alice':serverTimestamp()}));
  await assertSucceeds(updateDoc(chat(alice),{lastMessage:'Hello',lastSenderId:'alice',lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp()}));
@@ -205,7 +205,7 @@ test('follow relationship is unique, verified, and controlled by follower',async
  await assertFails(setDoc(f(alice,'alice_alice'),{...payload,followingId:'alice'}));
  await assertFails(setDoc(f(alice,'alice_missing'),{...payload,followingId:'missing'}));
  await assertFails(updateDoc(f(alice),{followingId:'carol'}));
- await assertFails(deleteDoc(f(carol)));
+ await assertFails(deleteDoc(f(bob)));
  await assertFails(getDoc(f(anon)));
  await assertSucceeds(getDocs(query(collection(bob,'follows'),where('followingId','==','bob'),limit(101))));
  await assertFails(getDocs(collection(alice,'follows')));
@@ -602,6 +602,7 @@ test('blocks: only for oneself, seen by the two members, and never forged',async
  await assertSucceeds(say('dana','hello'));
  await assertSucceeds(say('erin','rude words'));
  await assertSucceeds(setDoc(doc(erin,'follows/erin_dana'),followData('erin','dana')));
+ await assertFails(deleteDoc(doc(dana,'follows/erin_dana')));
  const batch=writeBatch(dana);
  batch.set(doc(dana,'blocks/dana_erin'),blockData('dana','erin'));
  batch.delete(doc(dana,'follows/erin_dana'));
@@ -837,7 +838,7 @@ test('leaving: wider deletes only after leavingAt, which cannot be forged, moved
   for(const uid of ['gina','hari'])for(const name of ['votes','views'])await setDoc(doc(db,'reels/hari-short',name,uid),{createdAt:new Date()});
   await setDoc(doc(db,'limits/gina'),{posts:{count:1}});
  });
- const own=['closeFriends/hari_gina','reels/hari-short/votes/gina','reels/hari-short/views/gina'];
+ const own=['chats/gina_hari/messages/mine','follows/hari_gina','closeFriends/hari_gina','reels/hari-short/votes/gina','reels/hari-short/views/gina'];
  const leave={'usernames.gina':'Deleted account',lastMessage:''};
  for(const path of [...own,'limits/gina','usernames/gina',pair])await assertFails(deleteDoc(doc(gina,path)));
  await assertFails(updateDoc(doc(gina,pair),leave));
@@ -1169,54 +1170,4 @@ test('deleting something that is already gone is not refused, but nothing of oth
  for(const path of paths){await assertSucceeds(deleteDoc(doc(sara,path)));await assertFails(deleteDoc(doc(anon,path)));}
  await admin(async db=>{for(const path of paths)await setDoc(doc(db,path),{userId:'sara',ownerId:'sara',partnerId:'rosa',status:'accepted'});});
  for(const path of paths){await assertFails(deleteDoc(doc(tom,path)));await assertSucceeds(deleteDoc(doc(sara,path)));}
-});
-test('privacy: the owner chooses who may message and comment, and the rules hold them to it',async()=>{
- const [kavi,leo,mia]=['kavi','leo','mia'].map(asMember);
- for(const [db,uid] of [[kavi,'kavi'],[leo,'leo'],[mia,'mia']])await assertSucceeds(signup(db,uid,uid));
- const choose=(db,uid,data)=>setDoc(doc(db,'privacy',uid),{...data,updatedAt:serverTimestamp()},{merge:true});
- await assertFails(choose(leo,'kavi',{messages:'nobody'}));
- for(const bad of [{messages:'some'},{comments:true},{seen:'no'},{other:1}])await assertFails(choose(kavi,'kavi',bad));
- await assertFails(getDocs(query(collection(leo,'privacy'),limit(5))));
- const write=(db,uid,other,text='hi')=>{const pair=[uid,other].sort(),ref=doc(db,'chats',pair.join('_')),batch=writeBatch(db);
-  batch.set(doc(collection(ref,'messages')),{senderId:uid,text,createdAt:serverTimestamp()});
-  batch.update(ref,{lastMessage:text,lastSenderId:uid,lastMessageAt:serverTimestamp(),updatedAt:serverTimestamp()});return batch.commit();};
- const open=(db,uid,other)=>{const pair=[uid,other].sort();return setDoc(doc(db,'chats',pair.join('_')),{members:pair,usernames:Object.fromEntries(pair.map(id=>[id,id])),updatedAt:serverTimestamp()});};
- await assertSucceeds(open(leo,'leo','kavi'));await assertSucceeds(open(mia,'mia','kavi'));
- await assertSucceeds(write(leo,'leo','kavi'));
- await assertSucceeds(choose(kavi,'kavi',{messages:'following',comments:'following',seen:false}));
- await assertSucceeds(getDoc(doc(leo,'privacy/kavi')));
- await assertFails(write(leo,'leo','kavi'));
- await assertFails(setDoc(doc(collection(leo,'chats/kavi_leo/messages')),{senderId:'leo',text:'x',createdAt:serverTimestamp()}));
- await admin(db=>setDoc(doc(db,'posts/kavi-photo'),{userId:'kavi'}));
- const comment=(db,uid,id)=>share(doc(db,'posts/kavi-photo/comments',id),{userId:uid,username:uid,text:'hey',createdAt:serverTimestamp()});
- await assertFails(comment(leo,'leo','c1'));await assertSucceeds(comment(kavi,'kavi','c2'));
- // The ones kavi follows can do both. leo following kavi changes nothing.
- await assertSucceeds(setDoc(doc(leo,'follows/leo_kavi'),followData('leo','kavi')));await assertFails(write(leo,'leo','kavi'));
- await assertSucceeds(setDoc(doc(kavi,'follows/kavi_leo'),followData('kavi','leo')));
- await assertSucceeds(write(leo,'leo','kavi'));await assertSucceeds(comment(leo,'leo','c3'));
- await assertSucceeds(choose(kavi,'kavi',{messages:'nobody',comments:'nobody'}));
- await assertFails(write(leo,'leo','kavi'));await assertFails(comment(leo,'leo','c4'));await assertFails(write(mia,'mia','kavi'));
- // Only kavi can accept a chat, and an accepted one goes on.
- await assertFails(updateDoc(doc(mia,'chats/kavi_mia'),{'lastReadAt.kavi':serverTimestamp()}));
- await assertSucceeds(updateDoc(doc(kavi,'chats/kavi_mia'),{'lastReadAt.kavi':serverTimestamp()}));
- await assertSucceeds(write(mia,'mia','kavi'));
- await assertSucceeds(write(kavi,'kavi','leo'));
- // Blocked members cannot read the choices.
- await assertSucceeds(setDoc(doc(kavi,'blocks/kavi_leo'),blockData('kavi','leo')));await assertFails(getDoc(doc(leo,'privacy/kavi')));
-});
-test('members take back their own messages and remove their own followers, nobody else\'s',async()=>{
- const [kavi,mia]=['kavi','mia'].map(asMember),pair='chats/kavi_mia';
- await admin(async db=>{
-  await setDoc(doc(db,pair+'/messages/hers'),{senderId:'mia',text:'hello',createdAt:new Date()});
-  await updateDoc(doc(db,pair),{lastMessage:'hello',lastSenderId:'mia'});
-  await setDoc(doc(db,'follows/mia_kavi'),{followerId:'mia',followingId:'kavi',createdAt:new Date()});
-  await setDoc(doc(db,'follows/mia_leo'),{followerId:'mia',followingId:'leo',createdAt:new Date()});
- });
- await assertFails(deleteDoc(doc(kavi,pair+'/messages/hers')));
- await assertFails(updateDoc(doc(kavi,pair),{lastMessage:''}));
- await assertFails(updateDoc(doc(mia,pair),{lastMessage:'changed'}));
- const batch=writeBatch(mia);batch.delete(doc(mia,pair+'/messages/hers'));batch.update(doc(mia,pair),{lastMessage:''});
- await assertSucceeds(batch.commit());
- await assertSucceeds(deleteDoc(doc(kavi,'follows/mia_kavi')));
- await assertFails(deleteDoc(doc(kavi,'follows/mia_leo')));
 });

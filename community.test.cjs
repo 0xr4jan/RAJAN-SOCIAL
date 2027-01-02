@@ -25,7 +25,7 @@ const emailOtpService = require('./email-otp-service.cjs');
 const fetch = (...args) => globalThis.fetch(...args).catch(() => globalThis.fetch(...args));
 const read = (rel) => fs.readFileSync((process.env.RAJAN_SOURCE || '.') + '/public/' + rel, 'utf8');
 const html = read('index.html'),
-  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/privacy.js') + read('js/promote.js') + read('js/collab.js') + read('js/groups.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
+  js = read('js/essentials.js') + read('js/kept.js') + read('js/accounts.js') + read('js/ads.js') + read('js/ai-caption.js') + read('js/app.js') + read('js/username.js') + read('js/qr.js') + read('js/premium.js') + read('js/invite.js') + read('js/premium-more.js') + read('js/short-editor.js') + read('js/member.js') + read('js/settings.js') + read('js/safety.js') + read('js/promote.js') + read('js/collab.js') + read('js/groups.js') + read('js/account-delete.js') + read('js/stories.js') + read('js/story-audio.js') + read('js/story-editor.js') + read('js/install.js') + read('js/share-video.js') + read('js/update.js');
 const projectId = 'demo-rajan-social';
 const authHost = process.env.FIREBASE_AUTH_EMULATOR_HOST,
   dbHost = process.env.FIRESTORE_EMULATOR_HOST;
@@ -176,7 +176,7 @@ const setup = async (handle, withCode, invitedBy) => {
   const api = Function(
     ...Object.keys(ctx),
     js +
-      '\nreturn {privacyPanel,yourDataPanel,collectRajanCopy,saveRajanPrivacy,rajanMayWrite,deleteRajanMessage,showGroups,showGroup,showGroupLive,rajanGroupForm,sendRajanGroupPost,rajanGroupMembersPanel,rajanGroupBansPanel,blockRajanGroup,blockedPanel,reportsPanel,uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,inviteEarnPanel,inviteRewardsPanel,countRajanInviteDay,promos:()=>rajanPromos,loadRajanCollabs,learnRajanCollab,collabs:()=>rajanCollabs};',
+      '\nreturn {showGroups,showGroup,showGroupLive,rajanGroupForm,sendRajanGroupPost,rajanGroupMembersPanel,rajanGroupBansPanel,blockRajanGroup,blockedPanel,reportsPanel,uploadPost,signup,login,showHome,showReels,switchRajanReels,showProfile,showSearch,searchUsers,saveStory,renderRajanStories,viewRajanStory,peopleList,publicCard,activityInbox,uploadRajanReel,openChatWithUser,showMessages,showChat,sendChatMessage,stopRajanChatListeners,stopRajanReelsListener,stopRajanPostsListener,switchRajanProfileTab,saveRajanReelDraft,saveRajanProfile,forgotPassword,savedPanel,changeRajanProfilePhoto,renderRajanNotes,showSettings,countRajanTime,installRajanApp,closeFriendsPanel,openRajanArchive,encodeRajanClip,decodeRajanClip,rajanLibraryTrack,addRajanCounted,openRajanStart,checkRajanDevice,devicesPanel,startRajanTour,shareRajanProfile,filterRajanSearch,loadRajanSafety,openRajanLink,deleteAccountPanel,openRajanAccount,deliverRajanMessage,rajanBack,changeUsernamePanel,changeRajanUsername,handleFor,removeRajanStory,loadRajanStories,saveRajanSettings,loadRajanPremium,saveRajanLook,toggleRajanPin,visitsPanel,analyticsPanel,supportPanel,ticketsPanel,inviteEarnPanel,inviteRewardsPanel,countRajanInviteDay,promos:()=>rajanPromos,loadRajanCollabs,learnRajanCollab,collabs:()=>rajanCollabs};',
   )(...Object.values(ctx));
   const c = { api, w, d, db, auth, app, el, find, alerts, media, watchers, painted, errors, handle, pw: '' };
   clients.push(c);
@@ -552,8 +552,7 @@ async function run() {
   b.el('#chatText').value = 'Reply';
   await b.api.sendChatMessage(chatId);
   await wait(() => a.el('#chatMessages').textContent.includes('Reply'));
-  await wait(() => a.el('#chatMessages').textContent.includes('Seen'));
-  check(true, 'two-way live chat and read receipts');
+  check(a.el('#chatMessages').textContent.includes('Seen'), 'two-way live chat and read receipts');
   const enter = (keyCode) => b.el('#chatText').dispatchEvent(new b.w.KeyboardEvent('keydown', { key: 'Enter', keyCode, isComposing: true }));
   b.el('#chatText').value = 'Namaste ji';
   enter(229);
@@ -1605,34 +1604,6 @@ async function run() {
   };
   // A message has its chat's id in its address, whoever wrote it.
   const left = (all, uid) => all.filter(({ path, text }) => text.includes(uid) || (path.includes(uid) && !path.includes('/messages/'))).map(({ path }) => path.replaceAll(uid, 'ME'));
-  // Privacy choices, taking back a message, removing a follower and the copy of one's data.
-  const closePanels = (c) => c.d.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
-  await b.api.showChat(chatId, 'alpha');
-  b.el('#chatText').value = 'Taken back <b>soon</b>';
-  await b.api.sendChatMessage(chatId);
-  await a.api.showChat(chatId, 'bravo');
-  const bubble = (c) => [...c.d.querySelectorAll('#chatMessages p')].find((p) => p.textContent.includes('Taken back'));
-  await wait(() => bubble(a) && bubble(b)?.getAttribute('role') === 'button');
-  check(!bubble(a).getAttribute('role'), "only one's own messages have a menu");
-  const copy = (await b.api.collectRajanCopy(() => {})).join('');
-  check(copy.includes('Taken back &#60;b&#62;soon') && copy.includes('bravo@example.test') && !copy.includes('Could not be read'), 'the copy has the account and the chats, and its texts cannot become code');
-  check((await a.api.collectRajanCopy(() => {})).join('').includes('<img alt="" src="' + photo), 'the copy has the photos');
-  bubble(b).onclick({ target: bubble(b) });
-  await b.find('Delete for everyone').onclick();
-  await wait(() => !bubble(a) && !bubble(b));
-  check((await a.db.doc('chats/' + chatId).get({ source: 'server' })).data().lastMessage === '', 'a message that is taken back leaves both phones and the chat list');
-  await a.api.privacyPanel();
-  await wait(() => a.find('Close', a.el('dialog[open]')) && a.el('[aria-label="Who can comment on your photos and shorts"]'));
-  const choose = (label, i) => { const input = a.el('[aria-label="' + label + '"]').querySelectorAll('input')[i]; input.checked = true; return input.onchange(); };
-  await choose('Who can message you', 2);
-  await choose('Who can comment on your photos and shorts', 2);
-  const choices = (await a.db.doc('privacy/' + a.uid).get({ source: 'server' })).data();
-  check(choices.messages === 'nobody' && choices.comments === 'nobody', 'the choices are saved');
-  check(await b.api.rajanMayWrite({ members: [a.uid, b.uid], lastReadAt: { [a.uid]: 1 } }), 'an open chat goes on');
-  closePanels(a);
-  await b.api.peopleList(b.uid, 'followingId');
-  check([...b.d.querySelectorAll('dialog[open] .rs-row')].every((row) => b.find('Remove', row)), 'every follower can be removed');
-  closePanels(b);
   const { uid: gone } = a;
   await a.api.saveStory(photo, null, { close: true });
   await a.db.doc('follows/' + a.uid + '_' + b.uid).set({ followerId: a.uid, followingId: b.uid, createdAt: stamp() });

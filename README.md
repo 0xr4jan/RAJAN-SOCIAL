@@ -209,7 +209,6 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V71 | The Premium payment step opens PhonePe, Paytm, Google Pay or Navi with the UPI ID copied, and hands a QR code with the amount to any UPI app (drawn on the phone by qr.js) |
 | V78 | Groups: public groups by topic and language, groups of one city under Nearby, posts with photos, answers and likes, and a live chat for the people in a group. Needs the newest Firestore rules; until then it stays hidden |
 | V79 | Collab: a Short with two authors, shown on both profiles once the invited member accepts. Needs the newest Firestore rules; until then it stays hidden |
-| V80 | Members choose who can message them and who can comment (enforced by the rules), can hide Seen, take back a sent message, remove a follower, and save a copy of their data as one file made on the phone (Settings > Your data). Needs a publish of `firestore.rules`; until then only the copy is offered |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 
