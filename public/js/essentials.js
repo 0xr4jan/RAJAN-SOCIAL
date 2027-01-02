@@ -187,7 +187,7 @@ function rajanWorkerFetch(url, init, time, picture) {
     if (rajanWorker === undefined) {
         rajanWorker = null;
         try {
-            const worker = new Worker('js/docs-worker.js?v=social-v78');
+            const worker = new Worker('js/docs-worker.js?v=social-v72');
             worker.onmessage = ({data: {id, answer, error}}) => {
                 const call = rajanWorkerWaiting.get(id);
                 rajanWorkerWaiting.delete(id);
@@ -318,7 +318,7 @@ function keepRajanStart(feed, wait = 4000) {
             const profile = await loadRajanMe();
             await rajanSafety.ready;
             if (rajanFeed !== feed || auth.currentUser?.uid !== feed.uid || !profile.username || profile.leavingAt) return;
-            const photos = rajanTopPhotos(feed).filter(doc => doc.raw && !rajanBlocked(doc.data().userId)).slice(0, RAJAN_FIRST_PHOTOS).map(doc => doc.raw);
+            const photos = rajanFeedDocs(feed).filter(doc => doc.raw && !rajanBlocked(doc.data().userId)).slice(0, RAJAN_FIRST_PHOTOS).map(doc => doc.raw);
             const reposts = (feed.repostGroups || []).map(({id, names, time, recent}) => ({id, names, time, recent}));
             const cache = await window.caches.open(RAJAN_START);
             const blocks = {mine: [...rajanSafety.mine], by: [...rajanSafety.by]};
@@ -601,7 +601,6 @@ async function signOutRajanHere() {
     clearRajanDrafts();
     void forgetRajanSharedVideo();
     stopRajanPostsListener();
-    forgetRajanTaste();
     await auth.signOut();
     leaveRajanAccount();
     await clearRajanStart();

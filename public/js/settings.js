@@ -20,7 +20,7 @@ Object.assign(RAJAN_ICONS, {
     next: '<path d="m9 5 7 7-7 7"/>'
 });
 
-const RAJAN_VERSION = 'v78';
+const RAJAN_VERSION = 'v72';
 
 function rajanSettings() {
     return (rajanMe?.uid === auth.currentUser?.uid && rajanMe?.data.settings) || {};
@@ -59,7 +59,7 @@ function hideRajanContent(node) {
     const {muted = {}, hiddenWords = []} = rajanSettings();
     const {owner, words} = node.dataset;
     const text = words.toLowerCase();
-    node.hidden = 'unwanted' in node.dataset || owner !== auth.currentUser?.uid &&
+    node.hidden = owner !== auth.currentUser?.uid &&
         (owner in muted || rajanBlocked(owner) || hiddenWords.some(word => text.includes(word)));
 }
 function applyRajanSettings() {
@@ -431,7 +431,6 @@ function helpPanel() {
         ['How do I stop someone from reaching me?', 'Open their profile and tap Block. They cannot follow you, message you, comment on your posts or open your stories. You can undo this under Blocked.'],
         ['How do I report something?', 'Tap the three dots on the post, story, comment or chat, or open the profile, then tap Report.'],
         ['How do I promote a post?', 'Tap the three dots on your own photo or Short and choose Promote. A moderator looks at the request first. Promoted posts carry the label Promoted, and ads for a company the label Sponsored.'],
-        ['How does Social choose what I see first?', 'Home and Shorts put posts you may like, popular posts and posts by new creators first. Settings > Your feed shows what was learned and lets you switch to Latest first.'],
         ['How do I get the newest version?', 'It opens by itself when you come back to Social. Settings > App update shows your version and lets you turn this off.'],
         ['Can I use more than one account?', 'Yes. Tap your username at the top of your profile, then Add account. Tap another account there to switch to it. Log out ends only the account you are in.'],
         ['Where are messages from people I do not follow?', 'They wait under Requests in Chats until you accept or delete them.']
@@ -495,7 +494,6 @@ async function showSettings() {
             ['addPerson', 'Follow and invite friends', invitePanel, null, 'share']
         ]],
         ['What you see', [
-            ['grid', 'Your feed', feedPanel, () => rajanFeedIsLatest() ? 'Latest first' : 'For you', 'order algorithm interests popular viral trending new creator recommended'],
             ['bellOff', 'Muted', mutedPanel, () => count(Object.keys(rajanSettings().muted || {}).length)],
             ['like', 'Like and share counts', countsPanel, () => rajanSettings().hideCounts ? 'Hidden' : 'Shown', 'repost hide']
         ]],
