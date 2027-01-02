@@ -2,7 +2,7 @@
 
 RAJAN SOCIAL is a mobile-first social networking web application built with HTML, CSS and JavaScript. It uses Firebase for authentication and real-time application data, Supabase for private reel video storage, and GitHub Pages for hosting.
 
-**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V84**
+**[Open RAJAN SOCIAL](https://0xr4jan.github.io/RAJAN-SOCIAL/)** · **Current frontend release: V85**
 
 [![Test and deploy to Pages](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml/badge.svg?branch=main)](https://github.com/0xr4jan/RAJAN-SOCIAL/actions/workflows/static.yml)
 
@@ -36,7 +36,7 @@ Open **Home → Studio** or **Settings → Creator Studio**. **Smart feed** is o
 | 19–20, 28–29, 35 | Studio → Trending audio, Audience & Shorts, Story insights | Titles from up to 40 recent Shorts ranked by distinct creators. Analytics cover up to 12 posts and 12 Shorts, followers and interactions, plus up to six active Stories with the latest 100 viewers each. No demographic profiling. |
 | 21–27 | Story editor, profile Highlights | 24-hour stories with audio, stickers, drawing and highlights. Polls, questions and HTTPS links use the caption. Votes and answers prepare a private chat reply. Review and press Send yourself. Story links show the destination and ask before opening. |
 | 30–36 | Studio, profiles, Brand briefs and Creator challenges | Earnings progress tracks eligibility only. Subscribe free on a profile and open Subscriptions for recent items. The list lives in your private profile. Tag public posts **#Portfolio**, **#BrandBrief** or **#CreatorChallenge**. The portfolio scans up to 100 posts. Briefs and challenges use ordinary posts and comments. Verification requires moderator approval. No payment collection, payouts or paid subscriptions in this release. |
-| 37–42 | Photo and Short composer, Photo studio, Translate | Caption, hashtag and writing assistance require the configured ai-caption service. On supported devices Photo studio can suggest a filter and Short studio can choose a thumbnail. Browser translation and the confirmed external translation option are described below. |
+| 37–42 | Photo and Short composer, Photo studio, Translate | Open **Caption ideas & #tags** in a photo, text, carousel or Short draft. English and Hindi templates, basic cleanup and TextRank keyword suggestions work without a server. Supported browsers can draft with on-device AI from text or an optional first photo or Short frame. The separate cloud assistant requires a configured ai-caption function. On supported devices Photo studio can suggest a filter and Short studio can choose a thumbnail. Browser translation and the confirmed external translation option are described below. |
 | 44–45, 47, 49–50 | Invite & Earn, Challenges, Language, Groups → Nearby | Referral rewards are Premium days with moderator approval. Streaks and daily goals are per device. Seven languages cover navigation and selected shortcuts. Nearby uses city groups and does not track location. |
 | 51–57 | Shops, Settings → Business tools | Business profiles, showcase, promotion requests, review queue, activity counts, member ratings and verification. No automated ad billing or purchase verification. |
 | 58–64 | Privacy dashboard, account and content menus | TOTP needs Firebase provider enablement. Fake-account flags come from moderation. Spam controls include posting limits and repetitive content filtering. Block, report, moderation and account recovery use existing checks. |
@@ -245,6 +245,7 @@ Preferred release process: create a branch, test locally, open a pull request, w
 | V82 | Smart Search, trends and discovery of people and media |
 | V83 | Discover, languages, translation, events, product posts, reviews, privacy controls and optional authenticator support. Android shares keep ordinary Shorts drafts separate and prevent replaying a previous handoff. |
 | V84 | Creator Studio, opt-in smart ranking, carousel, poll and text posts, device scheduling, Short editing, interactive stories, analytics, portfolios and free creator subscriptions |
+| V85 | Bilingual draft and hashtag help, with optional on-device AI independent of the cloud caption service. |
 
 V27 was merged after passing CI, deployed to GitHub Pages and verified on the live site on 31 December 2026. The last local run passed 24 targeted upload and regression tests; the emulator and community workflow also passed.
 

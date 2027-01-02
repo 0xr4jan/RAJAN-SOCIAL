@@ -896,7 +896,8 @@ function creatorFixture() {
  w.navigator.locks={request:async(key,opts,fn)=>fn({name:key})};
  const read=name=>fs.readFileSync(__dirname+'/public/js/'+name+'.js','utf8');
  w.eval(read('creator-posts').replace('return {sheet,button,field,','return {queue,save,run,parsePoll,tally,strip,sheet,button,field,'));
- w.eval(read('creator-media').replace('return {mount,photoTools}', 'return {cues,subtitle,localAI,videoFile,mount,photoTools}'));
+ w.eval(read('creator-media').replace('return {mount,photoTools,localAI}', 'return {cues,subtitle,videoFile,mount,photoTools,localAI}'));
+ w.eval(read('creator-writer').replace('return {attach};','return {attach,tags,drafts,answers};'));
  w.eval(read('creator').replace('return {home,settings,profile,','return {order,sounds,subscribe,subscriptions,storyData,home,settings,profile,'));
  return {...f,p:w.rajanCreatorPosts,studio:w.rajanStudio,media:w.rajanCreatorMedia};
 }
@@ -1040,4 +1041,62 @@ test('Short studio renders a chosen cut locally, invalidates a stale edit and wa
  await press('Render clip');await press('Use this edit');
  assert.equal(picker.files[0].type,'video/webm');assert.equal(calls[1][2],11);
  assert.equal(writes.length,0);w.close();
+});
+
+test('local keyword ranking keeps Hindi words together and avoids handles, emails and links',()=>{
+ const {w}=creatorFixture();
+ const words=w.rajanWriter.tags('आज बारिश और चाय के साथ बारिश #Monsoon monsoon @rajan test@example.org https://example.org/hidden');
+ assert.deepEqual([...words].sort(),['#बारिश','#चाय','#Monsoon'].sort());
+ assert.equal(w.rajanWriter.tags('123456789 @person')[0],undefined);
+ assert.equal(w.rajanWriter.answers('1. Sunrise\n2. https://example.org\n3. @someone','captions').length,1);
+ w.close();
+});
+test('caption studio drafts work in both languages without a server, preserve typed text and reset preview',async()=>{
+ const {p,d,w,press,writes}=creatorFixture();let calls=0;
+ w.fetch=async()=>{calls++;throw Error('not expected');};
+ p.compose('text','पहाड़ और सूरज');
+ const original=d.querySelector('dialog[open] textarea');
+ await press('Preview post');
+ await press('Caption ideas & #tags · सुझाव');
+ const writer=d.querySelectorAll('dialog[open]')[1];
+ assert.equal(writer.querySelector('select').value,'hi');
+ await press('Device suggestions · फ़ोन के सुझाव');
+ assert.match(writer.querySelector('article').textContent,/आपकी नज़र/);
+ const lang=writer.querySelector('select');lang.value='en';lang.dispatchEvent(new w.Event('change',{bubbles:true}));
+ assert.equal(writer.querySelector('article'),null);
+ await press('Device suggestions · फ़ोन के सुझाव');
+ w.confirm=()=>false;
+ await press('Use caption · लगाएँ');assert.equal(original.value,'पहाड़ और सूरज');
+ w.confirm=()=>true;await press('Use caption · लगाएँ');assert.match(original.value,/caught your eye/);
+ assert.equal(d.querySelector('dialog[open] .primary').disabled,true);
+ assert.equal(calls,0);assert.equal(writes.length,0);w.close();
+});
+test('Short tags append to the separate field and preserve prior tags and the caption',async()=>{
+ const {d,w,press}=creatorFixture();
+ const host=d.createElement('div');host.innerHTML='<textarea id="rajanReelCaption" maxlength="1500">Sunrise by the beach</textarea><details><input id="rajanReelTags" value="#BEACH" maxlength="300"></details>';
+ d.body.append(host);
+ const caption=host.querySelector('textarea');w.rajanWriter.attach(caption);w.rajanWriter.attach(caption);
+ assert.equal(host.querySelectorAll('button').length,1);
+ await press('Caption ideas & #tags · सुझाव');
+ d.querySelector('select[aria-label="Writing task"]').value='tags';
+ await press('Device suggestions · फ़ोन के सुझाव');await press('Add hashtags · जोड़ें');
+ assert.equal(caption.value,'Sunrise by the beach');assert.equal(host.querySelector('input').value,'#BEACH #Sunrise');assert.ok(host.querySelector('details').open);
+ w.close();
+});
+test('on-device text assistance uses no media without a choice and rejects stale responses',async()=>{
+ const {d,w,p,press}=creatorFixture();let finish,disposed=false,sent,network=false;
+ w.fetch=()=>{network=true;};
+ w.LanguageModel={availability:async()=> 'available',create:async()=>({
+   prompt:async input=>{sent=input;return new Promise(r=>{finish=r;});},destroy:()=>{disposed=true;}
+ })};
+ p.compose('text','Sunset');
+ await press('Caption ideas & #tags · सुझाव');
+ const view=d.querySelectorAll('dialog[open]')[1];
+ const pending=press('AI · use text only');await new Promise(r=>setTimeout(r,0));
+ assert.equal(sent[0].content.length,1);
+ assert.equal(sent[0].content[0].type,'text');
+ view.querySelector('textarea').dispatchEvent(new w.Event('input',{bubbles:true}));
+ finish('This is a stale response.');await pending;
+ assert.equal(view.querySelector('article'),null);
+ assert.equal(disposed,true);assert.equal(network,false);w.close();
 });
